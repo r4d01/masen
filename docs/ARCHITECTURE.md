@@ -1,0 +1,443 @@
+# Architecture
+
+## Overview
+masen is a single static Go binary that runs a program inside a bubblewrap (`bwrap`) sandbox. One binary plays three roles:
+
+1. **Host side** (`masen [--profile NAME] [--mount PATH[:mode]]... [--dry-run] <binary> [args...]`):
+   - loads and checks the profile
+   - resolves the mounts
+   - prints the warning and the summary to stderr
+   - starts the filtering proxy in-process
+   - allocates a pseudo-terminal when a terminal is attached
+   - runs `bwrap`, relays the terminal, forwards signals, and exits with the program's exit code
+2. **Sandbox init** (`/run/masen/masen __init ...`): the first program bubblewrap starts inside the sandbox. It takes the pseudo-terminal as its controlling terminal and runs the relay on `127.0.0.1:3128`, which hands every connection to the host-side proxy. It then starts the real program and passes its exit code back.
+3. **SSH connect helper** (`/run/masen/masen __connect HOST PORT`): the `ProxyCommand` that ssh clients inside the sandbox use. It opens an HTTP `CONNECT` tunnel through the relay.
+
+The sandbox has its own user, PID, IPC, UTS, cgroup and network namespaces.
+- **Network:** it has only loopback and no DNS. The only way out is a socket that masen passes in as a file descriptor, so no file is ever created on the host. On the host, the proxy allows only allowlisted host names and ports, and checks resolved addresses against internal ranges.
+- **Filesystem:** the sandbox sees the current folder read-write; `/usr`, `/etc` and the `/bin`, `/sbin`, `/lib`, `/lib64` links read-only, with a short list of sensitive `/etc` files hidden; a private `/tmp`, `/run`, `/dev` and `/proc`; an empty in-memory home folder; and whatever the profile or `--mount` adds. Host services on abstract Unix sockets (such as X11 or some D-Bus setups) are unreachable too, because abstract sockets belong to the network namespace.
+- **Configuration:** profiles live under `~/.config/masen/` and are not visible inside the sandbox unless the user mounts them (`ro` or `overlay` only).
+
+How this serves the vision's goals:
+- Filesystem and network isolation come from bubblewrap plus the proxy.
+- The configuration stays on the host, and the summary on every run shows everything that is granted.
+- The design is small enough to audit: about seven internal packages and four third-party modules.
+
+## Tech stack
+| Area | Choice | Reason |
+|---|---|---|
+| Language | Go 1.24 or newer (`go.mod` `go 1.24`) | Required by the vision. 1.24 is Debian 13's version. |
+| Build | `CGO_ENABLED=0`, `-trimpath`, static binaries for `linux/amd64` and `linux/arm64` | One binary with no runtime dependency besides bubblewrap, and it can be bind-mounted into the sandbox and run there unchanged. |
+| Sandbox | bubblewrap, unprivileged (non-setuid), found on the host `PATH` | Required by the vision. 0.11.0 or newer is needed only when a profile uses `overlay` (`--overlay-src`/`--tmp-overlay`). |
+| Profile format | YAML, decoded with `go.yaml.in/yaml/v3` and `Decoder.KnownFields(true)` | The user chose YAML. This is the YAML organization's maintained fork of the archived `gopkg.in/yaml.v3`. Its v3 API is frozen and gets security fixes only. Strict decoding turns unknown keys into errors. |
+| CLI parsing | Go standard library `flag`, with `flag.ContinueOnError` | Only `--profile`, the repeatable `--mount` (a custom `flag.Value`) and `--dry-run`. Parsing stops at the first argument that isn't an option, so the program's arguments pass through unchanged. `ContinueOnError` lets masen choose the exit codes itself. |
+| Terminal raw mode | `golang.org/x/term` | The user chose it. Maintained by the Go team. |
+| Syscalls (pseudo-terminal, `ioctl`, `SCM_RIGHTS`, `prctl`) | `golang.org/x/sys/unix` | Maintained by the Go team and already a dependency of `x/term`. Replaces the frozen `syscall` package and avoids adding `creack/pty`. |
+| HTTP proxy | Go standard library `net/http`, `net/http/httputil` (`ReverseProxy` with `Rewrite`) | A mature HTTP/1.1 implementation with hijacking for `CONNECT`. No third-party proxy library to audit. |
+| Name resolution | Go's pure-Go resolver (`net.Resolver`, because `CGO_ENABLED=0`) | Runs on the host side only, so the sandbox never resolves names. |
+| CI | GitHub Actions (`ubuntu-latest`) | The repository is on GitHub. Runs lint, `govulncheck`, unit, integration and end-to-end tests, and the cross-builds. |
+| Vulnerability scanning | `govulncheck` (`golang.org/x/vuln`), run as a tool, not a dependency | Checks masen's code and its few modules against the Go vulnerability database. |
+
+Third-party Go modules are limited to `go.yaml.in/yaml/v3`, `golang.org/x/term` and `golang.org/x/sys`. Adding another needs a *Key decisions* entry.
+
+## Components
+All code lives in one Go module. `cmd/masen` is the only `main` package, and everything else is under `internal/`.
+
+### `cmd/masen` (entry point)
+- **Responsibility:** dispatches on `os.Args[1]`.
+  - `__init` runs the sandbox init.
+  - `__connect` runs the SSH connect helper.
+  - Anything else runs the host-side CLI.
+
+  The two reserved names are documented, so a program literally named `__init` or `__connect` can't be started directly.
+- **Depends on:** `internal/hostrun`, `internal/sandboxinit`, `internal/connect`.
+
+### `internal/hostrun` (host-side orchestration)
+- **Responsibility:**
+  - Parses flags with `flag` (`ContinueOnError`).
+    - `-h`/`--help` prints usage and exits 0.
+    - A usage error (an unknown option, a missing `<binary>`, a bad profile name) prints usage and exits 125.
+  - **Refuses unsafe current folders.** masen refuses to start when the current folder (resolved physical path) is:
+    - `$HOME` or any ancestor of `$HOME`
+    - `/`, `/usr`, `/etc`, `/proc`, `/dev`, `/sys`, `/run` or `/tmp` itself
+  - **Refuses replaceable executables.** masen refuses to start when the resolved `bwrap` executable or the resolved masen executable (`os.Executable` plus `EvalSymlinks`) lies inside the current folder or inside any `rw` mount. The agent could otherwise replace them for the next run.
+  - Every refusal names the path and how to fix it, like the profile refusals.
+  - Calls `profile` to get a validated profile, and `spec` to build the sandbox spec.
+  - When `overlay` is used, checks the bubblewrap version (0.11.0 or newer), refuses a setuid `bwrap`, and checks the kernel release (`uname`, 5.11 or newer). Without `overlay`, nothing extra is executed before the run, which keeps startup fast.
+  - Prints the warning and summary through `summary`.
+  - On `--dry-run`, runs every check and refusal exactly as for a real run (a refusal exits 125), prints the warning, the summary and the `bwrap` command line, and exits 0 without starting anything.
+  - Otherwise:
+    - creates the control `socketpair`
+    - starts `proxy`
+    - sets up `term` when a terminal is attached
+    - starts `bwrap` with the extra file descriptors, in its own process group (`Setpgid`), so signals from the host terminal reach masen only and masen decides what to forward
+    - forwards `SIGINT`, `SIGTERM`, `SIGHUP` and `SIGQUIT` over the control channel
+    - waits for `bwrap`, lets `term` flush and restore the terminal, prints the list of refused requests, and exits
+  - **Exit codes:**
+    - the program's own exit code
+    - 128+N if the program was killed by signal N
+    - 126 if the program can't be executed, 127 if it isn't found (reported by `__init`)
+    - 125 for masen's own errors and usage errors, such as a bad profile, a missing path, an unsafe current folder or a missing `bwrap`
+    - 125 also when the sandbox setup fails. masen tells setup failures apart from the program's exit codes by the `started` message from `__init` (see `control`). If `bwrap` exits before `started` arrives, the run failed during setup, whatever `bwrap`'s exit code was, and masen shows `bwrap`'s error output.
+- **Interfaces:** the CLI `masen [--profile NAME] [--mount PATH[:mode]]... [--dry-run] <binary> [args...]`.
+- **`--mount PATH[:mode]`:**
+  - **Repeatable.** Each value adds one mount on top of the profile's mounts, for this run only.
+  - **Parsing:** if the text after the last `:` is a valid mode (`hide`, `ro`, `overlay`, `rw`), it is the mode. Otherwise the whole value is the path and the mode is `ro`, so paths containing `:` still work. `~` and relative paths are resolved like profile entries.
+  - **Checks:** command-line mounts go through exactly the same checks as profile mounts:
+    - the path must exist
+    - the refused mount paths: `/`, `/proc` and below, `/dev`, `/tmp` and `/run` themselves, `/run/masen` and below, `/etc/ssh/ssh_config` (see `spec`)
+    - the symlink check: no symlink in the path, or on the way to it, inside the current folder or an `rw` mount (see `spec`)
+    - a destination that duplicates any other mount, from the profile or the command line, is an error (no silent override)
+    - the profile-folder overlap check
+    - the refused-executable check
+    - rename protection
+
+    Without a profile, `--mount` adds to the defaults.
+- **Depends on:** `profile`, `spec`, `bwrap`, `summary`, `proxy`, `control`, `term`.
+
+### `internal/profile` (locating, checking and decoding profiles)
+- **Responsibility:**
+  - **Location:**
+    - The directory is `$HOME/.config/masen/`. `$HOME` must be absolute. `XDG_CONFIG_HOME` is not honoured.
+    - `--profile NAME` selects `NAME.yaml`. `NAME` must match `^[A-Za-z0-9][A-Za-z0-9._-]*$`, and a missing named profile is an error.
+    - Without `--profile`, the profile is `project-<hash>.yaml`. `<hash>` is the first 32 hex characters (128 bits) of the SHA-256 of the current folder's absolute physical path (`filepath.EvalSymlinks(os.Getwd())`). If that file doesn't exist, the defaults apply: no extra mounts, no network, no extra environment. The summary prints the expected path so the user can create it.
+  - **Profile file checks.** The file is opened with `O_NOFOLLOW`, so a symlinked profile fails to open and is refused. The open descriptor is then checked with `fstat`, which closes the gap between checking the file and reading it. masen refuses the profile when:
+    - it isn't a regular file
+    - it has more than one hardlink (`st_nlink > 1`)
+    - it isn't owned by the user
+    - any group or world write bit is set (`mode & 0022 != 0`)
+
+    So 0644 or stricter (0600, 0640, ...) is accepted, and execute bits aren't refused.
+  - **Folder checks:** every folder from `~/.config/masen/` up to and including `$HOME` (`~/.config/masen`, `~/.config`, `$HOME`) must be owned by the user and have no group or world write bit (0755 or 0700, for example). Folders that don't exist are skipped, and folders above `$HOME` aren't checked.
+  - **Location check:**
+    - masen refuses to start when the profile folder `~/.config/masen/` overlaps the current folder or any `rw` mount. Overlap means one lies inside the other, or they are the same.
+    - The check runs whether or not the profile folder exists, and whether or not a profile is used, so the agent can't create profiles for its next run or for other projects.
+    - The profile folder's path is resolved through symlinks as far as it exists, so a symlinked `~/.config/masen/` or `~/.config` is caught.
+    - The check runs after `spec` has resolved the mounts.
+  - **Refusal messages:** every refusal names the path and the fix. For example:
+    - `chmod go-w ~/.config/masen/foo.yaml`
+    - `chown $USER ...`
+    - "replace the symlink with a regular file"
+    - "remove the extra hardlink"
+    - "mount ~/.config ro or overlay instead of rw"
+  - **Decoding:** exactly one YAML document, strict decoding, and validation of every value.
+- **Profile schema:**
+  ```yaml
+  mounts:                 # path -> mode; mode is hide | ro | overlay | rw (default ro if empty)
+    ~/go/pkg/mod: ro
+    ~/.cache/go-build: overlay
+    ~/.gitconfig: ro
+    .env: hide            # relative paths are relative to the current folder
+  allow:                  # host names or IP literals, optional ":port"
+    - proxy.golang.org
+    - github.com
+    - "github.com:22"
+    - "[::1]:8080"
+  env:                    # names of host variables to pass in (values are never stored)
+    - GOFLAGS
+    - GIT_AUTHOR_NAME
+  ```
+- **Depends on:** `go.yaml.in/yaml/v3`, `x/sys/unix`.
+
+### `internal/spec` (resolving the sandbox spec; pure logic)
+- **Responsibility:** turns the profile, the current folder and the host environment into a `Spec`. The `Spec` holds an ordered list of mounts, the environment and the allowlist.
+- **Mounts:**
+  - **Path resolution:**
+    - `~` expands to `$HOME`, relative paths are resolved against the current folder, and paths are cleaned.
+    - Every configured path must exist (checked with `Lstat`); a missing one is an error.
+    - The source is the fully resolved path (`EvalSymlinks`). The destination is the configured absolute path, so a mounted symlink exposes its target at the symlink's location.
+    - **Symlinks in writable places:**
+      - masen walks every component of each configured path with `Lstat`, from `/` down to the path itself.
+      - If the path, or any folder on the way to it, is a symlink that lies inside the current folder or inside an `rw` mount (host-side paths), the entry is refused.
+      - The error names the symlink and its target, and says to remove the symlink or mount the target path directly.
+      - Reason: the agent can plant such a symlink during one run, for example by replacing `.git/hooks` with a symlink to `~/.ssh`. The next run would resolve it and mount the target, while the profile and the summary look unchanged.
+      - Symlinks elsewhere keep working, for example `~/.gitconfig` pointing into a dotfiles repository. Symlinks inside `overlay` or `ro` mounts are not a concern, because the agent can't change them on the host.
+      - The check applies to profile and `--mount` entries alike.
+    - Two user entries (profile or `--mount`) with the same path after expanding `~`, resolving relative paths and cleaning are an error, for example `~/x` and `/home/u/x`, or `secrets` and `./secrets/`. Symlinks are not followed for this comparison. A symlink pointing into the current folder or an `rw` mount is refused by the symlink check anyway.
+    - Sockets are detected for highlighting.
+  - **Defaults:**
+    - `/usr` `ro` and `/etc` `ro`
+    - `/bin`, `/sbin`, `/lib`, `/lib64`, `/lib32`, `/libx32`, each copied as it is on the host (a symlink is recreated as a symlink, a directory is mounted `ro`)
+    - private `/tmp` and `/run` (in-memory), `/dev` minimal, `/proc` new
+    - home as an empty in-memory folder at `$HOME`
+    - the current folder `rw`
+    - the built-in hidden `/etc` list (see *Data*); entries missing on the host are skipped
+    - the generated `/etc/ssh/ssh_config`, when the host has one
+    - the masen binary itself, `ro` at `/run/masen/masen`
+  - **Entries at a default path:** a profile or `--mount` entry whose destination is exactly a default path replaces that default for the run. The summary marks the entry as replaced.
+    - Default paths that may be replaced are `$HOME`, the current folder, `/usr`, `/etc`, `/bin`, `/sbin`, `/lib`, `/lib64`, `/lib32`, `/libx32` and the entries of the built-in hidden `/etc` list. `/tmp`, `/run`, `/dev` and `/proc` can't be replaced (see *Refused mount paths*).
+    - Examples:
+      - `$HOME: ro` shows the real home folder read-only instead of the empty one.
+      - `.: ro` or `.: overlay` keeps the agent from changing the current folder on the host.
+      - `/etc/machine-id: ro` makes a hidden file visible again.
+    - Checks tied to "the current folder" (profile-folder overlap, refused executables, symlink check) still apply when the current folder's mode is replaced. This keeps one rule independent of the mode.
+  - **Refused mount paths:** a profile or `--mount` entry is refused, with the path and the reason named, when its destination is:
+    - `/` itself (it would replace the whole sandbox view)
+    - `/proc` or anything below it (the sandbox's own `/proc`)
+    - `/dev` itself (the minimal `/dev`)
+    - `/tmp` itself and `/run` itself (the private in-memory folders; mounting them would expose the host's whole `/tmp` or `/run` and their sockets)
+    - `/run/masen` or anything below it (masen's own binary inside the sandbox)
+    - `/etc/ssh/ssh_config` (the generated ssh configuration)
+
+    The check uses the cleaned, `~`-expanded destination. Paths below `/dev`, `/run` and `/tmp` stay allowed, for example `/dev/kvm` or an agent socket under `/run/user/`.
+  - **Order:** mounts are sorted by path depth and then by path, so a parent is always mounted before its children and a nested mode overrides its parent's mode.
+  - **Rename protection:** for every nested mount inside a writable parent (the current folder, an `rw` mount or an `overlay` mount), every intermediate folder between the parent and the nested path is bind-mounted onto itself. A folder that is a mount point can't be renamed (`EBUSY`), so the agent can't move the protected path, or a folder above it, out of the way and put its own content in its place.
+- **Environment:**
+  - **Passed from the host if set:** `TERM`, `COLORTERM`, `LANG`, `LANGUAGE`, `LC_*`, `TZ`, `PATH`, `USER`, `LOGNAME`, `SHELL`, `NO_COLOR`.
+  - **Set by masen:**
+    - `HOME`
+    - `MASEN=1`
+    - `HTTP_PROXY`, `HTTPS_PROXY`, `http_proxy`, `https_proxy` = `http://127.0.0.1:3128`
+    - `NO_PROXY`, `no_proxy` = `localhost,127.0.0.1,::1`
+    - `NODE_USE_ENV_PROXY=1`, so Node's built-in `fetch` uses the proxy
+  - **From the profile:** the names listed under `env`.
+    - An unset name is skipped and shown as unset in the summary.
+    - Naming a variable that masen sets itself (any of those above) is a profile error.
+- **Allowlist entries:**
+  - `host` permits plain HTTP to port 80 and `CONNECT` to port 443.
+  - `host:port` permits `CONNECT` to that port, and plain HTTP to that port.
+  - Names are matched exactly and case-insensitively, with a trailing dot removed. There are no wildcards.
+  - An IP literal matches only that address.
+- **Interfaces:** `Build(profile, cliMounts, cwd, env) (Spec, error)`. Profile and `--mount` entries are merged into one list before resolution, and each mount records its origin (profile or command line) for the summary.
+- **Depends on:** nothing outside the standard library.
+
+### `internal/bwrap` (bubblewrap arguments)
+- **Responsibility:** turns a `Spec` into a `bwrap` argument list and the extra file descriptors it needs. It also checks `bwrap --version` and whether the binary is setuid.
+- **Fixed options:** `--unshare-all --die-with-parent --new-session --clearenv`, `--setenv` for every variable, and `--chdir <cwd>`. `--unshare-all` gives a network namespace containing only loopback, which bubblewrap brings up.
+- **Mount modes:**
+
+  | Mode | Folder | File |
+  |---|---|---|
+  | `ro` | `--ro-bind` | `--ro-bind` |
+  | `rw` | `--bind` | `--bind` |
+  | `overlay` | `--overlay-src SRC --tmp-overlay DEST` | `--bind-data FD`, fed from the open host file, so the copy is writable in memory |
+  | `hide` | `--tmpfs`, made read-only afterwards | `--ro-bind-data FD` from an empty pipe |
+
+  Home, `/tmp` and `/run` use `--tmpfs`. `/dev` uses `--dev`, `/proc` uses `--proc`. Rename-protection self-binds use `--bind P P`.
+- **Read-only remounts:** every `--remount-ro`, used for hidden folders, is emitted after all mounts and ordered deepest first. That way, nested mount points can still be created inside a hidden folder before it becomes read-only.
+- **Command:** `/run/masen/masen __init -- <binary> [args...]`.
+- **Interfaces:**
+  - `Args(spec) (argv []string, files []*os.File, err)`
+  - `Shell(argv) string`, which prints a shell-quoted command for `--dry-run`, with `<fd N>` placeholders for data descriptors
+  - `CheckVersion(needOverlay bool) error`
+- **Depends on:** `spec`.
+
+### `internal/summary` (warning and summary)
+- **Responsibility:**
+  - Prints the vision's warning text verbatim, then the summary:
+    - the profile path, or "none, defaults" with the expected path
+    - each mount with its mode and origin, with `--mount` entries marked as from the command line: `rw` and sockets highlighted, built-in hides listed compactly
+    - the allowed hosts and ports
+    - the passed environment variable names, with names matching `*TOKEN*`, `*SECRET*`, `*PASSWORD*`, `*KEY*` or `*CREDENTIAL*` (case-insensitive) highlighted
+  - After the run, prints the requests the proxy refused, with counts.
+  - **Sandbox-originated strings:** strings that come from the sandbox, such as host names and ports in refused requests, are printed escaped. Control characters, escape sequences and non-printable bytes are shown as `\xNN` or `\u{...}`, so the sandbox can't send escape sequences to the host terminal. Paths and names from the profile are escaped the same way.
+  - All output goes to stderr. ANSI colour is used only when stderr is a terminal and `NO_COLOR` is unset or empty; the escape codes are written by hand, with no colour library.
+- **Depends on:** `spec`.
+
+### `internal/control` (host and sandbox channel)
+- **Responsibility:** a `SOCK_SEQPACKET` `socketpair`.
+  - The host keeps one end with close-on-exec set.
+  - The other end is passed to `bwrap` as an extra file descriptor, so it must stay open across the exec of `bwrap` and of `__init`. `__init` sets `FD_CLOEXEC` on it as its first step, so the program doesn't inherit it.
+
+  Two messages:
+  - **Sandbox to host, new connection:** for each new relay connection, `__init` creates a stream `socketpair` and sends one end with `SCM_RIGHTS`. The host serves it as one proxy client connection.
+  - **Host to sandbox, signal:** the signal number, for `__init` to deliver to the program's process group.
+  - **Sandbox to host, `started`:** sent once by `__init` when its own setup has succeeded, before it looks up and starts the program. The host uses it to tell setup failures from the program's exit codes.
+- **Hardening of the host side.** The host treats everything on the channel as untrusted input:
+  - It receives with `MSG_CMSG_CLOEXEC`.
+  - It closes the channel on `MSG_CTRUNC`, on any message carrying anything other than exactly one file descriptor, and on unknown or malformed messages.
+  - It checks every received descriptor with `fstat` (it must be a socket) and with `SO_DOMAIN` = `AF_UNIX` and `SO_TYPE` = `SOCK_STREAM`. A descriptor that fails is closed and counted as a refusal.
+  - It allows at most 256 proxy connections at the same time and refuses further ones until some close.
+- **Hardening of `__init`:** it sets `PR_SET_DUMPABLE` to 0, so the program, which runs as the same user, can't attach to it with `ptrace` or read its memory. A process that took over `__init` anyway would gain only what the relay already offers.
+- **Interfaces:**
+  - a `net.Listener` on the host side that yields the received connections
+  - `SendConn` and `SendSignal` / `RecvSignal`
+- **Depends on:** `x/sys/unix`.
+
+### `internal/proxy` (host-side filtering proxy)
+- **Responsibility:** an HTTP/1.1 proxy (`net/http.Server`) running on the `control` listener.
+  - **Order of checks:** the allowlist is checked first. A name that isn't on the allowlist is never resolved, so the proxy can't be used to send DNS queries, and DNS tunnelling stays impossible.
+  - **`CONNECT host:port`:**
+    - Checks the allowlist.
+    - Resolves the name on the host and drops refused addresses.
+    - Dials the checked IP (never the name again, so rebinding has no second chance), with a 10-second dial timeout.
+    - Answers `200` and copies bytes both ways.
+  - **Plain HTTP (absolute-form `http://` URL):**
+    - Checks the allowlist for the URL's host and port. Go's server takes the request's host from the absolute URL.
+    - Forwards the request with `httputil.ReverseProxy` and a `Rewrite` function that always sets the outgoing `Host` to the checked host and port. A `Host` header from the client never reaches the server, so the request can only address the checked site, not another site on the same IP.
+    - The transport dials only the checked IP and never uses a proxy itself. It removes hop-by-hop and `Proxy-*` headers and streams without buffering (`FlushInterval: -1`).
+  - **Address filter:** an address is refused unless the allowlist entry that matched names that host or address. The check also applies when an allowed name resolves to such an address. An IPv6 address that embeds an IPv4 address (IPv4-mapped, NAT64, 6to4) is refused if the embedded IPv4 address is refused.
+
+    | Range | Meaning |
+    |---|---|
+    | `0.0.0.0/8`, `::/128` | Unspecified, "this network" |
+    | `127.0.0.0/8`, `::1/128` | Loopback |
+    | `10.0.0.0/8`, `172.16.0.0/12`, `192.168.0.0/16` | Private (RFC 1918) |
+    | `100.64.0.0/10` | Shared address space (carrier-grade NAT) |
+    | `169.254.0.0/16`, `fe80::/10` | Link-local, including cloud metadata `169.254.169.254` |
+    | `192.0.0.0/24` | IETF protocol assignments |
+    | `192.0.2.0/24`, `198.51.100.0/24`, `203.0.113.0/24`, `2001:db8::/32` | Documentation |
+    | `198.18.0.0/15` | Benchmarking |
+    | `224.0.0.0/4`, `ff00::/8` | Multicast |
+    | `240.0.0.0/4`, `255.255.255.255/32` | Reserved, broadcast |
+    | `fc00::/7`, `fec0::/10` | Unique local, deprecated site-local |
+    | `100::/64` | Discard-only |
+    | `2001::/32` | Teredo (refused entirely) |
+    | `::ffff:0:0/96` | IPv4-mapped: the embedded IPv4 address is checked |
+    | `64:ff9b::/96`, `64:ff9b:1::/48` | NAT64: the embedded IPv4 address is checked |
+    | `2002::/16` | 6to4: the embedded IPv4 address is checked |
+  - **Refusals:** any other method or scheme, or a refused host, address or port, gets `403` with a one-line plain-text reason. The refusal is recorded for the summary after the run, with at most 100 distinct entries plus a count of the rest. Nothing is printed during the run, so an agent TUI isn't garbled.
+- **Interfaces:** `New(allowlist, resolver) *Proxy`, `Serve(net.Listener)`, `Refused() []Refusal`. The resolver is an interface so that tests can inject one.
+- **Depends on:** `control`, `spec` (allowlist types).
+
+### `internal/term` (pseudo-terminal relay, host side)
+- **Responsibility:** no host terminal file descriptor ever enters the sandbox.
+  - If any of stdin, stdout or stderr is a terminal, masen opens a new pseudo-terminal (`/dev/ptmx` via `x/sys/unix`) and replaces every terminal descriptor with the pseudo-terminal's slave side. Non-terminal descriptors (pipes, files) pass through unchanged.
+  - If stdin is a terminal, it is put in raw mode with `x/term`.
+  - masen copies bytes between the host terminal and the master side, copies the window size at start, and copies it again on every `SIGWINCH` (`TIOCSWINSZ`).
+  - **At the end of a run:**
+    - masen stops copying, waits briefly (about 100 ms) for late terminal replies, then discards pending host terminal input (`tcflush(TCIFLUSH)`).
+    - It then restores the terminal state.
+    - This drops answers the host terminal sent to escape-sequence queries from the sandbox, and anything typed ahead, so none of it reaches the host shell as input.
+  - The terminal state is restored on every exit path, including panics and fatal signals.
+- **Depends on:** `x/term`, `x/sys/unix`.
+
+### `internal/sandboxinit` (`__init`, inside the sandbox)
+- **Responsibility:**
+  - Sets `FD_CLOEXEC` on the control descriptor and `PR_SET_DUMPABLE` to 0.
+  - If it was given a pseudo-terminal slave, makes it the controlling terminal (`TIOCSCTTY`). bubblewrap's `--new-session` already gave it a new session.
+  - Listens on `127.0.0.1:3128` and hands each accepted connection to the host through `control`.
+  - Finds `<binary>` on the sandbox's `PATH` and starts it in its own process group, as the terminal's foreground group when there is a terminal.
+  - Sends `started` over `control` once its own setup (terminal, relay) has succeeded, before it looks up and starts the program. If its setup fails, it exits without sending it. A program that isn't found or can't be executed is reported after `started`, as 127 or 126.
+  - Delivers signals received from the host.
+  - Exits with the program's exit code: 128+N for signal N, 127 if not found, 126 if not executable.
+  - If the control channel closes, kills the program.
+- **Depends on:** `control`, `x/sys/unix`.
+
+### `internal/connect` (`__connect`, inside the sandbox)
+- **Responsibility:** connects to `127.0.0.1:3128`, sends `CONNECT HOST:PORT HTTP/1.1`, and checks for `200`. It then copies stdin and stdout to and from the tunnel. On a refusal it prints the proxy's reason to stderr and exits 1.
+- **Used by:** the generated `/etc/ssh/ssh_config`, which is the host's `/etc/ssh/ssh_config` with this block at the top:
+  ```
+  Host *
+      ProxyCommand /run/masen/masen __connect %h %p
+  ```
+  It reaches ssh, scp, rsync and git over SSH. A `ProxyCommand` or `ProxyJump` in a `~/.ssh/config` the user mounts takes precedence.
+- **Host keys (`known_hosts`):** masen provides none and doesn't change ssh's host-key settings.
+  - ssh reads `/etc/ssh/ssh_known_hosts` (part of the read-only `/etc`, if the host has it) and `~/.ssh/known_hosts`.
+  - `~/.ssh/known_hosts` exists only if the user mounts it or `~/.ssh`. Mounted `ro`, ssh verifies known hosts and only warns that it can't add new ones.
+  - Without either, ssh asks for confirmation through the pseudo-terminal (`StrictHostKeyChecking ask`). The answer is stored in the in-memory home and lost after the run.
+  - Without a terminal, the connection fails, which is safe.
+  - The user documentation must explain this.
+- **Depends on:** the standard library only.
+
+## Data
+- **Profiles:** `~/.config/masen/NAME.yaml` and `~/.config/masen/project-<hash>.yaml`.
+  - The user writes and owns them. masen only reads them and never creates, changes or mounts them.
+  - They hold mounts, the allowlist and environment variable names, never secrets or values.
+  - They aren't shared or versioned with any project.
+- **Built-in hidden `/etc` list** (compiled in; each entry is hidden only if it exists on the host):
+  - `/etc/environment`, `/etc/environment.d/`
+  - `/etc/machine-id`, `/etc/hostid`
+  - `/etc/fstab`, `/etc/crypttab`
+  - `/etc/subuid`, `/etc/subgid`
+  - `/etc/ssh/ssh_host_*_key` (private host keys, as defence in depth)
+  - `/etc/NetworkManager/system-connections/`, `/etc/wpa_supplicant/`
+- **In memory, for one run only:**
+  - the home folder, `/tmp`, `/run`, `overlay` layers and copies, and hidden placeholders (all bubblewrap tmpfs)
+  - the generated `ssh_config`
+  - the proxy's refusal list
+
+  All of it is discarded when the run ends.
+- **The current folder and `rw` mounts:** the user's host data, changed directly by the sandboxed program.
+- **Nothing else:** masen writes no state, cache, log or socket file anywhere on the host.
+
+## Integrations
+- **bubblewrap:**
+  - executed from the host `PATH`
+  - version checked only when `overlay` is used: it must be 0.11.0 or newer and not setuid
+  - kernel 5.11 or newer is needed for `overlay`, and unprivileged user namespaces are needed always
+  - masen reports bubblewrap's error output unchanged when the sandbox can't be created
+- **Host name resolution:** Go's pure-Go resolver on the host side, reading `/etc/resolv.conf` and `/etc/hosts`. Only allowlisted names are resolved. The sandbox itself has no DNS.
+- **Network clients inside the sandbox:**
+  - Clients that honour proxy variables reach the network through the relay.
+    - **Verified by end-to-end tests:** curl, git over HTTPS.
+    - **Expected to work from their documentation, but not yet verified:** pip, npm, go, Node `fetch` with `NODE_USE_ENV_PROXY=1`, Claude Code. See *Open questions*.
+  - Every OpenSSH-based tool reaches the network through the generated `ssh_config`.
+  - Other clients don't reach the network at all (a known limitation from the vision).
+- **The terminal:** through the pseudo-terminal relay.
+- **GitHub Actions:** CI only. A workflow (`.github/workflows/ci.yml`) runs on every push and pull request with two jobs:
+  - **`check`:** lint, `govulncheck`, unit and integration tests, and both cross-builds.
+  - **`e2e`:**
+    - installs `bubblewrap`, `curl`, `git` and `openssh-client` with `apt`
+    - lifts Ubuntu's AppArmor restriction on unprivileged user namespaces (`sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0`)
+    - runs the end-to-end tests
+
+    Ubuntu's bubblewrap is older than 0.11.0, so the `overlay` tests skip there with an explicit message (`t.Skip`). They run locally on Debian 13 (bubblewrap 0.12.0).
+
+## Runtime and deployment
+- **Local build:** `go build -trimpath -o masen ./cmd/masen` (with `CGO_ENABLED=0`).
+- **Release builds:** `CGO_ENABLED=0 GOOS=linux GOARCH=amd64 go build -trimpath -o dist/masen-linux-amd64 ./cmd/masen`, and the same with `GOARCH=arm64`.
+- **Install:** copy the binary onto `PATH`, for example `~/.local/bin/masen`. It is never setuid, and it must not live inside a project folder or an `rw` mount; masen refuses that.
+- **Runtime requirements:** Linux with unprivileged user namespaces, and `bwrap` on `PATH` (0.11.0 or newer and Linux 5.11 or newer for `overlay`).
+- **Processes during a run:**
+  - `masen` (host) is the parent of `bwrap`, which runs in its own process group. `bwrap` runs `/run/masen/masen __init` as its child in the new namespaces, and `__init` is the parent of the program.
+  - The proxy, the pseudo-terminal relay and signal forwarding are goroutines in the host `masen` process.
+  - The sandbox ends with masen (`--die-with-parent`, and `__init` kills the program when the control channel closes).
+- **User documentation:** `README.md`. It must cover:
+  - the warning from the vision, stated prominently
+  - the story of the name, opening with Lucknor's epigraph
+  - profile format and location, including the required permissions and the `chmod` fixes
+  - `--mount`, `--profile` and `--dry-run`
+  - how ssh finds host keys (`known_hosts`)
+  - the threat model and known limitations, including terminal escape sequences and the advice to disable OSC 52 in the terminal
+  - installing masen outside any project folder
+- **Development machine:** Debian 13 arm64 with `apt install golang-go bubblewrap` (Go 1.24, bubblewrap 0.12.0).
+
+## Testing scopes
+| Scope | What it covers | Command |
+|---|---|---|
+| Lint | Formatting and vet checks. Must produce no output and no errors. Runs locally and in CI. | `test -z "$(gofmt -l .)" && go vet ./... && go vet -tags integration ./... && go vet -tags e2e ./...` |
+| Vulnerabilities | Known vulnerabilities in masen's code paths, its modules and the Go standard library. Runs locally and in CI. | `go run golang.org/x/vuln/cmd/govulncheck@latest ./...` |
+| Unit | Pure logic, with no subprocesses, network or bubblewrap. Runs locally and in CI. It covers: <ul><li>profile location, naming and hash</li><li>profile checks on temporary directories: symlink, hardlink count, owner, 0644-or-stricter mode with execute bits allowed, folders up to `$HOME`, and the profile folder overlapping the current folder or an `rw` mount, both when the folder exists and when it doesn't</li><li>refusal messages naming the path and the fix</li><li>refusal of unsafe current folders and of replaceable `bwrap` and masen executables</li><li>YAML strict decoding and validation</li><li>path and mode resolution, ordering, duplicate destinations and rename-protection self-binds</li><li>environment assembly and refusal of masen-set names</li><li>allowlist parsing and matching</li><li>the full address-filter table, including embedded IPv4 addresses</li><li>that unlisted names are never passed to the resolver</li><li>`bwrap` argument generation, including the `--remount-ro` order</li><li>summary rendering, highlighting, escaping of sandbox strings and the refusal-list cap</li><li>`NO_COLOR`</li><li>flag handling and exit codes (`-h` exits 0, usage errors exit 125)</li><li>entries at a default path replacing the default and marked as replaced in the summary (`$HOME: ro`, `.: ro`, `.: overlay`, a hidden `/etc` entry such as `/etc/machine-id: ro`)</li><li>the current-folder checks (profile-folder overlap, refused executables, symlink check) still applying with `.: ro` and `.: overlay`</li><li>duplicate paths after expanding `~` and relative paths and cleaning (`~/x` with `/home/u/x`, `secrets` with `./secrets/`), within the profile and between the profile and `--mount`</li><li>the symlink check, from the profile and from `--mount`: refused when the path or a folder on the way is a symlink inside the current folder or an `rw` mount, for example `.git/hooks: ro` with `.git/hooks` replaced by a symlink to `~/.ssh`, and `secrets/key: hide` with `secrets` replaced by a symlink to another folder; the error names the symlink and its target. Allowed for symlinks outside writable places (`~/.gitconfig` into a dotfiles folder) and inside `ro` or `overlay` mounts</li><li>refused mount paths, from the profile and from `--mount`: `/`, `/proc` and a path below it (`/proc/1/root`), `/dev` itself, `/tmp` itself, `/run` itself, `/run/masen` and a path below it, `/etc/ssh/ssh_config`, including spellings that clean to them (`/proc/../proc`, `//`, trailing `/`); and allowed paths right next to them (`/dev/kvm`, `/run/user/1000/x`, `/tmp/x`, `/etc/ssh/ssh_known_hosts`)</li><li>`--mount` parsing (mode suffix, paths containing `:`, default `ro`), merging with profile mounts, duplicate errors between the profile and the command line, and command-line mounts that hit the overlap or refused-executable checks</li></ul> | `go test ./...` |
+| Integration | Real sockets on loopback with test servers, but no bubblewrap and no internet. Runs locally and in CI. It covers: <ul><li>proxy `CONNECT` and plain HTTP</li><li>the outgoing `Host` always being the checked host</li><li>the address filter and DNS rebinding with an injected resolver</li><li>the control channel: the `started` message, file-descriptor passing, received-descriptor validation, `MSG_CTRUNC`, the connection cap, signals and malformed input</li><li>the relay and `__connect` against the proxy</li><li>pseudo-terminal allocation, raw mode, window size and the input flush at the end</li></ul> | `go test -tags integration ./...` |
+| End-to-end | Builds the binary into a temporary folder outside every test project folder (masen refuses to run from inside the folder it sandboxes) and runs real sandboxes with a temporary `HOME` and profile folder, offline, against test servers on host loopback that the test profiles explicitly allow. Runs locally and in the CI `e2e` job; `overlay` tests skip with a message when `bwrap` is older than 0.11.0. Fails with a clear message if `bwrap` or unprivileged user namespaces are missing. It covers: <ul><li>the default filesystem view</li><li>every mount mode, from the profile and from `--mount`, including nested overrides, missing-path and duplicate-destination errors</li><li>renames of protected nested paths and their parent folders failing</li><li>hidden `/etc` files</li><li>an empty, discarded home folder</li><li>no files created on the host</li><li>the environment being empty apart from the safe list</li><li>profile refusals: symlink, hardlink, ownership, permissions, the profile folder inside the current folder or an `rw` mount</li><li>refusal of unsafe current folders</li><li>allowlisted HTTP and HTTPS through the proxy with curl and git</li><li>the ssh `ProxyCommand` route through `__connect`, checked with `ssh -G` and with a tunnel to a local test server</li><li>refusals of other hosts, ports and internal addresses</li><li>no DNS and no direct connections</li><li>exit codes and signal forwarding</li><li>pseudo-terminal behaviour and `TIOCSTI` containment</li><li>`--dry-run`, including refusals during a dry run</li><li>exit code 125 when the sandbox setup fails, for example with a forced `bwrap` error</li><li>entries at a default path: `$HOME: ro` shows the real home read-only, and `.: overlay` leaves the host's current folder unchanged after the run</li><li>refused mount paths (`/`, `/proc/self`, `/dev`, `/tmp`, `/run`, `/run/masen`, `/etc/ssh/ssh_config`) exit 125 before any sandbox starts, while a mount below `/dev` (such as `/dev/null` mounted `ro`), below `/run` and below `/tmp` works</li><li>host abstract Unix sockets unreachable</li><li>the symlink check: a planted `.git/hooks` symlink to a fake `~/.ssh`, and a `secrets` folder replaced by a symlink with `secrets/key: hide`, both exit 125 before any sandbox starts, naming the symlink and its target. `~/.gitconfig` as a symlink into a dotfiles folder outside the project mounts fine.</li><li>no host files or folders created during any run, including runs with mounted symlinks (checked by comparing host folder listings before and after)</li></ul> | `go test -tags e2e -count=1 ./e2e/...` |
+| Cross-build | Both release targets compile statically. Runs in CI. | `CGO_ENABLED=0 GOOS=linux GOARCH=amd64 go build -trimpath -o /dev/null ./cmd/masen && CGO_ENABLED=0 GOOS=linux GOARCH=arm64 go build -trimpath -o /dev/null ./cmd/masen` |
+
+Integration and end-to-end tests live in files with the build tags `integration` and `e2e`. End-to-end tests live in the top-level `e2e/` package.
+
+## Key decisions
+| Decision | Alternatives considered | Reason |
+|---|---|---|
+| The proxy is reached through file-descriptor passing over an inherited `socketpair` | A Unix socket file mounted into the sandbox; an abstract Unix socket; pasta or slirp4netns | The vision forbids creating files on the host. Abstract sockets are bound to the network namespace, so the sandbox can't reach them. pasta and slirp4netns bring back IP-based filtering and a real network stack. A `socketpair` needs no file and works across namespaces. |
+| One binary with hidden `__init` and `__connect` roles, bind-mounted at `/run/masen/masen` | Separate helper binaries; `socat` or `nc` | The vision requires a single binary with no dependency besides bubblewrap. `/run` is the sandbox's private tmpfs, so nothing is created on the host. |
+| Pseudo-terminal relay for terminal sessions, with bubblewrap's `--new-session` underneath | `--new-session` only | Chosen with the user. `--new-session` alone breaks `/dev/tty`, password prompts and job control. With the relay, `TIOCSTI` reaches only the sandbox's own terminal, and no host terminal descriptor ever enters the sandbox. |
+| The pseudo-terminal is opened with `x/sys/unix` | `github.com/creack/pty` | Agreed with the user. It's about 30 lines and adds no extra module. |
+| A generated in-memory `/etc/ssh/ssh_config` with `ProxyCommand` | `GIT_SSH_COMMAND` only | Chosen with the user. It covers ssh, scp, rsync and git over SSH the same way, and the host file is untouched. |
+| YAML profiles with `go.yaml.in/yaml/v3` and strict decoding | TOML (`BurntSushi/toml`); a custom line format | The user chose YAML. Pitfalls are contained: every field is a string or a list of strings, values are checked against fixed sets, duplicate keys are rejected by the parser, only one document is allowed, and the summary shows the resolved result. Cost: a larger parser to trust. |
+| Third-party Go modules are allowed, but limited to `go.yaml.in/yaml/v3`, `golang.org/x/term` and `golang.org/x/sys` | Standard library only | Chosen with the user. Each further module needs a recorded decision, to keep the audit surface small. |
+| Standard library `flag` for the CLI, with `ContinueOnError` | cobra, urfave/cli; `flag.ExitOnError` | Chosen with the user. It stops at the first argument that isn't an option, and v1 has only three options. `ExitOnError` would exit 2 on usage errors and clash with the program's own exit codes. |
+| A repeatable `--mount PATH[:mode]` option, added on top of the profile | Profile only | Chosen with the user, following the vision's *Mounts* bullet. It allows one-off mounts without editing a profile. Command-line mounts get the same checks as profile mounts, and duplicates are errors instead of overrides, so there's only one set of rules. The summary marks them. |
+| Mount entries at `/`, `/proc` and below, `/dev`, `/tmp` and `/run` themselves, `/run/masen` and below, and `/etc/ssh/ssh_config` are refused; everything else, including paths below `/dev`, `/run` and `/tmp`, is allowed | Allowing everything; refusing all of `/dev`, `/run` and `/tmp`; allowing `/tmp` and `/run` themselves as default-path replacements | Decided with the user. These paths would replace the sandbox's whole view or the parts masen relies on (its own `/proc`, the minimal `/dev`, the private `/tmp` and `/run`, its binary, the generated ssh route). Mounting the host's `/tmp` or `/run` whole would also expose every socket in them. Paths below `/dev`, `/run` and `/tmp` are legitimate needs such as `/dev/kvm` or agent sockets. |
+| Refuse mount entries whose path, or a folder on the way, is a symlink inside the current folder or an `rw` mount | Following such symlinks, as the vision's "a mounted path that is a symlink exposes its target" alone would allow; refusing all symlinked mounts | Decided with the user. The agent could plant the symlink in one run, and the next run would mount its target (for example `~/.ssh` in place of `.git/hooks`) while the summary looks unchanged. Symlinks outside writable places, such as dotfiles, stay useful and safe. This also means bubblewrap never has to resolve a destination through a symlink the agent controls. |
+| Plain HTTP: the outgoing `Host` is always the checked host, set in `ReverseProxy.Rewrite`, instead of refusing a mismatched `Host` header | Refusing requests whose `Host` header differs (the vision's earlier wording) | From the devil's advocate review, accepted by the user. Go's server takes the host from the absolute-form URL, so comparing headers is fragile. Overwriting guarantees the server only ever sees the checked host, which is the vision's actual goal: no other tenant on a shared IP. |
+| One `allow` list with an optional `:port` | Separate `allow` and `tunnel` lists, as in `docs/IDEAS.md` | One concept, one list. The port alone says what is permitted. |
+| Exact host-name matching, with no wildcards | `*.example.com` patterns | The vision asks for matching by name. Wildcards widen access silently and can be added later. |
+| The allowlist is checked before any name resolution | Resolving first and then filtering | Unlisted names never reach DNS, so the proxy can't be used as a DNS channel. |
+| Intermediate folders of nested mounts are bind-mounted onto themselves | Accepting that the agent can rename them | From the devil's advocate review. Mount points can't be renamed, so a hidden or read-only nested path can't be moved aside and replaced within the run. |
+| masen refuses a `bwrap` or masen executable inside the current folder or an `rw` mount | Trusting the host `PATH` | From the devil's advocate review. The agent could replace them, and the next run would execute its code on the host. |
+| The relay port is `127.0.0.1:3128` | `127.0.0.1:8080` (from `docs/IDEAS.md`) | 8080 is a common development-server port that programs in the sandbox may want. 3128 is the conventional proxy port. |
+| The default profile is `project-<hash>.yaml`, where the hash is SHA-256 of the physical path truncated to 128 bits | The full hash; an encoded path as the filename | The prefix keeps default profiles recognisable next to named ones. The physical path makes symlinked routes to the same folder share one profile. 128 bits is enough to avoid collisions. |
+| No messages during the run; refused requests are listed after it, escaped and capped | Live log lines on stderr | Live output would garble agent TUIs that share the terminal. The `403` body tells the client the reason. Escaping and the cap keep sandbox-controlled strings from flooding or driving the host terminal. |
+| masen's own errors exit with 125, and 126 or 127 for not executable or not found | 1 for every error | This follows the `env`, `docker` and `podman` convention, so callers can tell masen's errors from the program's. |
+| End-to-end tests also run in CI, with `overlay` tests skipped on older bubblewrap | End-to-end tests locally only | From the devil's advocate review, accepted by the user. Isolation regressions are caught on every push. Relaxing the AppArmor sysctl affects only the throwaway CI runner. |
+
+## Assumptions and open questions
+**Assumptions:**
+- `go.yaml.in/yaml/v3` keeps the original v3 API, including `Decoder.KnownFields`. This hasn't been checked against its API docs yet, and the first implementation step will confirm it.
+- `XDG_CONFIG_HOME` is not honoured. The vision fixes `~/.config/masen/`.
+- `/var`, `/opt` and `/srv` are not in the default view, following the vision's list. Users mount them when needed.
+- The generated `ssh_config` exists only if the host has `/etc/ssh/ssh_config`. bubblewrap can't create a new file inside the read-only `/etc`. Without it, ssh has no route out, which is safe.
+- The GitHub Actions Ubuntu runners keep allowing the AppArmor sysctl change needed for the end-to-end job.
+
+**Open questions:**
+- **Client compatibility:** curl and git over HTTPS are verified by end-to-end tests, and the ssh route is verified with a local tunnel. pip, npm, go, Node `fetch` and Claude Code are expected to work from their documentation but aren't yet verified. Add them to the end-to-end tests where the toolchains are installed.
