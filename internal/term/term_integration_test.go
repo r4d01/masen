@@ -1,0 +1,210 @@
+//go:build integration
+
+package term
+
+import (
+	"bytes"
+	"os"
+	"syscall"
+	"testing"
+	"time"
+
+	"golang.org/x/sys/unix"
+)
+
+// fakeHost returns a pseudo-terminal pair standing in for the host terminal:
+// the slave is what masen would get as stdin/stdout, the master is the test.
+func fakeHost(t *testing.T) (master, slave *os.File) {
+	t.Helper()
+	m, s, err := openPTY()
+	if err != nil {
+		t.Skipf("no pseudo-terminal available: %v", err)
+	}
+	t.Cleanup(func() { m.Close(); s.Close() })
+	return m, s
+}
+
+func termios(t *testing.T, f *os.File) unix.Termios {
+	t.Helper()
+	tio, err := unix.IoctlGetTermios(int(f.Fd()), unix.TCGETS)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return *tio
+}
+
+// readUntil reads from f until it has seen want or the timeout passes.
+func readUntil(t *testing.T, f *os.File, want string) {
+	t.Helper()
+	var got []byte
+	buf := make([]byte, 1024)
+	deadline := time.Now().Add(3 * time.Second)
+	for time.Now().Before(deadline) {
+		_ = f.SetReadDeadline(time.Now().Add(100 * time.Millisecond))
+		n, _ := f.Read(buf)
+		got = append(got, buf[:n]...)
+		if bytes.Contains(got, []byte(want)) {
+			return
+		}
+	}
+	t.Fatalf("did not see %q, got %q", want, got)
+}
+
+func winsize(t *testing.T, f *os.File) unix.Winsize {
+	t.Helper()
+	ws, err := unix.IoctlGetWinsize(int(f.Fd()), unix.TIOCGWINSZ)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return *ws
+}
+
+func TestRelayAllocatesSlaveAndKeepsPipes(t *testing.T) {
+	hm, hs := fakeHost(t)
+	_ = hm
+	pr, pw, _ := os.Pipe()
+	defer pr.Close()
+	defer pw.Close()
+	r, err := Start(hs, pw, hs)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer r.Stop()
+	if r.Stdin() == hs || r.Stderr() == hs || !isTerminal(r.Stdin()) {
+		t.Fatal("terminal descriptors must be replaced by the slave")
+	}
+	if r.Stdout() != pw {
+		t.Fatal("pipe must pass through")
+	}
+	if r.Stdin() != r.Stderr() {
+		t.Fatal("one slave for every terminal descriptor")
+	}
+}
+
+func TestRelayRawModeAndRestore(t *testing.T) {
+	hm, hs := fakeHost(t)
+	_ = hm
+	before := termios(t, hs)
+	r, err := Start(hs, hs, hs)
+	if err != nil {
+		t.Fatal(err)
+	}
+	during := termios(t, hs)
+	if during.Lflag&(unix.ICANON|unix.ECHO) != 0 {
+		t.Fatalf("host terminal not in raw mode: lflag %#x", during.Lflag)
+	}
+	r.Stop()
+	if after := termios(t, hs); after != before {
+		t.Fatalf("termios not restored:\nbefore %+v\nafter  %+v", before, after)
+	}
+	r.Restore() // idempotent
+}
+
+func TestRelayRestoreWithoutStop(t *testing.T) {
+	_, hs := fakeHost(t)
+	before := termios(t, hs)
+	r, err := Start(hs, hs, hs)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer r.Stop()
+	r.Restore()
+	r.Restore()
+	if after := termios(t, hs); after != before {
+		t.Fatal("termios not restored by Restore")
+	}
+}
+
+func TestRelayWindowSize(t *testing.T) {
+	hm, hs := fakeHost(t)
+	want := unix.Winsize{Row: 30, Col: 100}
+	if err := unix.IoctlSetWinsize(int(hm.Fd()), unix.TIOCSWINSZ, &want); err != nil {
+		t.Fatal(err)
+	}
+	r, err := Start(hs, hs, hs)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer r.Stop()
+	if got := winsize(t, r.Stdin()); got != want {
+		t.Fatalf("initial size %+v, want %+v", got, want)
+	}
+	want = unix.Winsize{Row: 50, Col: 150}
+	if err := unix.IoctlSetWinsize(int(hm.Fd()), unix.TIOCSWINSZ, &want); err != nil {
+		t.Fatal(err)
+	}
+	if err := syscall.Kill(os.Getpid(), syscall.SIGWINCH); err != nil {
+		t.Fatal(err)
+	}
+	deadline := time.Now().Add(3 * time.Second)
+	for winsize(t, r.Stdin()) != want {
+		if time.Now().After(deadline) {
+			t.Fatalf("size after SIGWINCH %+v, want %+v", winsize(t, r.Stdin()), want)
+		}
+		time.Sleep(10 * time.Millisecond)
+	}
+}
+
+func TestRelayCopiesBothWays(t *testing.T) {
+	hm, hs := fakeHost(t)
+	r, err := Start(hs, hs, hs)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer r.Stop()
+	if _, err := hm.Write([]byte("typed\n")); err != nil {
+		t.Fatal(err)
+	}
+	buf := make([]byte, 64)
+	_ = r.Stdin().SetReadDeadline(time.Now().Add(3 * time.Second))
+	n, err := r.Stdin().Read(buf)
+	if err != nil || !bytes.Contains(buf[:n], []byte("typed")) {
+		t.Fatalf("sandbox side read %q, %v", buf[:n], err)
+	}
+	if _, err := r.Stdout().Write([]byte("shown")); err != nil {
+		t.Fatal(err)
+	}
+	readUntil(t, hm, "shown")
+}
+
+func TestRelayStopFlushesPendingInputAndKeepsOutput(t *testing.T) {
+	hm, hs := fakeHost(t)
+	r, err := Start(hs, hs, hs)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := r.Stdout().Write([]byte("last words")); err != nil {
+		t.Fatal(err)
+	}
+	done := make(chan struct{})
+	go func() { r.Stop(); close(done) }()
+	time.Sleep(30 * time.Millisecond) // inside the 100 ms wait
+	if _, err := hm.Write([]byte("late reply\n")); err != nil {
+		t.Fatal(err)
+	}
+	select {
+	case <-done:
+	case <-time.After(3 * time.Second):
+		t.Fatal("Stop did not return")
+	}
+	n, err := unix.IoctlGetInt(int(hs.Fd()), unix.TIOCINQ)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if n != 0 {
+		t.Fatalf("%d bytes of host input left after Stop", n)
+	}
+	readUntil(t, hm, "last words")
+}
+
+func TestRelayStopDoesNotCloseHostStdin(t *testing.T) {
+	_, hs := fakeHost(t)
+	r, err := Start(hs, hs, hs)
+	if err != nil {
+		t.Fatal(err)
+	}
+	r.Stop()
+	if !isTerminal(hs) {
+		t.Fatal("host terminal closed by Stop")
+	}
+}
