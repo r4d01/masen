@@ -192,8 +192,8 @@ func validSocket(fd int) bool {
 
 func (l *Listener) takeConn(fd int) {
 	if !validSocket(fd) {
-		unix.Close(fd)
 		l.refused.Add(1)
+		unix.Close(fd)
 		return
 	}
 	f := os.NewFile(uintptr(fd), "control-conn")
@@ -209,8 +209,10 @@ func (l *Listener) takeConn(fd int) {
 	}
 	if l.open.Add(1) > MaxConns {
 		l.open.Add(-1)
-		uc.Close()
+		// Count before closing: the peer sees EOF on close and may read
+		// Refused() right after.
 		l.refused.Add(1)
+		uc.Close()
 		return
 	}
 	// The queue holds at most MaxConns entries, all counted as open, so this

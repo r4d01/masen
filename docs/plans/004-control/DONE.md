@@ -21,6 +21,7 @@ none
 - `ReadMsgUnix` already receives with `MSG_CMSG_CLOEXEC`; a test confirms it, so no `recvmsg` fallback was needed.
 - Added `NewListener(*os.File)`, `NewSandbox(*os.File)` and `NewSandboxFD(int)` constructors, and exported `MaxConns`. The accepted connection type embeds `*net.UnixConn`, so the proxy can still use `CloseWrite`.
 - The listener counts connections that are queued but not yet accepted toward the 256 cap.
+- Flaky `TestConnectionCap` fixed (failed about 6 of 10 runs with `refused = 0, want 1`). Cause: `takeConn` closed a refused connection before incrementing the refused counter, so the peer could see EOF and read `Refused()` first. Fix in `internal/control/host.go`: increment before closing, in all refusal paths. Verified with `go test -tags integration -count=30 ./internal/control/` (pass).
 
 ## Follow-ups
 - `go.mod` still marks `golang.org/x/sys` as `// indirect`; 011 owns `go mod tidy`.
