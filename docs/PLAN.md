@@ -2,124 +2,6 @@
 
 ## Open features
 
-### P2
-
-#### 002-spec
-- **Status:** to do
-- **Depends on:** 001-project-skeleton
-- **Touches:** internal/spec/
-- **Goal:** The pure-logic `spec` package: turns profile data, `--mount` entries, the current folder and the host environment into an ordered, checked `Spec` (mounts, environment, allowlist).
-- **Acceptance criteria:**
-  - `Build` behaves as `docs/ARCHITECTURE.md` describes for `internal/spec`. It covers:
-    - path resolution (`~`, relative paths, cleaning), existence checks and `EvalSymlinks` sources
-    - the symlink-in-writable-places check
-    - duplicate destinations
-    - socket detection
-    - the default mounts, including the built-in hidden `/etc` list and the generated `ssh_config` entry
-    - entries at default paths, marked as replaced
-    - refused mount paths
-    - ordering, and rename-protection self-binds
-  - Each mount records its mode, its origin (default, profile, command line) and whether it replaces a default.
-  - Environment assembly: the safe list, the variables masen sets, profile `env` names (unset names reported as unset), and an error for names masen sets itself.
-  - Allowlist parsing (`host`, `host:port`, IP literals including `[::1]:8080`) and matching (exact, case-insensitive, trailing dot removed, default ports 80/443), exported for `proxy`.
-  - `spec` imports only the standard library. It declares its own input types (profile mounts, allow and env entries as plain values), so it doesn't import `internal/profile`. `hostrun` maps one to the other.
-  - Unit tests cover every `spec`-related item in the Unit scope: path and mode resolution, ordering, duplicates (within the profile and against `--mount`), rename protection, environment, allowlist, default-path replacement, the symlink check, and refused mount paths including spellings that clean to them.
-- **Tests:** Lint, Unit.
-- **Plan:**
-  1. Declare the types in `internal/spec/types.go`: `Mode` (`hide`, `ro`, `overlay`, `rw`, with a `ParseMode`), `Origin` (default, profile, command line), `MountEntry` (raw path, mode, origin) as input, and the output `Spec` with `Mounts []Mount`, `Env`, `Unset []string` and `Allow []AllowEntry`. A `Mount` records at least: destination, resolved source, mode, origin, whether it is a folder, a symlink to recreate (for `/bin` and similar), a socket, a replaced default, or a rename-protection self-bind, and whether it comes from the built-in hidden list. Write the input as one struct (`Input`) holding the profile entries, the command-line entries, `Cwd`, `Env []string` (or a map), the masen executable path and the `env` names. `Build(Input) (Spec, error)` is the architecture's `Build(profile, cliMounts, cwd, env)` with the arguments grouped; note that in the package comment.
-  2. Keep host access testable: route `Lstat`, `Readlink`/`EvalSymlinks` and the existence checks of default paths (hidden `/etc` list, `/etc/ssh/ssh_config`, `/lib64` and similar) through a small unexported interface or a root prefix, so unit tests can run on temporary directories without depending on the host's `/etc`.
-  3. `allow.go`: `ParseAllow(string) (AllowEntry, error)` and `(AllowEntry) Matches(host string, port int) bool`, plus a list type with `Match(host, port) (AllowEntry, bool)` for `proxy` (009 needs to know which entry matched, for the address-filter exceptions). Handle `host`, `host:port`, IPv4 literals, `[v6]` and `[v6]:port`, case-folding and a trailing dot. Reject empty hosts, ports outside 1 to 65535, and bare IPv6 without brackets if it is ambiguous with a port; record the choice in `DONE.md`.
-  4. `env.go`: the safe list (with `LC_*` as a prefix), the masen-set variables, profile names (validated as environment-variable names; an error for masen-set names), and the unset list.
-  5. `paths.go`: expand `~` and `~/` (not `~user`), resolve relative paths against `Cwd`, clean; refused destinations (`/`, `/proc` and below, `/dev`, `/tmp`, `/run`, `/run/masen` and below, `/etc/ssh/ssh_config`); duplicate detection on the cleaned paths across both sources.
-  6. `symlink.go`: walk every component with `Lstat` from `/`. A symlink lying inside `Cwd` or an `rw` entry (compare cleaned host paths, and the `rw` sources) refuses the entry, naming the symlink and its target. Run it after all `rw` entries are known, so the order of entries doesn't matter.
-  7. `build.go`: defaults (including the hidden `/etc` list, expanding `/etc/ssh/ssh_host_*_key` with `filepath.Glob` under the root), replacement of defaults by entries at a default path, socket detection, sorting by depth then path, and rename-protection self-binds for every intermediate folder between a writable parent (`rw` or `overlay`, including the current folder) and a nested mount.
-  8. Table-driven tests in `*_test.go` for every Unit-scope item listed above, using `t.TempDir()`. Run Lint and Unit.
-
-#### 003-profile
-- **Status:** to do
-- **Depends on:** 001-project-skeleton
-- **Touches:** internal/profile/
-- **Goal:** Locate, check and strictly decode profiles, and provide the profile-folder overlap check.
-- **Acceptance criteria:**
-  - Location: `$HOME/.config/masen/`. `$HOME` must be absolute. Named profiles are checked against `^[A-Za-z0-9][A-Za-z0-9._-]*$`, and a missing named profile is an error. The default name is `project-<first 32 hex chars of SHA-256 of the physical cwd>.yaml`. A missing default profile means defaults, and the expected path is returned for the summary.
-  - File checks on the open descriptor (`O_NOFOLLOW`, `fstat`): regular file, `st_nlink == 1`, owned by the user, `mode & 0022 == 0`.
-  - Folder checks from `~/.config/masen` up to `$HOME` (missing folders skipped).
-  - Decoding: exactly one YAML document, `KnownFields(true)`, duplicate keys rejected, every value validated (mode set, allow entries, env names).
-  - An overlap function takes the current folder and the `rw` mount paths, resolves the profile folder through symlinks as far as it exists, and refuses overlap in either direction, whether or not the folder exists.
-  - Every refusal names the path and the fix (`chmod go-w ...`, `chown $USER ...`, "replace the symlink with a regular file", "remove the extra hardlink", "mount ~/.config ro or overlay instead of rw").
-  - Imports only the standard library, `go.yaml.in/yaml/v3` and `golang.org/x/sys/unix`.
-  - Unit tests cover the profile items of the Unit scope: location, naming and hash; every file and folder check on temporary directories; overlap with the profile folder existing and missing; refusal messages; strict decoding and validation.
-- **Tests:** Lint, Unit.
-- **Plan:**
-  1. Declare plain data types: `Profile` with `Mounts` as an ordered list of `{Path, Mode string}` (decode the `mounts` mapping through a `yaml.Node` so the file order is kept and duplicate keys are rejected), `Allow []string`, `Env []string`. Keep values as strings, so `spec` needs nothing from `profile` (see *Decisions*). Validate them here with local checks: mode in the fixed set (empty means `ro`), allow entries syntactically valid, env names matching `^[A-Za-z_][A-Za-z0-9_]*$`. Deeper allow parsing happens again in `spec`.
-  2. `location.go`: `Dir(home string) (string, error)` (absolute `$HOME` required), `Path(home, name string)` with the name regexp, and `DefaultName(physicalCwd string)` (`project-` plus 32 hex chars of SHA-256, `.yaml`). The caller passes the physical cwd; a helper may compute it with `filepath.EvalSymlinks(os.Getwd())`.
-  3. `load.go`: `Load(home, name string, cwd string) (Profile, path string, found bool, err error)` or an equivalent result struct. Open with `unix.Open(path, O_RDONLY|O_NOFOLLOW|O_CLOEXEC)`, map `ELOOP` to the symlink refusal, `fstat` the descriptor and apply the four checks, then decode from that same descriptor. A missing named profile is an error; a missing default profile returns `found == false` with the expected path. Check the folders `~/.config/masen`, `~/.config` and `$HOME` with `Lstat`, skipping missing ones. Decide whether a symlinked `~/.config` is refused here or only caught by the overlap check, and record it in `DONE.md`.
-  4. Decoding: `yaml.NewDecoder` with `KnownFields(true)`. After the first document, a second `Decode` must return `io.EOF`, otherwise refuse. An empty file means an empty profile.
-  5. `overlap.go`: `CheckOverlap(home, cwd string, rwPaths []string) error`. Resolve the profile folder by evaluating symlinks on its longest existing prefix and appending the rest; compare cleaned paths in both directions, with a path-component boundary (so `/home/u/.config/masen2` doesn't match).
-  6. Refusal errors as one error type carrying the path and the fix text, so the messages are uniform and testable.
-  7. Tests on `t.TempDir()`: each file and folder check (use `os.Link` for hardlinks; for the owner check, test the comparison through an injectable uid, since tests can't `chown` without privileges), symlinks, overlap both ways with the folder existing and missing, location and hash, and decoding errors (unknown field, duplicate key, two documents, bad mode, bad allow, bad env name). Run Lint and Unit.
-
-#### 004-control
-- **Status:** to do
-- **Depends on:** 001-project-skeleton
-- **Touches:** internal/control/
-- **Goal:** The `SOCK_SEQPACKET` control channel between host and sandbox: passing connections, signals and the `started` message, with the host side hardened against untrusted input.
-- **Acceptance criteria:**
-  - Creates the socketpair: the host end has close-on-exec, the sandbox end is inheritable, and a helper sets `FD_CLOEXEC` for `__init`.
-  - Sandbox side: `SendConn` (creates a stream socketpair and sends one end with `SCM_RIGHTS`), `SendStarted`, `RecvSignal`.
-  - Host side: a `net.Listener` yielding received connections, `SendSignal`, and a way to learn whether `started` arrived.
-  - Hardening as in `docs/ARCHITECTURE.md`: `MSG_CMSG_CLOEXEC`; closing the channel on `MSG_CTRUNC`, on anything other than exactly one descriptor, and on unknown or malformed messages; `fstat` plus `SO_DOMAIN`/`SO_TYPE` validation, with invalid descriptors closed and counted as refusals; at most 256 concurrent connections.
-  - Imports only the standard library and `golang.org/x/sys/unix`.
-  - Integration tests (build tag `integration`) cover the control-channel items of the Integration scope: `started`, descriptor passing, descriptor validation, `MSG_CTRUNC`, the connection cap, signals and malformed input.
-- **Tests:** Lint, Unit, Integration.
-- **Plan:**
-  1. Define the wire format in one file with a short comment: one message per `SOCK_SEQPACKET` packet, a fixed type byte (new connection, `started`, signal) and a fixed-size payload where needed (the signal number as 4 bytes). Anything with the wrong length, an unknown type, or a descriptor on a message that must not carry one is malformed.
-  2. `Pair() (host, sandbox *os.File, err error)`: `unix.Socketpair(AF_UNIX, SOCK_SEQPACKET|SOCK_CLOEXEC, 0)`. Both ends start close-on-exec; the sandbox end becomes inheritable when 013 passes it through `exec.Cmd.ExtraFiles` (which `dup2`s it without `FD_CLOEXEC`). Document this. Provide `SetCloexec(fd int) error` for `__init`'s first step.
-  3. Host side: wrap the host end with `net.FileConn` into a `*net.UnixConn` and read with `ReadMsgUnix`, so `Close` unblocks a pending read. Size the out-of-band buffer for exactly one descriptor (`unix.CmsgSpace(4)`). Close the channel on `MSG_CTRUNC` or `MSG_TRUNC`, on zero or several descriptors, and on malformed messages; close every descriptor received in a rejected message. Confirm with a test that received descriptors have `FD_CLOEXEC` set (Go's `ReadMsgUnix` passes `MSG_CMSG_CLOEXEC` on Linux); if not, call `recvmsg` through `SyscallConn` with the flag.
-  4. Validate each descriptor: `fstat` is a socket, `SO_DOMAIN` is `AF_UNIX`, `SO_TYPE` is `SOCK_STREAM`. Turn valid ones into `net.Conn` with `net.FileConn` and close the original. Count invalid ones as refusals (`Refused() int`).
-  5. `Listener` implementing `net.Listener` (`Accept`, `Close`, `Addr`), with a semaphore of 256: a connection that arrives while 256 are open is closed at once and counted as a refusal; each yielded conn releases its slot on `Close` (once). Expose `Started() <-chan struct{}` (closed on `started`, at most once; a second `started` is malformed) and `Done() <-chan struct{}` for the channel closing. `SendSignal(sig unix.Signal) error`.
-  6. Sandbox side: a `Sandbox` type around the sandbox end with `SendConn() (net.Conn, error)` (creates a stream socketpair, sends one end, closes it locally, returns the other as a `net.Conn`), `SendStarted() error`, and `RecvSignal() (unix.Signal, error)` (returns an error when the channel closes, which `__init` uses to kill the program).
-  7. Integration tests (`//go:build integration`) over a real `Pair`: `started`, descriptor passing with data both ways, a non-socket descriptor and a datagram socket refused, two descriptors in one message, a forced `MSG_CTRUNC`, malformed and unknown messages, the 256 cap and slot release, and signals. Write raw messages with `unix.Sendmsg` for the hostile cases. Run Lint, Unit and Integration.
-
-#### 005-term
-- **Status:** to do
-- **Depends on:** 001-project-skeleton
-- **Touches:** internal/term/
-- **Goal:** The host-side pseudo-terminal relay, so that no host terminal descriptor enters the sandbox.
-- **Acceptance criteria:**
-  - Opens a pseudo-terminal through `/dev/ptmx` with `x/sys/unix` when any of stdin, stdout or stderr is a terminal. It returns the slave to use in place of each terminal descriptor, and leaves non-terminal descriptors unchanged.
-  - Raw mode on stdin when it is a terminal (`x/term`). Copies both ways. Sets the window size at start and on every `SIGWINCH`.
-  - At the end of a run: stops copying, waits about 100 ms, flushes pending host input (`TCIFLUSH`), then restores the terminal. Restoring is safe to call on every exit path, including panics and fatal signals (the caller arranges the signal handling; `term` provides an idempotent `Restore`).
-  - Imports only the standard library, `golang.org/x/term` and `golang.org/x/sys/unix`.
-  - Integration tests cover pseudo-terminal allocation, raw mode, window size and the input flush at the end.
-- **Tests:** Lint, Unit, Integration.
-- **Plan:**
-  1. Take the host descriptors as parameters (for example `Start(stdin, stdout, stderr *os.File) (*Relay, error)`), never `os.Stdin` directly, so tests can pass the slave of their own pseudo-terminal as a fake host terminal. CI has no terminal.
-  2. `openPTY() (master, slave *os.File, err error)` with `unix.Open("/dev/ptmx", O_RDWR|O_NOCTTY|O_CLOEXEC)`, `unix.IoctlSetPointerInt(fd, TIOCSPTLCK, 0)` to unlock, `TIOCGPTN` for the number, and open `/dev/pts/N` with `O_NOCTTY`. Check the ioctl names against `x/sys/unix` v0.41.0.
-  3. `Relay` exposes `Stdin()`, `Stdout()`, `Stderr()`: the slave for each terminal descriptor, the original otherwise. If none is a terminal, `Start` returns a relay that does nothing, so callers have one code path.
-  4. Raw mode with `term.MakeRaw` on stdin only when it is a terminal. Copy host to master and master to the host output in two goroutines. Copy the window size from the host terminal (the first terminal among stdin, stdout, stderr) at start and on each `SIGWINCH` (`signal.Notify`), using `TIOCGWINSZ`/`TIOCSWINSZ`.
-  5. `Stop()`: stop copying host input (close or deadline the master read side, and stop reading stdin without closing the host's stdin), wait about 100 ms, `unix.IoctlSetInt(fd, TCFLSH, TCIFLUSH)` on the host terminal, then `Restore()`. `Restore()` is idempotent (`sync.Once`) and safe from a signal handler goroutine or a deferred recover. Note in the package comment that the caller (013) owns the signal handling and must call `Restore` on fatal signals.
-  6. Integration tests (`//go:build integration`): open a pseudo-terminal pair as the fake host terminal, start the relay on its slave, and check from the test side: a slave is allocated and non-terminal descriptors pass through, raw mode is set and restored (compare `termios`), the window size is copied at start and after a resize plus `SIGWINCH`, bytes flow both ways, and input written to the fake host terminal after `Stop` begins is discarded. Run Lint, Unit and Integration.
-
-#### 006-connect
-- **Status:** to do
-- **Depends on:** 001-project-skeleton
-- **Touches:** internal/connect/
-- **Goal:** Replace the stub with the `__connect HOST PORT` SSH helper.
-- **Acceptance criteria:**
-  - `Main` connects to `127.0.0.1:3128`, sends `CONNECT HOST:PORT HTTP/1.1`, requires a `200`, and then copies stdin and stdout to and from the tunnel until both sides close.
-  - On a refusal or any other non-200 answer, it prints the proxy's reason (escaped if it isn't printable) to stderr and exits 1. Wrong arguments exit 125 with a usage line.
-  - The proxy address can be injected for tests. The production address stays `127.0.0.1:3128`.
-  - Imports only the standard library.
-  - Integration tests run against a test `CONNECT` server on loopback: a successful tunnel and a 403 refusal. The test against the real proxy comes in 013-hostrun-run.
-- **Tests:** Lint, Unit, Integration.
-- **Plan:**
-  1. Replace `internal/connect/connect.go`. Keep `Main(args []string) int` as the entry point (`cmd/masen` passes the full `os.Args`, so `args[1]` is `__connect` and the host and port are `args[2]` and `args[3]`). Add an internal `run(args, stdin, stdout, stderr, proxyAddr) int` for tests.
-  2. Validate the port (1 to 65535) and the host (non-empty, no spaces or control characters). Wrap an IPv6 host in brackets with `net.JoinHostPort`.
-  3. Dial the proxy, write `CONNECT host:port HTTP/1.1\r\nHost: host:port\r\n\r\n`, and read the answer with `bufio.Reader` and `http.ReadResponse`. On `200`, first write any bytes already buffered in the reader to stdout, then copy both ways. When stdin reaches EOF, `CloseWrite` the TCP connection; finish when the tunnel side reaches EOF.
-  4. On a non-200 answer, read at most one short line of the body, escape non-printable bytes (`\xNN`), print `masen: <status>: <reason>` to stderr and exit 1. A proxy that can't be reached also exits 1, with the error.
-  5. Unit tests for argument checks and escaping. Integration tests (`//go:build integration`) with a small loopback `CONNECT` server: a tunnel to an echo server (including data sent right after the `200` in the same packet), and a `403` with its reason. Run Lint, Unit and Integration.
-
 ### P3
 
 #### 007-summary
@@ -134,11 +16,25 @@
     - mounts with mode and origin, command-line mounts marked, replaced defaults marked, `rw` and sockets highlighted, built-in hides listed compactly
     - allowed hosts and ports
     - environment names, with unset ones marked and secret-looking names highlighted
+  - It reads the `spec.Mount` fields as 002 produced them (see *Decisions*, "How later features read `spec.Mount`"):
+    - The default home (`Dest == Spec.Home`, origin default, mode `hide`, not `Replaced`) is shown as an empty, writable in-memory home that is discarded after the run, not as a hidden folder.
+    - The fixed private `/tmp`, `/run`, `/dev` and `/proc`, which aren't in `Spec.Mounts`, are listed on one compact line.
+    - `Symlink` entries (`/bin` and similar) are shown compactly with their target.
+    - The `Generated` `/etc/ssh/ssh_config` is shown as generated by masen.
+    - `SelfBind` entries are not listed: they grant nothing beyond their parent.
   - Every string from the sandbox or the profile is escaped (`\xNN`, `\u{...}`).
   - Colour only when stderr is a terminal and `NO_COLOR` is unset or empty, with hand-written escape codes.
-  - The refusal list takes the proxy's refusal records (at most 100 distinct entries plus a count of the rest). Its input type is declared in `summary` or `spec`, so `summary` doesn't import `proxy`.
+  - The refusal list takes refusal records of a type declared in `summary` (at most 100 distinct entries plus a count of the rest), so `summary` doesn't import `proxy`. 013 maps `proxy.Refused()` and the control channel's refused-descriptor count into it.
+  - Imports only the standard library and `internal/spec`.
   - Unit tests cover summary rendering, highlighting, escaping, the refusal-list cap and `NO_COLOR`.
 - **Tests:** Lint, Unit.
+- **Plan:**
+  1. `warning.go`: the warning text copied verbatim from `docs/VISION.md`, with a unit test that compares it to the vision file read from `../../docs/VISION.md`, so the two can't drift.
+  2. `escape.go`: `Escape(string) string`. Printable runes stay. ASCII control bytes and invalid UTF-8 bytes become `\xNN`; non-printable or format runes (for example U+202E, U+200B, C1 controls) become `\u{...}`. Backslash itself is escaped (`\\`), so the output is unambiguous. Use it for every path, name, host and reason.
+  3. `style.go`: a small `style` value with `On bool` and helpers for bold, red and yellow (hand-written `\x1b[...m`). `UseColor(isTerminal bool, noColor string) bool`. The caller passes whether stderr is a terminal (`hostrun` checks it), so `summary` needs no terminal code.
+  4. `summary.go`: `type Info struct { ProfilePath string; ProfileFound bool; Spec spec.Spec }` and `Print(w io.Writer, info Info, color bool)`. Sections: warning, profile, mounts, network, environment. Mounts: one line per user mount (dest, mode, origin "profile"/"command line", "replaces default" when `Replaced`; `rw` and sockets highlighted; when `Dest` differs from `Source`, show `-> source`), then the defaults compactly: home, current folder, system folders (with symlink targets), `/etc` with the count and names of hidden entries, the generated `ssh_config`, `/run/masen/masen`, and the fixed `/tmp /run /dev /proc`. Network: the allow entries (`Raw`), or "none". Environment: the names (never values), with "(unset)" for `Spec.Unset` and highlighting for `*TOKEN*`, `*SECRET*`, `*PASSWORD*`, `*KEY*`, `*CREDENTIAL*`, case-insensitive.
+  5. `refusals.go`: `type Refusal struct { Method, Host string; Port int; Reason string; Count int }` and `PrintRefusals(w io.Writer, list []Refusal, others int, color bool)`. Print nothing when both are empty. Cap at 100 entries even if given more, adding the rest to `others`.
+  6. Unit tests with golden strings: defaults only, a profile with every mode, command-line and replaced entries, a socket, unset and secret-looking env names, colour on and off (`NO_COLOR` set, empty and unset), escaping of hostile names (ESC, CR, U+202E, invalid UTF-8), and the refusal cap (150 entries give 100 lines plus "and 50 more"). Run Lint and Unit.
 
 #### 008-bwrap
 - **Status:** to do
@@ -146,12 +42,28 @@
 - **Touches:** internal/bwrap/
 - **Goal:** Turn a `Spec` into the `bwrap` argument list and extra descriptors, print it shell-quoted for `--dry-run`, and check bubblewrap's version and setuid bit.
 - **Acceptance criteria:**
-  - `Args(spec)` emits the fixed options (`--unshare-all --die-with-parent --new-session --clearenv`, `--setenv`, `--chdir`). It maps every mode as in the table in `docs/ARCHITECTURE.md`, including `--bind-data`/`--ro-bind-data` descriptors for file `overlay` and `hide`. It uses `--tmpfs`, `--dev` and `--proc` for the special folders, and `--bind P P` for rename protection. It emits all `--remount-ro` last, deepest first. The command is `/run/masen/masen __init -- <binary> [args...]`.
-  - The generated `/etc/ssh/ssh_config` content (the `Host *` / `ProxyCommand` block followed by the host file) is produced and passed as a data descriptor when the host has the file.
-  - `Shell(argv)` shell-quotes the command and uses `<fd N>` placeholders.
-  - `CheckVersion(needOverlay)` requires 0.11.0 or newer and a non-setuid binary when `needOverlay` is set, and does nothing otherwise. The kernel check (5.11 or newer) lives here or in `hostrun`; the choice is recorded in `DONE.md`.
-  - Unit tests cover argument generation, including the `--remount-ro` order and the version parsing.
+  - `Args` emits the fixed options (`--unshare-all --die-with-parent --new-session --clearenv`, `--setenv` for every `Spec.Env` entry, `--chdir <cwd>`). The command is `/run/masen/masen __init -- <binary> [args...]`.
+  - It emits `--tmpfs /tmp`, `--tmpfs /run`, `--dev /dev` and `--proc /proc` itself, before all of `Spec.Mounts`, because 002 doesn't put these four in `Spec.Mounts`.
+  - It maps every mount as in the table in `docs/ARCHITECTURE.md`, reading the `spec.Mount` fields as described under *Decisions* ("How later features read `spec.Mount`"):
+    - the default home (`Dest == Spec.Home`, origin default, mode `hide`, not `Replaced`) becomes a writable `--tmpfs` and is never followed by `--remount-ro`
+    - `Symlink` becomes `--symlink TARGET DEST`
+    - `Generated` (`/etc/ssh/ssh_config`) becomes `--ro-bind-data FD` with the `Host *` / `ProxyCommand /run/masen/masen __connect %h %p` block followed by the host file's content
+    - `SelfBind` follows its parent's mode, as the architecture's mapping table says: mode `rw` (the current folder by default, or an `rw` parent) becomes `--bind SOURCE DEST`; mode `overlay` becomes `--overlay-src SOURCE --tmp-overlay DEST`, never a host `--bind`, which would make the host folder writable from the sandbox. `ro` and `hide` parents get no self-binds from 002, so 008 needs no case for them; a `SelfBind` with any other mode is an error
+    - `ro`, `rw`, `overlay` and `hide` for folders and files as in the table, with `--bind-data`/`--ro-bind-data` descriptors for file `overlay` and `hide`
+  - All `--remount-ro` come last, deepest first.
+  - Data descriptors are numbered from 4: descriptor 3 is reserved for the control channel, which 013 passes as `ExtraFiles[0]` (see *Decisions*, "Descriptor numbers in the sandbox").
+  - `Shell(argv)` shell-quotes the command and prints `<fd N>` placeholders for data descriptors.
+  - `CheckVersion` requires 0.11.0 or newer and a non-setuid binary when overlay is needed, and does nothing otherwise. The kernel check (5.11 or newer) lives here too. Self-binds under an `overlay` parent count as `overlay` use (`NeedsOverlay`).
+  - Imports only the standard library and `internal/spec`.
+  - Unit tests cover argument generation, including the fixed folders, the writable default home (no `--remount-ro` for it), symlinks, the generated `ssh_config`, self-binds under `rw` and `overlay` parents (never a host `--bind` under `overlay`), the `--remount-ro` order and the version parsing.
 - **Tests:** Lint, Unit.
+- **Plan:**
+  1. Signature: `Args(s spec.Spec, cwd string, program []string) (argv []string, files []*os.File, err error)`. The self-bind mapping is `--bind SRC DEST` for mode `rw` and `--overlay-src SRC --tmp-overlay DEST` for mode `overlay`, as in the architecture's mapping table. `Spec` doesn't hold the current folder or the program, so they are extra arguments; note this in the package comment (the architecture writes `Args(spec)`). Export `const ControlFD = 3` and `const firstDataFD = 4`. On error, close any files already opened.
+  2. `args.go`: fixed options, `--setenv` per variable in `Spec.Env` order, the four fixed folders, then one pass over `Spec.Mounts` (already sorted parents first) with the mapping above, collecting hidden folders for the remount list. Then the remounts sorted by depth descending, then path, then `--chdir`, then the command `/run/masen/masen __init -- <program...>`.
+  3. `data.go`: data descriptors. A file `hide` gets the read end of an `os.Pipe` whose write end is closed at once. A file `overlay` gets the host file opened read-only (`O_NOFOLLOW` is not needed: `Source` is already resolved). The generated `ssh_config` is a pipe fed by a goroutine that writes the block and the host file and then closes the write end (the content may exceed the pipe buffer). Each descriptor's number is `firstDataFD + index in files`.
+  4. `shell.go`: `Shell(argv)` quotes with single quotes where needed and replaces the argument after `--bind-data`, `--ro-bind-data` with `<fd N>`.
+  5. `check.go`: `Lookup() (path string, err error)` returns the resolved `bwrap` (`exec.LookPath` plus `filepath.EvalSymlinks`), so 011 can run the replaceable-executable check. `NeedsOverlay(spec.Spec) bool` is true when any mount (including self-binds) has mode `overlay` and is a folder. `CheckVersion(path string, needOverlay bool) error` runs `path --version`, parses `bubblewrap X.Y.Z` (unit-tested parser), refuses below 0.11.0 and a setuid bit (`os.Stat`, `ModeSetuid`), and checks the kernel release from `/proc/sys/kernel/osrelease` (5.11 or newer). Every error names the version found and the requirement.
+  6. Unit tests (table-driven, on hand-built `spec.Spec` values, so no host files are needed except temporary ones for file `overlay` and `ssh_config`): every mode for folders and files, the default home (`--tmpfs`, no `--remount-ro` for it, even with other hidden folders present), a replaced home (`$HOME: ro`), symlinks, the generated `ssh_config` content read back from the pipe, an `rw` self-bind (`--bind`) and an `overlay` self-bind (`--overlay-src`/`--tmp-overlay`, with an assertion that no `--bind` names its source), `NeedsOverlay` true for a spec whose only `overlay` mounts are self-binds, nested mounts inside a hidden folder with the remounts last and deepest first, descriptor numbering from 4, `Shell` quoting and placeholders, and version and kernel-release parsing. Run Lint and Unit.
 
 #### 009-proxy
 - **Status:** to do
@@ -160,13 +72,24 @@
 - **Goal:** The host-side filtering HTTP/1.1 proxy served on the control listener.
 - **Acceptance criteria:**
   - The allowlist is checked before any resolution. Unlisted names never reach the resolver, which is an injectable interface.
-  - `CONNECT`: resolve, filter addresses, dial the checked IP with a 10-second timeout, answer `200`, copy both ways.
+  - A `host` entry (port 0) permits plain HTTP to port 80 and `CONNECT` to port 443 only. `spec.AllowEntry.Matches` accepts 80 and 443 for both, so the proxy adds the method check.
+  - `CONNECT`: resolve, filter addresses, dial the checked IP with a 10-second timeout, answer `200`, copy both ways with half-close.
   - Plain HTTP: `httputil.ReverseProxy` with `Rewrite`. The outgoing `Host` is always the checked host and port. The transport dials only the checked IP, uses no proxy, drops hop-by-hop and `Proxy-*` headers, and uses `FlushInterval: -1`.
-  - The full address-filter table, including embedded IPv4 in IPv4-mapped, NAT64 and 6to4 addresses. Teredo is refused. Exceptions apply only when the matching entry names that host or address.
+  - The full address-filter table, including embedded IPv4 in IPv4-mapped, NAT64 and 6to4 addresses. Teredo is always refused, even when named. The exception for internal ranges applies only when the matched entry is an IP literal equal to the address, compared in canonical form. A host-name entry never lifts it, including `localhost` or a name that only resolves internally (the architecture's *Address filter*).
   - Every other method or scheme, and every refused host, port or address, gets `403` with a one-line plain-text reason. Refusals are recorded (at most 100 distinct plus a count) and nothing is printed during the run.
-  - `New(allowlist, resolver)`, `Serve(net.Listener)`, `Refused()`.
-  - Unit tests: the address-filter table and the "never resolved" property. Integration tests: `CONNECT` and plain HTTP against loopback test servers, the outgoing `Host`, the address filter, and DNS rebinding with an injected resolver.
-- **Tests:** Lint, Unit, Integration.
+  - `New(allowlist, resolver)`, `Serve(net.Listener)`, `Refused()`, and a way to stop serving for 013.
+  - Imports only the standard library, `internal/spec` and, if needed, `internal/control`.
+  - Unit tests: the address-filter table, the exception lifted only by an equal IP-literal entry and never by a host name, and the "never resolved" property. Integration tests: `CONNECT` and plain HTTP against loopback test servers, the outgoing `Host`, the address filter, and DNS rebinding with an injected resolver.
+- **Tests:** Lint, Unit, Integration. Race runs in CI only (see *Decisions*); locally, run the integration tests with a high `-count`.
+- **Plan:**
+  1. `types.go`: `type Resolver interface { LookupNetIP(ctx context.Context, network, host string) ([]netip.Addr, error) }` (`*net.Resolver` satisfies it). `type Refusal struct { Method, Host string; Port int; Reason string; Count int }`. `Refused() (list []Refusal, others int)`.
+  2. `filter.go`: `blocked(a netip.Addr) bool` with every range from the table as `netip.Prefix` values. Unmap IPv4-mapped addresses and extract the embedded IPv4 from `64:ff9b::/96` and `64:ff9b:1::/48` (last 32 bits) and `2002::/16` (bits 16 to 47), then check that IPv4 address. Teredo (`2001::/32`) is always refused, even when named. `allowed(a netip.Addr, e spec.AllowEntry) bool` lifts the filter only when `e.Host` is an IP literal equal to `a` (canonical form, after unmapping); a host-name entry, `localhost` included, never lifts it. `spec.AllowEntry.Host` holds IP literals without brackets, in canonical form.
+  3. `handler.go`: one `http.Handler`. Parse the target from `r.Host` for `CONNECT` and from `r.URL` for absolute-form `http://` requests; everything else (origin-form requests, `https://` absolute URLs, other schemes) is refused. Check the allowlist and the method-port rule first. Then resolve: an IP literal isn't resolved; a name goes to the resolver with a timeout. Filter the addresses; none left is a refusal naming the host.
+  4. `CONNECT`: try the allowed addresses in order with `net.Dialer{Timeout: 10s}`, then hijack and write `HTTP/1.1 200 Connection established\r\n\r\n`, copy both ways, and half-close each side with `CloseWrite` when available (the control connection embeds `*net.UnixConn`). A dial failure answers `502` with a one-line reason and is not a refusal.
+  5. Plain HTTP: a `ReverseProxy` with `Rewrite` that sets `Out.URL.Scheme = "http"`, `Out.URL.Host` and `Out.Host` to the checked host and port (omitting `:80`), and deletes every `Proxy-*` header. Its `Transport` has `Proxy: nil` and a `DialContext` that ignores the address it's given and dials the checked IP passed through the request context. Disable connection reuse in the transport (`DisableKeepAlives`), so a pooled connection is never reused for a different checked IP. `FlushInterval: -1`. Set `ErrorHandler` to answer `502` with one line.
+  6. `refusals.go`: record each refusal under a mutex, keyed by method, host, port and reason, with at most 100 distinct keys; further keys only increase `others`. `403` bodies are `masen: <reason>\n`.
+  7. `server.go`: `New(allow spec.AllowList, r Resolver) *Proxy`; `Serve(l net.Listener) error` runs an `http.Server` with `ReadHeaderTimeout` (for example 30 s) and `ErrorLog` sent to `io.Discard`, so nothing is printed during the run; `Close() error` for 013.
+  8. Unit tests: the filter table (one allowed and one refused address per range, embedded IPv4 cases, Teredo even when named, the literal exception for `127.0.0.1:8080` and `[::1]:8080`, and no exception for `localhost` or another name resolving to a loopback or private address), the method-port rule, and "never resolved" with a recording fake resolver through `httptest`. Integration tests (`//go:build integration`, real loopback listener): `CONNECT` and plain HTTP to loopback test servers allowed by IP-literal entries, a backend that echoes `Host` (always the checked one, even with a forged `Host` header), refusals of other ports and internal addresses, a name whose fake resolver returns a refused address, and rebinding (a resolver that first returns an allowed and then a refused address; the dial uses the checked IP only). For a successful name-based request against loopback, use an unexported test hook that replaces the filter. Run Lint, Unit and Integration.
 
 #### 010-sandboxinit
 - **Status:** to do
@@ -174,27 +97,78 @@
 - **Touches:** internal/sandboxinit/
 - **Goal:** Replace the stub with `__init`: hardening, controlling terminal, relay on `127.0.0.1:3128`, starting the program, signals and exit codes.
 - **Acceptance criteria:**
-  - Its first steps set `FD_CLOEXEC` on the control descriptor and `PR_SET_DUMPABLE` to 0.
-  - It makes a given pseudo-terminal slave the controlling terminal (`TIOCSCTTY`).
-  - It listens on `127.0.0.1:3128` and hands each connection over through `control.SendConn`. The relay is an exported or internal function that can be called with any listener, so 013-hostrun-run can test it against the proxy.
-  - It sends `started` after its own setup succeeds and before it looks up the program. A setup failure exits without `started`.
+  - Its very first step is `control.SetCloexec` on the control descriptor (fd 3, see *Decisions*), then `PR_SET_DUMPABLE` 0.
+  - It makes the pseudo-terminal slave the controlling terminal (`TIOCSCTTY`) when one of stdin, stdout or stderr is a terminal.
+  - It listens on `127.0.0.1:3128` and hands each connection over through `control.Sandbox.SendConn`. The relay is a function that takes any listener, so 013-hostrun-run can test it against the proxy.
+  - It sends `started` after its own setup succeeds and before it looks up the program. A setup failure exits 125 without `started`.
   - It looks the program up on the sandbox `PATH` and starts it in its own process group, as the foreground group when there is a terminal. Not found exits 127, not executable exits 126, killed by signal N exits 128+N, otherwise it exits with the program's exit code.
-  - It delivers signals from the host to the program's process group, and kills the program when the control channel closes.
-  - The argument format `__init -- <binary> [args...]` matches 008-bwrap. How the control descriptor number and the terminal are passed is documented in the package comment.
-  - Integration tests run `__init` logic in-process or as a child process (no bubblewrap): `started`, exit-code mapping, signal delivery, and the program being killed when the channel closes.
-- **Tests:** Lint, Unit, Integration.
+  - It delivers signals from the host to the program's process group, and kills the program's process group when the control channel closes.
+  - The argument format `__init -- <binary> [args...]` matches 008-bwrap. The control descriptor number and the terminal handling are documented in the package comment.
+  - Imports only the standard library, `internal/control` and `golang.org/x/sys/unix`.
+  - Integration tests run `__init` as a child process (no bubblewrap): `started`, exit-code mapping, signal delivery, and the program being killed when the channel closes.
+- **Tests:** Lint, Unit, Integration. Race runs in CI only (see *Decisions*); locally, run the integration tests with a high `-count`.
+- **Plan:**
+  1. `Main(args)`: `args[1]` is `__init`, `args[2]` must be `--`, and the program is `args[3:]` (non-empty); anything else exits 125 with a usage line. Declare `const controlFD = 3` with a comment pointing to `bwrap.ControlFD`; 013 checks that they agree.
+  2. Setup, in this order: `control.SetCloexec(3)`; `unix.Prctl(PR_SET_DUMPABLE, 0, ...)`; mark every other inherited descriptor above 3 close-on-exec (`unix.CloseRange(4, ^uint(0), CLOSE_RANGE_CLOEXEC)`, falling back to a loop over `/proc/self/fd`), so the program inherits only 0, 1 and 2; `control.NewSandboxFD(3)`; if any of 0, 1, 2 is a terminal, `TIOCSCTTY` on it; `net.Listen("tcp", "127.0.0.1:3128")`. Any failure prints one line to stderr and exits 125.
+  3. `relay.go`: `Relay(l net.Listener, sb *control.Sandbox) error` accepts connections, calls `SendConn` for each, and copies both ways with half-close. It stops when the listener closes.
+  4. Send `started`, then `exec.LookPath` on the sandbox `PATH`: `exec.ErrNotFound` gives 127, a permission or format error gives 126 (print the reason to stderr). Start with `SysProcAttr{Setpgid: true}`, plus `Foreground: true, Ctty: <terminal fd>` when there is a terminal. A start error with `EACCES` or `ENOEXEC` gives 126, `ENOENT` gives 127.
+  5. A goroutine reads `RecvSignal` and sends each signal to `-pgid`. When `RecvSignal` returns an error (channel closed), send `SIGKILL` to `-pgid`.
+  6. Wait for the program and map the status: exit code, or 128+N for signal N.
+  7. Integration tests (`//go:build integration`) re-execute the test binary as `__init` (`TestMain` with an environment marker), with the sandbox end of a `control.Pair` at fd 3 through `ExtraFiles`, and a test-only override of the listen address (for example an unexported variable set from the environment marker) so tests don't collide on port 3128. Cover: `started` arriving before the program runs, exit codes 0, 1, 127, 126 (a non-executable file) and 128+N, a forwarded signal reaching the program, the program killed when the host end closes, descriptors above 3 not inherited by the program, and a connection through the relay arriving at the host listener. Run Lint, Unit and Integration.
+
+#### 018-ci-race
+- **Status:** to do
+- **Depends on:** none
+- **Touches:** .github/workflows/ci.yml
+- **Goal:** Add the Race testing scope from `docs/ARCHITECTURE.md` to the CI `check` job.
+- **Acceptance criteria:**
+  - The `check` job has a `Race` step that runs exactly `CGO_ENABLED=1 go test -race -tags integration ./...`, after the `Integration` step and before `Cross-build`. No other job runs it, and no other step changes.
+  - The workflow stays valid YAML, and every existing step keeps its command.
+  - `DONE.md` records the result of the `Race` step on a CI run of the feature branch, if the branch was pushed. If it wasn't, `DONE.md` says so, and the result is checked on the first CI run after the merge.
+  - If the race detector reports a race in an already merged package (`control`, `term`, `connect`, `spec`, `profile`), the Developer doesn't fix it here: the step stays, and the race is reported under *Follow-ups* with the CI output, so the Planner plans a fix.
+- **Tests:** Lint. Race (CI only: ThreadSanitizer doesn't start on the arm64 development machine).
+- **Plan:**
+  1. In `.github/workflows/ci.yml`, add after `Integration`:
+     ```yaml
+      - name: Race
+        run: CGO_ENABLED=1 go test -race -tags integration ./...
+     ```
+     `ubuntu-latest` provides the C toolchain (see *Assumptions and open questions* in `docs/ARCHITECTURE.md`), so no setup step is needed.
+  2. Check the file parses (for example `python3 -c 'import yaml,sys; yaml.safe_load(open(sys.argv[1]))' .github/workflows/ci.yml`, if available) and run Lint.
+  3. If the branch can be pushed, push it and record the CI result of the `Race` step in `DONE.md`.
+
+#### 019-profile-ipv6-brackets
+- **Status:** to do
+- **Depends on:** none
+- **Touches:** internal/profile/profile.go, internal/profile/profile_test.go
+- **Goal:** Make profile validation refuse bare IPv6 allow entries, as `docs/ARCHITECTURE.md` requires, so the error comes from the profile check with the profile's path instead of from `spec`.
+- **Acceptance criteria:**
+  - `validAllow` refuses a bare IPv6 address (for example `::1`, `2001:db8::1`, `::ffff:1.2.3.4`) with a message that says to write it in brackets, like `[::1]` or `[::1]:8080`. The error returned by `Load` names the profile's path, like every other validation error.
+  - Bracketed IPv6 (`[::1]`, `[::1]:8080`), IPv4 literals with and without a port, and host names with and without a port stay accepted, as today.
+  - A unit test runs one list of valid and invalid entries (bare and bracketed IPv6, IPv4, names, with and without ports) through both `validAllow` and `spec.ParseAllow`, and they agree on every entry. Only the test file may import `internal/spec`; the package itself must not.
+  - No other behaviour of `profile` changes. No change to `go.mod` or `go.sum`.
+- **Tests:** Lint, Unit.
+- **Plan:**
+  1. In `validAllow`, replace the `case isIP(s): return nil` branch: if `s` parses as an IPv6 address (`netip.ParseAddr` succeeds and `Is6()` is true, including IPv4-mapped forms), return `errors.New("write IPv6 addresses in brackets, like [::1] or [::1]:8080")`. An IPv4 literal keeps returning nil. Keep the existing "an IPv6 address with a port needs brackets" error for other multi-colon text.
+  2. In `profile_test.go`, move `::1` and `2001:db8::1` out of `TestAllowValid` into a new `TestAllowBareIPv6` that expects an error mentioning brackets, and add a `Load` test with `allow: ["::1"]` whose error contains the profile path.
+  3. Add `TestAllowAgreesWithSpec` (in `profile_test.go`, package `profile`) that runs a shared list through `validAllow` and `spec.ParseAllow` and fails when one accepts what the other refuses. If the two disagree on an entry other than a bare IPv6 address, don't change `spec` (a closed feature): leave that entry out of the list and record the difference under *Follow-ups*.
+  4. Run Lint and Unit.
 
 ### P4
 
 #### 011-hostrun-cli
 - **Status:** to do
-- **Depends on:** 002-spec, 003-profile, 007-summary, 008-bwrap
+- **Depends on:** 002-spec, 003-profile, 007-summary, 008-bwrap, 019-profile-ipv6-brackets
 - **Touches:** internal/hostrun/ (all files except those added by 013-hostrun-run), go.mod (removing `// indirect` comments only)
 - **Goal:** Host-side flag parsing, all checks and refusals, the summary, and `--dry-run`. Everything up to the point where the sandbox would start.
 - **Acceptance criteria:**
   - `flag` with `ContinueOnError`. `--profile`, repeatable `--mount PATH[:mode]` (mode parsed from after the last `:` only if valid, default `ro`) and `--dry-run`. Parsing stops at the first argument that isn't an option. `-h`/`--help` exits 0. Usage errors exit 125.
   - Refuses unsafe current folders (`$HOME` and its ancestors, `/`, `/usr`, `/etc`, `/proc`, `/dev`, `/sys`, `/run`, `/tmp`) and a resolved `bwrap` or masen executable inside the current folder or an `rw` mount. Each refusal names the path and the fix.
-  - Loads the profile (003), builds the `Spec` (002), runs the profile-folder overlap check after the mounts are resolved, and runs the `overlay` checks (bubblewrap version, setuid, kernel 5.11 or newer) only when `overlay` is used.
+  - Loads the profile (003), builds the `Spec` (002), runs the profile-folder overlap check after the mounts are resolved, and runs the `overlay` checks (bubblewrap version, setuid, kernel 5.11 or newer; 008 `NeedsOverlay` and `CheckVersion`) only when `overlay` is used, which includes self-binds under an `overlay` parent.
+  - Maps the profile data into `spec.Input` (see *Decisions*, "`spec` and `profile` don't import each other"): the profile's mounts in file order to `Input.Profile`, the `--mount` entries to `Input.CLI`, `Allow` and `Env` names to `Input.Allow` and `Input.EnvKeys`, the physical current folder (`profile.PhysicalCwd`) to `Input.Cwd`, the full host environment (`os.Environ()`, which carries `HOME`) to `Input.Env`, and the resolved masen executable (`os.Executable` plus `EvalSymlinks`) to `Input.Masen`.
+  - The `rw` paths for the overlap and refused-executable checks are the current folder plus the `Source` of every `Spec.Mounts` entry with mode `rw` (self-binds included). The resolved `bwrap` comes from 008 `Lookup`.
+  - A profile `allow` entry with a bare IPv6 address (such as `::1`) is refused by the profile check (019) with the profile's path. A unit test confirms that this exits 125 with that message, and a bare IPv6 address in an allow entry never reaches `spec`.
+  - It doesn't bump any module version (see *Decisions*, GO-2026-5024, and *Vulnerability findings* in `docs/ARCHITECTURE.md`).
   - Prints the warning and summary (007). `--dry-run` runs every check, prints the `bwrap` command line (008 `Shell`), and exits 0, or 125 on a refusal.
   - Without `--dry-run`, it hands the checked `Spec` and the `bwrap` arguments to a single run entry point that 013 implements. Until then, that entry point returns 125 with "not implemented".
   - Unit tests cover flag handling and exit codes, `--mount` parsing and merging, duplicates between the profile and the command line, command-line mounts hitting the overlap and refused-executable checks, unsafe current folders, replaceable executables, and the current-folder checks still applying with `.: ro` and `.: overlay`.
@@ -210,6 +184,10 @@
 - **Goal:** Run the sandbox for real: control socketpair, proxy, pseudo-terminal, `bwrap` in its own process group, signal forwarding, setup-failure detection, exit codes, and the refused-request list. Also set up the end-to-end harness and the CI `e2e` job.
 - **Acceptance criteria:**
   - Implements the run entry point from 011. It starts `bwrap` with the extra descriptors and `Setpgid`, and forwards `SIGINT`, `SIGTERM`, `SIGHUP` and `SIGQUIT` over the control channel.
+  - Descriptors (see *Decisions*, "Descriptor numbers in the sandbox"): the sandbox end from `control.Pair` is `ExtraFiles[0]` (fd 3 in `bwrap` and `__init`; `ExtraFiles` clears its close-on-exec flag), followed by 008's data descriptors in order (fd 4 and up). The parent closes its copies of all of them once `bwrap` has started. A unit test checks that `bwrap.ControlFD` and `sandboxinit`'s control descriptor are both 3.
+  - The host side of the control channel is `control.NewListener` on the host end; `proxy.Serve` runs on it; `Started()` decides between setup failure and the program's exit code.
+  - `term.Relay.Restore` is called on every exit path, including fatal signals and a deferred recover (005 leaves the signal handling to the caller).
+  - The refusal list passed to 007 combines `proxy.Refused()` and the control channel's refused-descriptor count (`Listener.Refused()`).
   - If `bwrap` exits before `started`, the exit code is 125 and `bwrap`'s error output is shown. Otherwise masen exits with the exit code from `__init`.
   - The terminal is restored on every exit path, and the refused requests are printed after the run.
   - Integration test: the relay (010) and `__connect` (006) against the real proxy (009) over a control socketpair, without bubblewrap.
@@ -220,7 +198,7 @@
     - provides a skip helper for `overlay` when bubblewrap is older than 0.11.0. The skip happens in CI (Ubuntu's older bubblewrap) only. The development machine has bubblewrap 0.12.0, so `overlay` tests run and must pass locally, and `DONE.md` records the local result.
   - `e2e/smoke_test.go`: a sandboxed `true` and `false` exit 0 and 1, a missing program exits 127, and a forced `bwrap` setup failure exits 125.
   - `.github/workflows/ci.yml` gains the `e2e` job (apt `bubblewrap curl git openssh-client`, the AppArmor sysctl, the End-to-end command).
-- **Tests:** Lint, Vulnerabilities, Unit, Integration, End-to-end, Cross-build.
+- **Tests:** Lint, Vulnerabilities, Unit, Integration, End-to-end, Cross-build. Race runs in CI only (see *Decisions*); locally, run the integration tests with a high `-count`.
 
 #### 012-user-docs
 - **Status:** to do
@@ -233,9 +211,10 @@
     - the name's story, opening with Lucknor's full epigraph and the sentence from `docs/VISION.md`
     - installation outside any project folder, plus build commands and requirements
     - the CLI (`--profile`, `--mount`, `--dry-run`), the exit codes and the reserved names `__init`/`__connect`
-    - profile format and location, required permissions and the `chmod`/`chown` fixes
+    - profile format and location, required permissions and the `chmod`/`chown` fixes, and the 1 MiB profile size limit
     - the default view, mount modes, default-path replacement and refused paths
-    - the network allowlist, and how ssh finds host keys (`known_hosts`)
+    - the network allowlist, IPv6 entries in brackets (`[::1]:8080`), and that internal addresses are reached only by allowing the address itself (`127.0.0.1:8080`, not `localhost:8080`)
+    - how ssh finds host keys (`known_hosts`), and that the home folder is an empty, writable in-memory folder discarded after the run
     - the threat model and known limitations, including terminal escape sequences and the advice to disable OSC 52
   - Statements match the implemented behaviour on `main` at the time of writing.
 - **Tests:** Lint (no code change expected).
@@ -250,9 +229,9 @@
 - **Acceptance criteria:** End-to-end tests cover:
   - the default view
   - every mount mode from the profile and from `--mount`, with nested overrides, and missing-path and duplicate-destination errors
-  - rename protection
+  - rename protection: renames of protected nested paths and their parent folders fail, and under `.: overlay` with a nested entry, writes into the intermediate folders don't reach the host (skipped with the other `overlay` cases on older bubblewrap)
   - hidden `/etc` files
-  - an empty, discarded home folder
+  - an empty, writable, discarded home folder (for example a file written to `~` during the run is gone afterwards and never appears on the host)
   - entries at default paths (`$HOME: ro`, and `.: overlay` leaving the host folder unchanged)
   - refused mount paths exiting 125 before any sandbox starts, while `/dev/null` `ro` and paths below `/run` and `/tmp` work
   - the symlink check (planted `.git/hooks` and `secrets` symlinks refused with the symlink and its target named; a dotfiles `~/.gitconfig` symlink works)
@@ -269,7 +248,7 @@
 - **Acceptance criteria:** End-to-end tests, offline, against loopback test servers that the test profiles allow explicitly, cover:
   - allowlisted HTTP and HTTPS through the proxy with curl and git
   - the ssh `ProxyCommand` route (`ssh -G` and a tunnel to a local test server)
-  - refusals of other hosts, ports and internal addresses
+  - refusals of other hosts, ports and internal addresses, including a `localhost:<port>` entry, which doesn't lift the address filter, while the same server allowed as `127.0.0.1:<port>` works
   - no DNS and no direct connections
   - host abstract Unix sockets being unreachable
 
@@ -303,12 +282,30 @@
 
 ## Decisions
 - **`go.mod` and `go.sum` are written once, by 001.** All three allowed modules are pinned up front, so no later feature edits these shared files. Later features must not run `go mod tidy` or change module versions. If one has to, it records this under *Deviations*. Because nothing imported them yet, 001 left the three `require` lines marked `// indirect`. The Planner checked on 2026-12-05, on 001's branch, that a package importing all three builds and vets without any change to `go.mod` or `go.sum` (`go.sum` already has the full module hashes), and that `go mod tidy` then only removes the `// indirect` comments. That cosmetic cleanup is done once, by 011-hostrun-cli, which is alone in P4 when all three are imported.
-- **Go version: `go 1.24.0` floor in `go.mod`, current stable Go for building and CI.** The floor matches Debian 13's Go, as `docs/ARCHITECTURE.md` requires. So the modules are pinned to the newest versions that still declare `go 1.24.0` (x/sys v0.41.0, x/term v0.40.0, yaml v3.0.6; checked on 2026-12-05), because the latest x/sys and x/term need Go 1.26. CI uses `go-version: stable`, not the floor. Reasons: the latest `govulncheck` (x/vuln v1.10.0) needs Go 1.26, and govulncheck reports standard-library vulnerabilities of the Go it runs with, so a CI pinned to Go 1.24.0 would fail the Vulnerabilities scope on long-fixed issues. Locally, developers use go1.27.4. Nothing in CI checks the floor itself; the pinned module versions keep it honest. Revisit this when the architecture changes the Go version.
+- **Go version: `go 1.24.0` floor in `go.mod`, current stable Go for building and CI** (now in `docs/ARCHITECTURE.md`, *Tech stack*). The floor matches Debian 13's Go. So the modules are pinned to the newest versions that still declare `go 1.24.0` (x/sys v0.41.0, x/term v0.40.0, yaml v3.0.6; checked on 2026-12-05), because the latest x/sys and x/term need Go 1.26. CI uses `go-version: stable`, not the floor: the latest `govulncheck` (x/vuln v1.10.0) needs Go 1.26, and it reports standard-library vulnerabilities of the Go it runs with. Locally, developers use go1.27.4. Nothing in CI checks the floor itself; the pinned module versions keep it honest. The floor is raised only under the architecture's *Vulnerability findings* rule (a called vulnerable symbol).
 - **`spec` and `profile` don't import each other.** Each declares its own plain data types, and `hostrun` maps profile data to `spec` input. This keeps both dependency lists exactly as in `docs/ARCHITECTURE.md` and lets them be built in parallel.
 - **Stub role packages in 001.** `cmd/masen` is written once, and 006, 010 and 011 replace their stubs without touching it.
 - **`hostrun` is split** into 011 (CLI, checks, dry-run) and 013 (the real run). 013 adds new files to the package and must not rewrite 011's files beyond calling the run entry point.
 - **End-to-end tests come after the components**, split by topic into separate files (014 to 017). Each relies on the harness from 013 and adds its own helpers in its own file.
-- **Ids are numbered by creation, not by priority.** 012-user-docs and 013-hostrun-run are both P5.
+- **Ids are numbered by creation, not by priority.** 012-user-docs and 013-hostrun-run are both P5; 018-ci-race and 019-profile-ipv6-brackets, added after the architecture update in 7a2fd96, are P3.
+- **How later features read `spec.Mount` (from 002's implementation).** The consumers of `spec.Mount` are 008-bwrap (arguments), 007-summary (display) and 011-hostrun-cli (`rw` paths for its checks). An earlier developer note named "plans 005 and 006" here; that was a numbering mistake, since 005-term and 006-connect don't use `spec`. The fields and conventions they must handle:
+  - `/tmp`, `/run`, `/dev` and `/proc` are not in `Spec.Mounts`. 008 emits them before all other mounts; 007 lists them as fixed.
+  - The default home is a mount with `Dest == Spec.Home`, origin default and mode `hide`. It stands for a writable empty tmpfs, not a read-only hidden folder: 008 emits `--tmpfs` and never a `--remount-ro` for it, as the architecture now states. An entry at `$HOME` replaces it as usual (`Replaced`).
+  - `Symlink` (recreate `/bin` and similar as a symlink), `Generated` (`/etc/ssh/ssh_config`, `Source` is the host file), `Hidden` (built-in `/etc` list), `Socket` and `Replaced`.
+  - `SelfBind` (rename protection): `Mode` is the writable parent's mode (`rw` or `overlay`; 002 creates none under `ro` or `hide` parents) and `Source` is the host path below the parent's source. 008 maps mode `rw` to `--bind SOURCE DEST` and mode `overlay` to `--overlay-src SOURCE --tmp-overlay DEST`, never a host `--bind`, as the architecture now states (7a2fd96). Self-binds under an `overlay` parent count as `overlay` use for the version and kernel checks.
+  - `HOME` comes from `Input.Env`, and `Input.Masen` must be set.
+- **Descriptor numbers in the sandbox.** The control channel's sandbox end is fd 3 (`ExtraFiles[0]` in 013), and 008's data descriptors start at fd 4. 008 exports `bwrap.ControlFD`; 010 can't import `bwrap` (same priority, and the architecture doesn't list that dependency), so it declares its own constant, and 013 tests that the two agree. `__init` marks every inherited descriptor above 3 close-on-exec, so the program gets only 0, 1 and 2.
+- **Proxy address-filter exception: strict reading** (confirmed in `docs/ARCHITECTURE.md`, 7a2fd96). 009 lifts the filter only for an IP-literal entry equal to the address; a host-name entry, `localhost` included, never lifts it. The end-to-end tests allow their loopback servers by IP literal, and 012 documents it.
+- **Refusal records are declared twice.** `proxy.Refusal` (009) and `summary.Refusal` (007) are separate types, so `summary` doesn't import `proxy` and both can be built in parallel. 013 maps one to the other.
+- **GO-2026-5024 in `golang.org/x/sys` v0.41.0 is accepted, not bumped.** `govulncheck` exits 0 on `main` (2026-12-06): masen's code doesn't call the vulnerable symbols, and the finding is reported only for a required module. The fix is in x/sys v0.44.0, which declares `go 1.25.0`, above the `go 1.24.0` floor. Under the architecture's *Vulnerability findings* rule (7a2fd96), a module-only finding is accepted and recorded here; the module is bumped when a fixed version fits the floor or the floor is raised for another reason. 003's follow-up asked to assign the bump to 011; that is declined, and no feature changes module versions. If `govulncheck` ever reports a called symbol (non-zero exit), the Planner adds a fix feature that bumps the module or Go version, even above the floor, and the Architect records the new floor.
+- **Race scope in CI only, by 018-ci-race.** `go test -race` fails on the arm64 development machine before any test runs (ThreadSanitizer: unsupported VMA range), so the architecture's Race scope runs only in the CI `check` job (amd64). 004-control and 005-term were verified without it (004's counter race was found with `-count=30`). 018 adds the CI step in P3, alone in touching `.github/workflows/ci.yml` in that priority; 013 edits the same file later, in P5. Developers of concurrent code (009, 010, 013) run their integration tests locally with a high `-count`, and the Race result is checked on the CI run after each merge. A race reported in a closed package becomes a fix feature, not a change inside 018.
+- **The 1 MiB profile size limit** from 003 is now part of `docs/ARCHITECTURE.md` (profile refusals and the Unit scope). 012 documents it.
+- **Bare IPv6 allow entries are refused by `profile`, by 019.** 003 accepted `::1` without brackets while 002 refused it. The architecture now requires `profile` and `spec` to apply the same rule, so the error names the profile's path. `profile` is closed, so the change is a new small feature, 019-profile-ipv6-brackets, in P3; 011 depends on it and tests the exit code.
 
 ## Closed features
 - 001-project-skeleton: done (merged in c18696d)
+- 002-spec: done (merged in b05836d)
+- 003-profile: done (merged in 05d665f)
+- 004-control: done (merged in f84aebd; refused-counter race fixed in dd93b86, merged in fe86a64)
+- 005-term: done (merged in 3777940)
+- 006-connect: done (merged in c2348a0)
