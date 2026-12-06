@@ -1,0 +1,401 @@
+package profile
+
+import (
+	"crypto/sha256"
+	"encoding/hex"
+	"errors"
+	"os"
+	"path/filepath"
+	"strings"
+	"testing"
+)
+
+// setup returns a home with a 0755 ~/.config/masen folder.
+func setup(t *testing.T) (home, dir string) {
+	t.Helper()
+	home = t.TempDir()
+	if err := os.Chmod(home, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	dir = filepath.Join(home, ".config", "masen")
+	if err := os.MkdirAll(dir, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	return
+}
+
+func write(t *testing.T, path, content string, mode os.FileMode) {
+	t.Helper()
+	if err := os.WriteFile(path, []byte(content), mode); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Chmod(path, mode); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func wantRefusal(t *testing.T, err error, contains ...string) {
+	t.Helper()
+	var r *Refusal
+	if !errors.As(err, &r) {
+		t.Fatalf("want *Refusal, got %v", err)
+	}
+	for _, c := range contains {
+		if !strings.Contains(err.Error(), c) {
+			t.Errorf("error %q lacks %q", err, c)
+		}
+	}
+}
+
+func TestLocation(t *testing.T) {
+	if _, err := Dir("relative/home"); err == nil {
+		t.Error("relative HOME accepted")
+	}
+	if _, err := Dir(""); err == nil {
+		t.Error("empty HOME accepted")
+	}
+	d, _ := Dir("/home/u/")
+	if d != "/home/u/.config/masen" {
+		t.Errorf("Dir = %q", d)
+	}
+	p, err := Path("/home/u", "dev-1.x_y")
+	if err != nil || p != "/home/u/.config/masen/dev-1.x_y.yaml" {
+		t.Errorf("Path = %q, %v", p, err)
+	}
+	for _, bad := range []string{"", ".hidden", "-x", "a/b", "../x", "a b", "a\x00", "é", "a\n"} {
+		if _, err := Path("/home/u", bad); err == nil {
+			t.Errorf("name %q accepted", bad)
+		}
+	}
+	sum := sha256.Sum256([]byte("/work/proj"))
+	want := "project-" + hex.EncodeToString(sum[:])[:32]
+	if got := DefaultName("/work/proj"); got != want || len(got) != len("project-")+32 {
+		t.Errorf("DefaultName = %q, want %q", got, want)
+	}
+	if DefaultName("/a") == DefaultName("/b") {
+		t.Error("collision")
+	}
+}
+
+func TestLoadDefaultMissing(t *testing.T) {
+	home, dir := setup(t)
+	r, err := Load(home, "", "/work/proj")
+	if err != nil || r.Found {
+		t.Fatalf("got %+v, %v", r, err)
+	}
+	if r.Path != filepath.Join(dir, DefaultName("/work/proj")+".yaml") {
+		t.Errorf("path %q", r.Path)
+	}
+	// Also with no profile folder at all.
+	home2 := t.TempDir()
+	os.Chmod(home2, 0o755)
+	if r, err := Load(home2, "", "/x"); err != nil || r.Found {
+		t.Fatalf("got %+v, %v", r, err)
+	}
+}
+
+func TestLoadNamedMissing(t *testing.T) {
+	home, dir := setup(t)
+	_, err := Load(home, "nope", "/x")
+	if err == nil || !strings.Contains(err.Error(), filepath.Join(dir, "nope.yaml")) {
+		t.Fatalf("got %v", err)
+	}
+	if _, err := Load(home, "../x", "/x"); err == nil {
+		t.Error("bad name accepted")
+	}
+}
+
+func TestLoadOK(t *testing.T) {
+	home, dir := setup(t)
+	write(t, filepath.Join(dir, "a.yaml"), `
+mounts:
+  ~/go/pkg/mod: ro
+  .env: hide
+  ~/.cache: overlay
+  out:
+  ~/w: rw
+allow:
+  - github.com
+  - "github.com:22"
+  - "[::1]:8080"
+  - 10.0.0.1
+  - "10.0.0.1:81"
+  - example.com.
+env: [GOFLAGS, _X1]
+`, 0o640)
+	r, err := Load(home, "a", "/x")
+	if err != nil || !r.Found {
+		t.Fatal(r, err)
+	}
+	want := Mounts{{"~/go/pkg/mod", "ro"}, {".env", "hide"}, {"~/.cache", "overlay"}, {"out", "ro"}, {"~/w", "rw"}}
+	if len(r.Profile.Mounts) != len(want) {
+		t.Fatalf("mounts %v", r.Profile.Mounts)
+	}
+	for i := range want {
+		if r.Profile.Mounts[i] != want[i] {
+			t.Errorf("mount %d = %v, want %v", i, r.Profile.Mounts[i], want[i])
+		}
+	}
+	if len(r.Profile.Allow) != 6 || len(r.Profile.Env) != 2 {
+		t.Errorf("%+v", r.Profile)
+	}
+}
+
+func TestLoadDefaultProfileFound(t *testing.T) {
+	home, dir := setup(t)
+	write(t, filepath.Join(dir, DefaultName("/w")+".yaml"), "allow: [a.com]\n", 0o600)
+	r, err := Load(home, "", "/w")
+	if err != nil || !r.Found || len(r.Profile.Allow) != 1 {
+		t.Fatal(r, err)
+	}
+}
+
+func TestEmptyProfiles(t *testing.T) {
+	home, dir := setup(t)
+	for _, c := range []string{"", "# only a comment\n", "---\n", "{}\n", "mounts:\nallow:\nenv:\n"} {
+		write(t, filepath.Join(dir, "e.yaml"), c, 0o600)
+		r, err := Load(home, "e", "/x")
+		if err != nil || !r.Found || len(r.Profile.Mounts)+len(r.Profile.Allow)+len(r.Profile.Env) != 0 {
+			t.Errorf("%q: %+v, %v", c, r, err)
+		}
+	}
+}
+
+func TestFileChecks(t *testing.T) {
+	home, dir := setup(t)
+	p := filepath.Join(dir, "a.yaml")
+
+	// Symlink.
+	write(t, filepath.Join(home, "real.yaml"), "", 0o600)
+	os.Symlink(filepath.Join(home, "real.yaml"), p)
+	_, err := Load(home, "a", "/x")
+	wantRefusal(t, err, p, "symlink", "replace the symlink with a regular file")
+	os.Remove(p)
+
+	// Dangling symlink is refused too, not treated as missing.
+	os.Symlink(filepath.Join(home, "gone.yaml"), p)
+	_, err = Load(home, "a", "/x")
+	wantRefusal(t, err, "symlink")
+	os.Remove(p)
+
+	// Not a regular file.
+	os.Mkdir(p, 0o755)
+	_, err = Load(home, "a", "/x")
+	wantRefusal(t, err, p, "regular file")
+	os.Remove(p)
+
+	// Hardlink.
+	write(t, p, "", 0o600)
+	os.Link(p, filepath.Join(home, "other"))
+	_, err = Load(home, "a", "/x")
+	wantRefusal(t, err, p, "remove the extra hardlink")
+	os.Remove(filepath.Join(home, "other"))
+
+	// Modes.
+	for _, m := range []os.FileMode{0o620, 0o602, 0o666, 0o664} {
+		write(t, p, "", m)
+		_, err = Load(home, "a", "/x")
+		wantRefusal(t, err, "chmod go-w "+p)
+	}
+	for _, m := range []os.FileMode{0o600, 0o640, 0o644, 0o700, 0o755, 0o400} {
+		write(t, p, "", m)
+		if _, err = Load(home, "a", "/x"); err != nil {
+			t.Errorf("mode %o refused: %v", m, err)
+		}
+	}
+
+	// Owner, through the injectable uid.
+	f, _ := os.Open(p)
+	defer f.Close()
+	wantRefusal(t, checkFile(f, p, os.Geteuid()+1), "chown $USER", p)
+}
+
+func TestFolderChecks(t *testing.T) {
+	home, dir := setup(t)
+	write(t, filepath.Join(dir, "a.yaml"), "", 0o600)
+	cfg := filepath.Dir(dir)
+	for _, d := range []string{dir, cfg, home} {
+		if err := os.Chmod(d, 0o775); err != nil {
+			t.Fatal(err)
+		}
+		_, err := Load(home, "a", "/x")
+		wantRefusal(t, err, d, "chmod go-w "+d)
+		os.Chmod(d, 0o700)
+		if _, err := Load(home, "a", "/x"); err != nil {
+			t.Errorf("0700 %s refused: %v", d, err)
+		}
+		os.Chmod(d, 0o755)
+	}
+	// Owner of a folder.
+	_, err := load(home, "a", "/x", os.Geteuid()+1)
+	wantRefusal(t, err, "chown $USER")
+	// Missing folders are skipped.
+	os.RemoveAll(cfg)
+	if _, err := Load(home, "", "/x"); err != nil {
+		t.Error(err)
+	}
+	// Only up to $HOME: a bad parent of home is ignored.
+	parent := filepath.Dir(home)
+	if st, err := os.Stat(parent); err == nil && st.Mode().Perm()&0o022 != 0 {
+		if _, err := Load(home, "", "/x"); err != nil {
+			t.Error(err)
+		}
+	}
+}
+
+func TestDecodeErrors(t *testing.T) {
+	home, dir := setup(t)
+	cases := map[string]string{
+		"unknown field":   "mount: {}\n",
+		"duplicate mount": "mounts:\n  a: ro\n  a: rw\n",
+		"duplicate key":   "allow: [a.com]\nallow: [b.com]\n",
+		"two documents":   "allow: [a.com]\n---\nallow: [b.com]\n",
+		"empty second":    "allow: [a.com]\n---\n",
+		"bad mode":        "mounts:\n  a: rwx\n",
+		"mode case":       "mounts:\n  a: RO\n",
+		"mode not scalar": "mounts:\n  a: [ro]\n",
+		"mounts a list":   "mounts: [a]\n",
+		"empty path":      "mounts:\n  \"\": ro\n",
+		"non-string key":  "mounts:\n  1: ro\n",
+		"bad allow":       "allow: ['a b']\n",
+		"allow empty":     "allow: ['']\n",
+		"allow port 0":    "allow: ['a.com:0']\n",
+		"allow port big":  "allow: ['a.com:65536']\n",
+		"allow no port":   "allow: ['a.com:']\n",
+		"allow slash":     "allow: ['a.com/x']\n",
+		"allow url":       "allow: ['https://a.com']\n",
+		"allow bracket":   "allow: ['[a.com]:80']\n",
+		"allow v4 in []":  "allow: ['[1.2.3.4]']\n",
+		"allow wildcard":  "allow: ['*.a.com']\n",
+		"allow zone":      "allow: ['fe80::1%eth0']\n",
+		"env bad":         "env: ['A-B']\n",
+		"env digit":       "env: ['1A']\n",
+		"env empty":       "env: ['']\n",
+		"env equals":      "env: ['A=b']\n",
+		"not a mapping":   "- a\n",
+		"syntax":          "allow: [\n",
+	}
+	for name, c := range cases {
+		write(t, filepath.Join(dir, "a.yaml"), c, 0o600)
+		_, err := Load(home, "a", "/x")
+		if err == nil {
+			t.Errorf("%s: accepted", name)
+		} else if !strings.Contains(err.Error(), filepath.Join(dir, "a.yaml")) {
+			t.Errorf("%s: error lacks path: %v", name, err)
+		}
+	}
+}
+
+func TestTooLarge(t *testing.T) {
+	home, dir := setup(t)
+	write(t, filepath.Join(dir, "a.yaml"), "allow:\n"+strings.Repeat("  - a.com\n", 200000), 0o600)
+	if _, err := Load(home, "a", "/x"); err == nil {
+		t.Error("oversized profile accepted")
+	}
+}
+
+func TestAllowValid(t *testing.T) {
+	for _, a := range []string{"a", "a.com", "A.COM", "a-b.c_d.com", "a.com.", "a.com:443", "1.2.3.4", "1.2.3.4:80", "::1", "2001:db8::1", "[::1]", "[::1]:8080", "localhost:3000", "xn--e1afmkfd.com"} {
+		if err := validAllow(a); err != nil {
+			t.Errorf("%q: %v", a, err)
+		}
+	}
+}
+
+func TestOverlap(t *testing.T) {
+	home, dir := setup(t)
+	other := t.TempDir()
+	rw := []string{other}
+
+	// No overlap.
+	if err := CheckOverlap(home, other, rw); err != nil {
+		t.Fatal(err)
+	}
+	// Sibling with a common name prefix is no overlap.
+	sib := filepath.Join(home, ".config", "masen2")
+	os.Mkdir(sib, 0o755)
+	if err := CheckOverlap(home, sib, []string{sib}); err != nil {
+		t.Errorf("masen2 treated as overlap: %v", err)
+	}
+
+	for _, existing := range []bool{true, false} {
+		if !existing {
+			os.RemoveAll(dir)
+		}
+		cases := map[string]struct {
+			cwd string
+			rw  []string
+		}{
+			"cwd is home":        {home, nil},
+			"cwd is .config":     {filepath.Dir(dir), nil},
+			"cwd is folder":      {dir, nil},
+			"cwd inside folder":  {filepath.Join(dir, "sub", "deeper"), nil},
+			"rw is home":         {other, []string{home}},
+			"rw is .config":      {other, []string{filepath.Dir(dir)}},
+			"rw is folder":       {other, []string{dir}},
+			"rw inside folder":   {other, []string{filepath.Join(dir, "x")}},
+			"rw spelled with ..": {other, []string{filepath.Join(home, "x", "..", ".config")}},
+			"rw is /":            {other, []string{"/"}},
+		}
+		for name, c := range cases {
+			err := CheckOverlap(home, c.cwd, c.rw)
+			if err == nil {
+				t.Errorf("existing=%v %s: no refusal", existing, name)
+				continue
+			}
+			wantRefusal(t, err, "overlaps the profile folder")
+			if len(c.rw) > 0 && !strings.Contains(err.Error(), "mount ~/.config ro or overlay instead of rw") {
+				t.Errorf("%s: no fix: %v", name, err)
+			}
+		}
+	}
+	if err := CheckOverlap(home, "relative", nil); err == nil {
+		t.Error("relative cwd accepted")
+	}
+}
+
+func TestOverlapSymlinks(t *testing.T) {
+	root := t.TempDir()
+	home := filepath.Join(root, "home")
+	proj := filepath.Join(root, "proj")
+	os.MkdirAll(home, 0o755)
+	os.MkdirAll(filepath.Join(proj, "cfg", "masen"), 0o755)
+
+	// ~/.config symlinked into the project.
+	os.Symlink(filepath.Join(proj, "cfg"), filepath.Join(home, ".config"))
+	err := CheckOverlap(home, proj, nil)
+	wantRefusal(t, err, "overlaps")
+	err = CheckOverlap(home, root+"/elsewhere", []string{filepath.Join(proj, "cfg")})
+	wantRefusal(t, err, "overlaps")
+	if err := CheckOverlap(home, root+"/elsewhere", nil); err != nil {
+		t.Error(err)
+	}
+	os.Remove(filepath.Join(home, ".config"))
+
+	// ~/.config/masen symlinked into the project (target missing).
+	os.MkdirAll(filepath.Join(home, ".config"), 0o755)
+	os.Symlink(filepath.Join(proj, "later"), filepath.Join(home, ".config", "masen"))
+	wantRefusal(t, CheckOverlap(home, proj, nil), "overlaps")
+	// A relative dangling symlink.
+	os.Remove(filepath.Join(home, ".config", "masen"))
+	os.Symlink("../../proj/later/x", filepath.Join(home, ".config", "masen"))
+	wantRefusal(t, CheckOverlap(home, proj, nil), "overlaps")
+	os.Remove(filepath.Join(home, ".config", "masen"))
+
+	// A symlinked cwd resolves to the real location.
+	os.Symlink(home, filepath.Join(root, "homelink"))
+	wantRefusal(t, CheckOverlap(home, filepath.Join(root, "homelink"), nil), "overlaps")
+
+	// Symlink loop.
+	os.Symlink(filepath.Join(home, ".config", "masen"), filepath.Join(home, ".config", "masen"))
+	if err := CheckOverlap(home, proj, nil); err == nil {
+		t.Error("loop accepted")
+	}
+}
+
+func TestRefusalMessage(t *testing.T) {
+	e := &Refusal{"/p", "bad", "do x"}
+	if e.Error() != "/p: bad. Fix: do x" {
+		t.Error(e.Error())
+	}
+}
