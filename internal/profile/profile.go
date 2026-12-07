@@ -125,6 +125,9 @@ func validAllow(s string) error {
 		}
 		return validPort(rest[1:])
 	case isIP(s):
+		if a, _ := netip.ParseAddr(s); a.Is6() {
+			return errors.New("write IPv6 addresses in brackets, like [::1] or [::1]:8080")
+		}
 		return nil
 	case strings.Count(s, ":") == 1:
 		host, port, _ = strings.Cut(s, ":")
