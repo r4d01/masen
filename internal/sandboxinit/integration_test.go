@@ -141,9 +141,11 @@ func TestStartedSentBeforeLookup(t *testing.T) {
 	if c := p.wait(); c != 127 {
 		t.Fatalf("exit = %d, want 127", c)
 	}
+	// The host side closes Started() from its own goroutine, so it can lag
+	// the program's exit; wait for it instead of sampling it.
 	select {
 	case <-p.l.Started():
-	default:
+	case <-time.After(5 * time.Second):
 		t.Fatal("started not sent before the lookup failed")
 	}
 }
