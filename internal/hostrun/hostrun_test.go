@@ -1,0 +1,355 @@
+package hostrun
+
+import (
+	"bytes"
+	"os"
+	"path/filepath"
+	"strings"
+	"testing"
+
+	"github.com/r4d01/masen/internal/spec"
+)
+
+type env struct {
+	home, proj, bin string
+	d               deps
+	out, errb       *bytes.Buffer
+	runs            []runConfig
+	overlay         []bool
+	bwrap, masen    string
+	environ         []string
+}
+
+func newEnv(t *testing.T) *env {
+	t.Helper()
+	base, err := filepath.EvalSymlinks(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	e := &env{home: filepath.Join(base, "home"), bin: filepath.Join(base, "bin"), out: &bytes.Buffer{}, errb: &bytes.Buffer{}}
+	e.proj = filepath.Join(e.home, "proj")
+	for _, d := range []string{filepath.Join(e.home, ".config", "masen"), e.proj, e.bin} {
+		if err := os.MkdirAll(d, 0o700); err != nil {
+			t.Fatal(err)
+		}
+	}
+	e.bwrap = filepath.Join(e.bin, "bwrap")
+	e.masen = filepath.Join(e.bin, "masen")
+	for _, f := range []string{e.bwrap, e.masen} {
+		if err := os.WriteFile(f, []byte("x"), 0o700); err != nil {
+			t.Fatal(err)
+		}
+	}
+	e.environ = []string{"HOME=" + e.home, "PATH=/usr/bin"}
+	vars := map[string]string{"HOME": e.home}
+	e.d = deps{
+		getenv:       func(k string) string { return vars[k] },
+		environ:      func() []string { return e.environ },
+		physicalCwd:  func() (string, error) { return e.proj, nil },
+		executable:   func() (string, error) { return e.masen, nil },
+		lookupBwrap:  func() (string, error) { return e.bwrap, nil },
+		checkVersion: func(_ string, n bool) error { e.overlay = append(e.overlay, n); return nil },
+		stdout:       e.out,
+		stderr:       e.errb,
+		run:          func(c runConfig) int { e.runs = append(e.runs, c); return 7 },
+	}
+	return e
+}
+
+func (e *env) profile(t *testing.T, name, body string) {
+	t.Helper()
+	p := filepath.Join(e.home, ".config", "masen", name+".yaml")
+	if err := os.WriteFile(p, []byte(body), 0o600); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func (e *env) main(args ...string) int {
+	return main(append([]string{"masen"}, args...), e.d)
+}
+
+func (e *env) wantErr(t *testing.T, code int, parts ...string) {
+	t.Helper()
+	if code != 125 {
+		t.Fatalf("exit = %d, want 125; stderr:\n%s", code, e.errb)
+	}
+	for _, p := range parts {
+		if !strings.Contains(e.errb.String(), p) {
+			t.Errorf("stderr lacks %q:\n%s", p, e.errb)
+		}
+	}
+	if len(e.runs) != 0 {
+		t.Error("run was called")
+	}
+}
+
+func TestHelp(t *testing.T) {
+	for _, a := range []string{"-h", "--help"} {
+		e := newEnv(t)
+		if c := e.main(a); c != 0 {
+			t.Errorf("%s exit = %d", a, c)
+		}
+		if !strings.Contains(e.out.String(), "usage: masen") || e.errb.Len() != 0 {
+			t.Errorf("%s: stdout %q stderr %q", a, e.out, e.errb)
+		}
+	}
+}
+
+func TestUsageErrors(t *testing.T) {
+	for _, args := range [][]string{{"--bogus", "x"}, {}, {"--dry-run"}, {"--mount", "", "x"}, {"--profile", "../x", "true"}, {"--profile", "", "--bogus"}} {
+		e := newEnv(t)
+		e.wantErr(t, e.main(args...), "usage: masen")
+	}
+}
+
+func TestRelativeHomeWithProfile(t *testing.T) {
+	e := newEnv(t)
+	e.d.getenv = func(string) string { return "rel" }
+	e.wantErr(t, e.main("--profile", "p", "true"), "$HOME")
+}
+
+func TestRunReceivesCheckedConfig(t *testing.T) {
+	e := newEnv(t)
+	if c := e.main("--dry-run=false", "true", "--dry-run"); c != 7 {
+		t.Fatalf("exit = %d; stderr:\n%s", c, e.errb)
+	}
+	if len(e.runs) != 1 {
+		t.Fatalf("runs = %d", len(e.runs))
+	}
+	r := e.runs[0]
+	if r.Bwrap != e.bwrap || r.Color {
+		t.Errorf("config = %+v", r)
+	}
+	if n := len(r.Argv); n < 2 || r.Argv[n-2] != "true" || r.Argv[n-1] != "--dry-run" {
+		t.Errorf("argv tail = %v", r.Argv)
+	}
+	if !strings.Contains(e.errb.String(), e.proj) || strings.Contains(e.errb.String(), "\x1b[") {
+		t.Errorf("summary missing or coloured:\n%s", e.errb)
+	}
+	if len(e.overlay) != 1 || e.overlay[0] {
+		t.Errorf("checkVersion overlay = %v", e.overlay)
+	}
+}
+
+func TestDryRun(t *testing.T) {
+	e := newEnv(t)
+	if c := e.main("--dry-run", "true"); c != 0 {
+		t.Fatalf("exit = %d; stderr:\n%s", c, e.errb)
+	}
+	if len(e.runs) != 0 || e.out.Len() != 0 {
+		t.Error("dry run ran or wrote to stdout")
+	}
+	lines := strings.Split(strings.TrimSpace(e.errb.String()), "\n")
+	if last := lines[len(lines)-1]; !strings.HasPrefix(last, "bwrap ") {
+		t.Errorf("last line = %q", last)
+	}
+	if !strings.Contains(e.errb.String(), "masen") {
+		t.Error("no summary")
+	}
+}
+
+func TestDryRunRefusal(t *testing.T) {
+	e := newEnv(t)
+	e.d.physicalCwd = func() (string, error) { return e.home, nil }
+	e.wantErr(t, e.main("--dry-run", "true"), e.home, "project folder")
+}
+
+func TestUnsafeCwd(t *testing.T) {
+	for name, cwd := range map[string]func(e *env) string{
+		"home":   func(e *env) string { return e.home },
+		"parent": func(e *env) string { return filepath.Dir(e.home) },
+	} {
+		e := newEnv(t)
+		c := cwd(e)
+		e.d.physicalCwd = func() (string, error) { return c, nil }
+		t.Run(name, func(t *testing.T) { e.wantErr(t, e.main("true"), "project folder") })
+	}
+	// A symlink to $HOME is resolved by physicalCwd; HOME itself may be a symlink.
+	e := newEnv(t)
+	l := filepath.Join(filepath.Dir(e.home), "homelink")
+	if err := os.Symlink(e.home, l); err != nil {
+		t.Fatal(err)
+	}
+	e.d.getenv = func(k string) string {
+		if k == "HOME" {
+			return l
+		}
+		return ""
+	}
+	e.d.physicalCwd = func() (string, error) { return e.home, nil }
+	e.wantErr(t, e.main("true"), "project folder")
+}
+
+func TestReplaceableExecutables(t *testing.T) {
+	for _, which := range []string{"bwrap", "masen"} {
+		for name, setup := range map[string]func(e *env, t *testing.T) []string{
+			"project": func(e *env, t *testing.T) []string { return nil },
+			"project with .: ro": func(e *env, t *testing.T) []string {
+				e.profile(t, "p", "mounts:\n  .: ro\n")
+				return []string{"--profile", "p"}
+			},
+			"project with .: overlay": func(e *env, t *testing.T) []string {
+				e.profile(t, "p", "mounts:\n  .: overlay\n")
+				return []string{"--profile", "p"}
+			},
+			"profile rw mount": func(e *env, t *testing.T) []string {
+				e.profile(t, "p", "mounts:\n  "+filepath.Join(e.home, "tools")+": rw\n")
+				return []string{"--profile", "p"}
+			},
+			"cli rw mount": func(e *env, t *testing.T) []string {
+				return []string{"--mount", filepath.Join(e.home, "tools") + ":rw"}
+			},
+		} {
+			t.Run(which+"/"+name, func(t *testing.T) {
+				e := newEnv(t)
+				dir := e.proj
+				if strings.Contains(name, "mount") {
+					dir = filepath.Join(e.home, "tools")
+					if err := os.MkdirAll(dir, 0o700); err != nil {
+						t.Fatal(err)
+					}
+				}
+				path := filepath.Join(dir, which)
+				if err := os.WriteFile(path, []byte("x"), 0o700); err != nil {
+					t.Fatal(err)
+				}
+				if which == "bwrap" {
+					e.bwrap = path
+				} else {
+					e.masen = path
+				}
+				args := append(setup(e, t), "true")
+				e.wantErr(t, e.main(args...), path, which)
+			})
+		}
+	}
+}
+
+func TestFolderMountsRoAllowed(t *testing.T) {
+	e := newEnv(t)
+	tools := filepath.Join(e.home, "tools")
+	if err := os.MkdirAll(tools, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	e.bwrap = filepath.Join(tools, "bwrap")
+	if err := os.WriteFile(e.bwrap, []byte("x"), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if c := e.main("--mount", tools+":ro", "true"); c != 7 {
+		t.Fatalf("exit = %d; stderr:\n%s", c, e.errb)
+	}
+}
+
+func TestProfileFolderOverlap(t *testing.T) {
+	cfg := func(e *env) string { return filepath.Join(e.home, ".config") }
+	e := newEnv(t)
+	e.wantErr(t, e.main("--mount", cfg(e)+":rw", "true"), "profile folder")
+	e = newEnv(t)
+	e.profile(t, "p", "mounts:\n  .: ro\n  "+cfg(e)+": rw\n")
+	e.wantErr(t, e.main("--profile", "p", "true"), "profile folder")
+	e = newEnv(t)
+	e.profile(t, "p", "mounts:\n  .: ro\n")
+	e.wantErr(t, e.main("--profile", "p", "--mount", cfg(e)+":rw", "true"), "profile folder")
+	// ro and overlay are fine
+	e = newEnv(t)
+	if c := e.main("--mount", cfg(e)+":ro", "true"); c != 7 {
+		t.Fatalf("exit = %d; stderr:\n%s", c, e.errb)
+	}
+}
+
+func TestMergeAndDuplicates(t *testing.T) {
+	e := newEnv(t)
+	a, b := filepath.Join(e.home, "a"), filepath.Join(e.home, "b")
+	for _, d := range []string{a, b} {
+		if err := os.MkdirAll(d, 0o700); err != nil {
+			t.Fatal(err)
+		}
+	}
+	e.profile(t, "p", "mounts:\n  "+a+": ro\n")
+	if c := e.main("--profile", "p", "--mount", b+":rw", "true"); c != 7 {
+		t.Fatalf("exit = %d; stderr:\n%s", c, e.errb)
+	}
+	origin := map[string]spec.Origin{}
+	for _, m := range e.runs[0].Spec.Mounts {
+		origin[m.Dest] = m.Origin
+	}
+	if origin[a] != spec.OriginProfile || origin[b] != spec.OriginCLI {
+		t.Errorf("origins: %v %v", origin[a], origin[b])
+	}
+	e = newEnv(t)
+	e.profile(t, "p", "mounts:\n  "+a+": ro\n")
+	e.wantErr(t, e.main("--profile", "p", "--mount", a+":rw", "true"), a)
+}
+
+func TestOverlayNeeded(t *testing.T) {
+	e := newEnv(t)
+	dir := filepath.Join(e.home, "d")
+	if err := os.MkdirAll(filepath.Join(dir, "sub"), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if c := e.main("--mount", dir+":overlay", "true"); c != 7 || len(e.overlay) != 1 || !e.overlay[0] {
+		t.Errorf("overlay mount: exit %d, overlay %v\n%s", c, e.overlay, e.errb)
+	}
+	e = newEnv(t)
+	dir = filepath.Join(e.home, "d")
+	if err := os.MkdirAll(filepath.Join(dir, "sub"), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if c := e.main("--mount", dir+":overlay", "--mount", filepath.Join(dir, "sub")+":rw", "true"); c != 7 || !e.overlay[0] {
+		t.Errorf("nested: exit %d, overlay %v\n%s", c, e.overlay, e.errb)
+	}
+	e = newEnv(t)
+	e.profile(t, "p", "mounts:\n  .: overlay\n")
+	if c := e.main("--profile", "p", "true"); c != 7 || !e.overlay[0] {
+		t.Errorf(".: overlay: exit %d, overlay %v\n%s", c, e.overlay, e.errb)
+	}
+	e = newEnv(t)
+	e.d.checkVersion = func(string, bool) error { return os.ErrInvalid }
+	e.wantErr(t, e.main("true"), "invalid argument")
+}
+
+func TestBareIPv6Allow(t *testing.T) {
+	e := newEnv(t)
+	e.profile(t, "p", "allow: ['::1']\n")
+	e.wantErr(t, e.main("--profile", "p", "true"), filepath.Join(e.home, ".config", "masen", "p.yaml"), "brackets")
+}
+
+func TestMissingNamedProfile(t *testing.T) {
+	e := newEnv(t)
+	e.wantErr(t, e.main("--profile", "nope", "true"), "nope")
+}
+
+func TestColor(t *testing.T) {
+	e := newEnv(t)
+	e.d.stderrIsTerminal = true
+	e.main("--dry-run", "true")
+	if !strings.Contains(e.errb.String(), "\x1b[") {
+		t.Error("no colour on a terminal")
+	}
+	e = newEnv(t)
+	e.d.stderrIsTerminal = true
+	e.d.getenv = func(k string) string {
+		if k == "NO_COLOR" {
+			return "1"
+		}
+		return e.home
+	}
+	e.main("--dry-run", "true")
+	if strings.Contains(e.errb.String(), "\x1b[") {
+		t.Error("colour with NO_COLOR")
+	}
+}
+
+func TestRealRunStub(t *testing.T) {
+	r, w, err := os.Pipe()
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer w.Close()
+	if c := run(runConfig{Files: []*os.File{r}}); c != 125 {
+		t.Errorf("run = %d", c)
+	}
+	if _, err := r.Stat(); err == nil {
+		t.Error("descriptor not closed")
+	}
+}
