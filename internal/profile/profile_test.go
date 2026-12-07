@@ -4,6 +4,7 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"errors"
+	"github.com/r4d01/masen/internal/spec"
 	"os"
 	"path/filepath"
 	"strings"
@@ -295,9 +296,38 @@ func TestTooLarge(t *testing.T) {
 }
 
 func TestAllowValid(t *testing.T) {
-	for _, a := range []string{"a", "a.com", "A.COM", "a-b.c_d.com", "a.com.", "a.com:443", "1.2.3.4", "1.2.3.4:80", "::1", "2001:db8::1", "[::1]", "[::1]:8080", "localhost:3000", "xn--e1afmkfd.com"} {
+	for _, a := range []string{"a", "a.com", "A.COM", "a-b.c_d.com", "a.com.", "a.com:443", "1.2.3.4", "1.2.3.4:80", "[::1]", "[::1]:8080", "localhost:3000", "xn--e1afmkfd.com"} {
 		if err := validAllow(a); err != nil {
 			t.Errorf("%q: %v", a, err)
+		}
+	}
+}
+
+func TestAllowBareIPv6(t *testing.T) {
+	for _, a := range []string{"::1", "2001:db8::1", "::ffff:1.2.3.4", "fe80::1%eth0"} {
+		err := validAllow(a)
+		if err == nil || !strings.Contains(err.Error(), "brackets") {
+			t.Errorf("%q: want a brackets error, got %v", a, err)
+		}
+	}
+	home, dir := setup(t)
+	write(t, filepath.Join(dir, "a.yaml"), "allow: ['::1']\n", 0o600)
+	_, err := Load(home, "a", "/x")
+	if err == nil || !strings.Contains(err.Error(), filepath.Join(dir, "a.yaml")) || !strings.Contains(err.Error(), "brackets") {
+		t.Errorf("Load: want an error naming the path and brackets, got %v", err)
+	}
+}
+
+func TestAllowAgreesWithSpec(t *testing.T) {
+	for _, a := range []string{
+		"::1", "2001:db8::1", "::ffff:1.2.3.4", "::1:80", "2001:db8::1:8080",
+		"[::1]", "[::1]:8080", "[2001:db8::1]:443", "[::ffff:1.2.3.4]", "[::1", "[::1]x", "[::1]:", "[1.2.3.4]",
+		"1.2.3.4", "1.2.3.4:80", "1.2.3.4:", "a", "a.com", "A.COM", "a.com:443", "a.com:", "a.com:0", "a.com:65536", "a b", "",
+		"localhost:3000", "a.com/x",
+	} {
+		_, specErr := spec.ParseAllow(a)
+		if got := validAllow(a); (got == nil) != (specErr == nil) {
+			t.Errorf("%q: profile err=%v, spec err=%v", a, got, specErr)
 		}
 	}
 }
