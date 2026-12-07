@@ -113,6 +113,9 @@ func validAllow(s string) error {
 			return errors.New("missing ]")
 		}
 		a, err := netip.ParseAddr(s[1:end])
+		if err == nil && a.Zone() != "" {
+			return errors.New("IPv6 zones like %eth0 are not allowed in allow entries")
+		}
 		if err != nil || !a.Is6() {
 			return errors.New("brackets need an IPv6 address")
 		}
