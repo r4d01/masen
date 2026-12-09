@@ -2,7 +2,194 @@
 
 ## Open features
 
-None. Every component and testing scope in `docs/ARCHITECTURE.md` is implemented and verified on `main` (see *P8 verified on `main`* under *Decisions*). New features come from a change to `docs/ARCHITECTURE.md` or from a finding after a release.
+From the architecture update in 9751309 (five review fixes and `masen --edit`) and the vision updates in ba84ac8 and b00bfd3 (README *Usage* section, NAT64 note). Which features can run at the same time, and why the order is as it is, is under *Review fixes and `--edit`: order and parallel work* in *Decisions*.
+
+### P1
+
+#### 027-spec-nested-mount-parent
+- **Status:** to do
+- **Depends on:** none
+- **Touches:** internal/spec/build.go (`selfBinds` only), internal/spec/build_test.go, e2e/filesystem_test.go
+- **Goal:** Security fix (review finding P1). Rename protection takes the nearest enclosing folder mount of any mode as the parent and self-binds only under an `rw` or `overlay` parent, so a self-bind never undoes a restrictive parent (`a: ro` or `a: hide` with `a/b/secret: hide`).
+- **Acceptance criteria:**
+  - For each mount, the parent is the deepest other folder mount (`Dir` true) that contains it, whatever its mode: default, profile or command line, `ro` and `hide` included, self-binds not counted. Self-binds are created only when that parent is `rw` or `overlay`, with the parent's mode and a source below the parent's source.
+  - Under `.` (`rw`): `a: ro` + `a/b/secret: hide` and `a: hide` + `a/b/secret: hide` give no self-bind; `a: rw` + `a/b/c: hide` binds `a/b` `rw`; `a: overlay` + `a/b/c: ro` binds `a/b` as `overlay`; `rw → ro → hide`, `rw → hide → ro` (explicit child) and `ro → rw → hide` (only the folders below the `rw` mount bound). `.: ro` with a nested entry gives no self-bind. The default empty home (mode `hide`) gets none.
+  - The old expectation of an `rw` self-bind of `a/b` under `a: ro` (build_test.go, *TestRenameProtection*) is removed.
+  - Invariant test: every spec built in the package's tests is checked so that each self-bind has its effective parent's mode and a source equal to the parent's source plus the relative path, and that its effective parent is `rw` or `overlay`.
+  - End to end, from the profile: with `a: ro` and `a/b/secret: hide`, writing into `a/b` fails inside the sandbox, `a/b/sibling` stays readable, and the host's `a/b` is unchanged after the run; with `a: hide` and `a/b/secret: hide`, `a/b/sibling` isn't visible. The existing *TestFSRenameProtection* cases still pass.
+- **Tests:** Lint, Unit, End-to-end (and Race in CI).
+- **Plan:**
+  1. In `selfBinds`, pick the parent `w` as the deepest `p` with `p.Dir && inside(m.Dest, p.Dest)`, without the `p.Mode.writable()` condition. Only then `continue` when `w == nil || !w.Mode.writable()`. `selfBinds` is called before any self-bind exists, so no self-bind can be chosen as a parent; keep it that way and say so in the function comment. The loop that walks up from `path.Dir(m.Dest)` to `w.Dest` stays.
+  2. Rewrite the function comment to the new rule (nearest enclosing mount of any mode; self-binds only under `rw` or `overlay`), quoting the reason in one sentence: a writable self-bind under a restrictive parent would undo it.
+  3. In build_test.go, add `checkSelfBinds(t, s Spec)`: for every self-bind, find the nearest enclosing non-self-bind folder mount and check its mode is `rw` or `overlay`, the self-bind's mode equals it, and `Source == parent.Source + strings.TrimPrefix(Dest, parent.Dest)`. Call it from `fixture.build` (give the fixture the `*testing.T` it already holds) and from every direct `Build(in)` call in the file that succeeds, so it covers every spec the package's tests build.
+  4. Update *TestRenameProtection* (line 483: `a: ro` + `a/b/c: hide` now gives no self-bind) and add the cases from the criteria, one subtest each, comparing the list of self-bind destinations and their modes.
+  5. In e2e/filesystem_test.go, add `TestFSRestrictiveParent` with `fs`-prefixed helpers (the existing `fsArgs`, `fsRunSh`, `fsWatch` fit), for the profile route only: case `ro` (write into `a/b` fails, `cat a/b/sibling` works, host `a/b` listing unchanged with `fsWatch`) and case `hide` (`a/b/sibling` missing).
+  6. Run Lint, Unit and End-to-end locally. `internal/bwrap` needs no change: it emits whatever self-binds `spec` produces.
+
+#### 028-proxy-nat64-local-use
+- **Status:** to do
+- **Depends on:** none
+- **Touches:** internal/proxy/filter.go, internal/proxy/filter_test.go
+- **Goal:** Security fix (review finding P3). Local-use NAT64 (`64:ff9b:1::/48`) is refused as a whole for host-name entries, because its encoding isn't fixed; only an equal IP-literal entry lifts it.
+- **Acceptance criteria:**
+  - Every address in `64:ff9b:1::/48` is blocked, including `64:ff9b:1:7f00:0:100:808:808` and `64:ff9b:1::808:808` (which the current test expects to be allowed; that expectation is moved).
+  - An equal IP-literal entry (for example `[64:ff9b:1:7f00:0:100:808:808]`, parsed with `spec.ParseAllow`) allows that address, and only that one.
+  - `64:ff9b::808:808` stays allowed and `64:ff9b::7f00:1` refused (well-known /96, embedded IPv4 checked); IPv4-mapped, 6to4 and Teredo (refused even when named) are unchanged.
+  - The code comment on the NAT64 ranges states why the /48 is refused whole.
+- **Tests:** Lint, Unit, Integration (and Race in CI).
+- **Plan:**
+  1. In `blocked`, split the case: `nat64` keeps reading the last four bytes; `nat64Loc.Contains(a)` returns `true`. `allowed` needs no change: it already lifts the filter only for an equal IP literal, and Teredo stays special.
+  2. In filter_test.go, move `64:ff9b:1::808:808` to the refused list, add `64:ff9b:1:7f00:0:100:808:808` and a random address in the /48 there, and add `allowed` cases: refused for a host-name entry, allowed for an equal literal entry, refused for a different literal entry in the same /48.
+  3. Run Lint, Unit and Integration (the proxy's integration tests use the same filter).
+
+#### 029-term-stop-blocked-write
+- **Status:** to do
+- **Depends on:** none
+- **Touches:** internal/term/relay.go, internal/term/term_integration_test.go
+- **Goal:** Fix (review finding P2). `Relay.Stop` no longer hangs when the program stopped reading and the input copier is blocked writing to the master; the host terminal is restored.
+- **Acceptance criteria:**
+  - `stop` closes the stop pipe, then sets `r.master.SetWriteDeadline(time.Now())`, and only then waits for the input copier. `copyIn` ends on the deadline error like on any write error; the undelivered input is dropped.
+  - Every wait in `Stop` is bounded: the input copier (by the deadline), the output drain (by its existing read deadline), the `SIGWINCH` goroutine. The flush, the restore and the idempotence are unchanged.
+  - New integration test: the sandbox side (slave) in raw mode with no reader; host input is written until the slave's input queue (`TIOCINQ`) stops growing and a writer blocks, detected with a deadline, not a sleep; `Stop` then returns within 2 seconds, the host terminal's settings equal those from before `Start`, and the host descriptors are still open (`fcntl(F_GETFD)` succeeds).
+  - The existing term tests pass, and the full `go test -tags integration -count=20 ./...` passes locally.
+- **Tests:** Lint, Unit, Integration (and Race in CI).
+- **Plan:**
+  1. Check that `r.master` is an `*os.File` in Go's poller (opened non-blocking, so `SetWriteDeadline` works). If it isn't, make it so where it is opened in pty.go only if needed; then pty.go is added to *Touches* and recorded under *Deviations*.
+  2. In `stop`, after `unix.Close(r.stopPipeW)`, call `_ = r.master.SetWriteDeadline(time.Now())` before `<-r.inDone`. Comment why, quoting the architecture's rule ("Stopping never waits on a blocked write").
+  3. Check the remaining waits (`<-r.outDone`, `<-r.winchDone`) are bounded; document each bound in a comment.
+  4. Add `TestRelayStopWithFullInputQueue` to term_integration_test.go using the existing `fakeHost`. Fill the queue from a goroutine that writes to the host master; detect "blocked" by the slave's `TIOCINQ` value staying the same over two reads taken while the writer goroutine has not returned (poll with a deadline). Save the host settings with `unix.IoctlGetTermios` before `Start` and compare after `Stop`.
+  5. Run the integration scope locally with `-count=20`.
+
+#### 030-profile-safe-open
+- **Status:** to do
+- **Depends on:** none
+- **Touches:** internal/profile/load.go, internal/profile/profile_test.go, e2e/refusals_test.go
+- **Goal:** Fix (review finding P2). A profile is `Lstat`ed before it is opened, so a FIFO, socket, device or folder at the profile path is refused without being opened and `masen` never hangs. The checks become the one internal function that `ReadForEdit` and `Save` (033) will reuse.
+- **Acceptance criteria:**
+  - One internal function in load.go does, in order: the folder checks; `Lstat` of the path (missing: reported as not existing; symlink: the existing symlink refusal; any other non-regular type: "the profile is not a regular file" with the fix "replace it with a regular file"); `open` with `O_RDONLY|O_NOFOLLOW|O_NONBLOCK|O_NOCTTY|O_CLOEXEC` (`ELOOP`: symlink refusal); `fstat` on the descriptor, which must be a regular file with the same device and inode as the `Lstat`, otherwise a refusal "the profile changed while being checked" with a fix; the existing file checks (hardlinks, owner, mode) on the `fstat` result; clearing `O_NONBLOCK`; reading through the 1 MiB limit. It returns the bytes, whether the file exists, and its device and inode (what 033's `Original` needs). `Load` uses it; nothing else opens a profile.
+  - Unit: a FIFO with no writer at the profile path is refused as "not a regular file" with the fix, run in a goroutine with a 5-second limit so a regression fails instead of hanging; a socket and a folder at the profile path are refused the same way. All existing profile tests pass unchanged (symlink, hardlink, owner, mode, folders, size, missing named and default profiles).
+  - End to end (refusals_test.go, `ref` prefix): a FIFO as the profile makes `masen --dry-run true` exit 125 with the "not a regular file" refusal, within the harness's time limit.
+- **Tests:** Lint, Unit, End-to-end (and Race in CI).
+- **Plan:**
+  1. Add a type such as `checked struct { data []byte; exists bool; dev, ino uint64 }` and `readChecked(home, path string, uid int) (checked, error)` in load.go, following the steps in the criteria. Reuse `checkFolders` and `checkFile` (change `checkFile` to take the `unix.Stat_t` from `fstat` so it doesn't stat twice; *TestFileChecks* calls `checkFile` directly with an injected uid and is updated to match). Clear `O_NONBLOCK` with `unix.FcntlInt(fd, F_SETFL, flags&^O_NONBLOCK)`.
+  2. A path that vanished between `Lstat` and `open` (`ENOENT` from `open`) is reported as "changed while being checked", not as missing. The fix text for "changed while being checked": "check the file and run masen again".
+  3. Rewrite `load` to call `readChecked` and then `decode`. The named-missing error stays as it is.
+  4. Unit tests in profile_test.go: FIFO (`unix.Mkfifo`, mode 0644, owned by the test user), Unix socket (`net.Listen("unix", ...)`), folder. Each case runs `Load` in a goroutine and fails after 5 seconds.
+  5. End-to-end test `TestRefFIFOProfile` in refusals_test.go using the existing `ref` helpers: create the default profile path as a FIFO and expect exit 125 with "not a regular file".
+  6. Document the function's contract in its comment, naming its later callers (`ReadForEdit`, `Save`), so 033 reuses it instead of copying.
+
+#### 031-spec-check
+- **Status:** to do
+- **Depends on:** none
+- **Touches:** internal/spec/check.go (new), internal/spec/check_test.go (new), internal/spec/env.go, internal/spec/env_test.go
+- **Goal:** Add `spec.Check`, the profile checks that don't depend on the current folder or the host's files, for `--edit` to run on save. It shares its helpers with `Build`, so every rule exists once.
+- **Acceptance criteria:**
+  - `Check(mounts []MountEntry, allow, envKeys []string, home string) error`, exported, with a doc comment that lists what it checks and what it leaves to `Build`.
+  - Checked: every mode parses (`ParseMode`); `~user` is refused; absolute and `~` paths are expanded and cleaned (`expand`) and refused mount paths are refused (`refusedReason`); duplicates among absolute and `~` entries by expanded path (`~/x` and `/home/u/x`), and among relative entries by cleaned path (`secrets` and `./secrets/`); a relative entry is never compared with an absolute one and never checked against the refused paths; every `allow` entry parses (`parseAllowList`, so a bare IPv6 address is refused); every `env` name is valid and isn't a variable masen sets itself. `home` must be absolute.
+  - The `env` name checks move from `buildEnv` into one helper in env.go that both `buildEnv` and `Check` call; `buildEnv`'s behaviour and messages are unchanged.
+  - Error messages use the same wording as `Build` for the same problem (`mount "<path>": ...`, the refused-path reason, the duplicate message naming both entries).
+  - Not checked: missing paths, symlinks, sockets, the profile-folder overlap, current folders and executables. A unit test shows a missing absolute path is not an error.
+  - Unit tests: bad mode, bad allow entry, bare IPv6, invalid and masen-set `env` names, `~user`, both duplicate forms, a relative and an absolute path to the same place not compared (`x` and `/home/u/proj/x` both accepted), refused paths for absolute and `~` paths (`/proc/1`, `~/../../proc`, `/run/masen`, `/etc/ssh/ssh_config`, `//`), a relative `../../proc` not refused, a missing path not an error, an empty input accepted.
+  - build.go is not changed (027 edits it in the same priority).
+- **Tests:** Lint, Unit (and Race in CI).
+- **Plan:**
+  1. In env.go, extract the two checks at the top of `buildEnv` into `checkEnvKeys(keys []string, home string) error` (it needs `masenEnv(home)` for the names); `buildEnv` calls it first. Add a unit test in env_test.go for the helper's two messages.
+  2. In check.go, write `Check`: reject a non-absolute `home`; for each mount, `ParseMode`, then classify: `~`, `~/...` and `~user` go through `expand(p, home, "/")` (which refuses `~user`), absolute paths through `expand` too, relative paths through `path.Clean`. Absolute results go through `refusedReason` and an `abs` map; relative results through a `rel` map. Then `parseAllowList(allow)` and `checkEnvKeys(envKeys, home)`.
+  3. Keep the wording of each error identical to `Build`'s (copy the format strings, or move them into small helpers in check.go that `Build` can adopt later; don't edit build.go now).
+  4. Table-driven tests in check_test.go for every case in the criteria, each checking a fragment of the message.
+
+### P2
+
+#### 032-spec-symlink-resolver
+- **Status:** to do
+- **Depends on:** 027-spec-nested-mount-parent (same files)
+- **Touches:** internal/spec/symlink.go, internal/spec/fs.go, internal/spec/build.go (step 2 of `Build` only), internal/spec/build_test.go, internal/spec/symlink_test.go (new), e2e/filesystem_test.go
+- **Goal:** Security fix (review finding P2). masen resolves each configured path with its own component-by-component resolver that records every symlink it meets, links inside targets and chains included; every recorded link is checked against the writable folders, and the final resolved path is the mount's source.
+- **Acceptance criteria:**
+  - One resolver produces both the list of links met and the source; `Build` no longer calls `EvalSymlinks` for user entries. Relative targets resolve against the link's resolved parent, absolute ones restart at `/`; after 40 links it fails with "too many levels of symbolic links"; a missing component is the usual "does not exist" error.
+  - Each recorded link is checked at its host location (resolved parent plus name) against the current folder (configured and physical path, whatever its mode) and every `rw` mount (configured and resolved path).
+  - The error names the configured entry, the offending link, the path it was reached through, its target, the writable folder and the fix, in the architecture's form (`mount "~/trusted-alias": /home/u/project/planted (reached through /home/u/trusted-alias) is a symlink to /home/u/private inside the writable folder /home/u/project; remove the symlink or mount the target path directly`).
+  - Unit, from the profile and from `--mount`, with the current folder `rw`, `ro` and `overlay`: the chain `~/trusted-alias` → `project/planted` → `~/private` refused naming `project/planted`; the same with a relative target (`../project/planted`); an intermediate folder link reached through a target (`~/alias/sub` with `~/alias` → `project/dirlink` → `~/data`); a link inside an `rw` mount reached through a chain; a chain of three links entirely outside writable places allowed with the final target as source; a loop refused; a dangling chain refused as missing. All existing symlink tests pass.
+  - End to end: the chain `~/trusted-alias` → `project/planted` → `~/private` exits 125 before any sandbox starts, naming `project/planted`. *TestFSSymlinkCheck* and *TestFSSymlinkMountsCreateNothing* still pass.
+- **Tests:** Lint, Unit, End-to-end (and Race in CI).
+
+#### 033-profile-edit-support
+- **Status:** to do
+- **Depends on:** 030-profile-safe-open (the shared checked read), 031-spec-check (the template test runs `spec.Check`)
+- **Touches:** internal/profile/load.go, internal/profile/profile.go, internal/profile/refusal.go, internal/profile/edit.go (new), internal/profile/template.go (new), internal/profile/edit_test.go (new), internal/profile/template_test.go (new), internal/profile/profile_test.go
+- **Goal:** The `profile` side of `--edit`: `Parse`, `ReadForEdit`, `Template` and `Save` with `*Conflict`, all built on 030's checked read, as specified under *Editing support* in the architecture.
+- **Acceptance criteria:**
+  - `Parse(data []byte) (Profile, error)` applies the size limit, strict decoding and validation; `Load` calls it after reading, so decoding exists once.
+  - `ReadForEdit(home, name, physicalCwd string) (Original, error)` runs 030's function and returns the bytes undecoded (an invalid existing profile is returned, not refused), or `Exists` false for a missing named or default profile. `Original` holds `Path`, `Exists`, the bytes, device and inode.
+  - `Template(name, physicalCwd string) []byte` returns the architecture's template, with `# masen profile for <folder>` (the folder `strconv.Quote`d when it contains a control character) or `# masen profile NAME` as the first line.
+  - `Save(home string, orig Original, data []byte) error` follows the architecture's six steps: checks again; `$HOME` must exist, missing `~/.config` and `~/.config/masen` created with `Mkdir(0700)` top down, `EEXIST` accepted, existing folders never `chmod`ed, folder checks again; unchanged since `ReadForEdit` (same device, inode and bytes, or still missing) else `*Conflict`; `os.CreateTemp(dir, ".NAME.yaml.*")`, `Fchmod` (0600 new, old `mode & 0777` existing), write, `Fsync`, close; `rename` for an existing profile, `link` plus removing the temporary name for a new one (`EEXIST` is a `*Conflict`), then `Fsync` the folder; on any failure, the temporary file and the folders this call created are removed.
+  - Unit tests from the architecture's Unit list for the template, `Parse` (unknown field, bad mode, bad allow entry, bare IPv6, invalid `env` name, over 1 MiB), `ReadForEdit` (same refusals as `Load`, including the FIFO with the 5-second limit; invalid profile returned; missing named and default profile) and `Save` (new 0600 and folders 0700 under umask 022 and 002, umask tests not parallel; 0644 and 0640 kept with link count 1; changed, replaced or created after `ReadForEdit` is a `*Conflict` with nothing written; made group-writable afterwards refused with nothing created; a symlink at the profile path refused or, when placed after the checks, replaced and not followed; nothing left after a failure). The template decodes with `Parse` to an empty profile and passes `spec.Check` (a test-only import, like *TestAllowAgreesWithSpec*).
+- **Tests:** Lint, Unit (and Race in CI).
+
+#### 034-readme-usage-agents
+- **Status:** to do
+- **Depends on:** 028-proxy-nat64-local-use (the README describes its behaviour)
+- **Touches:** README.md
+- **Goal:** The README's *Usage* section as the vision and architecture require, except `--edit` (037): running a program under a profile, `--mount`, `--profile` and `--dry-run`, and examples that run `claude` and `codex` with the mounts and allowlist each needs, marked as not yet verified. Plus the NAT64 policy note and the over-1-MiB fix hint.
+- **Acceptance criteria:**
+  - *Usage* shows a run under a named and under the default profile, `--mount`, `--profile` and `--dry-run`, consistent with the current CLI on `main`.
+  - A Claude Code example and a Codex example, each with a full profile (mounts of the installed program, credentials with the `rw`/`overlay` trade-off stated, the required hosts only: `api.anthropic.com`, `platform.claude.com`, `claude.ai`; `api.openai.com`, `chatgpt.com`, `auth.openai.com`), the alternative of an environment token through `env` (shown highlighted in the summary), and the advice to log in on the host first or use a device-code or pasted-code flow. Built only from *Network clients inside the sandbox* under *Integrations* in the architecture.
+  - Each example says plainly that it is built from the agent's documentation (Claude Code) or source (Codex) as of 2026-12-09 and has not yet been run under masen, and lists what is unknown (extra files such as `~/.claude.json`, whether `overlay` suffices, login inside the sandbox, Codex's own sandbox inside masen's).
+  - The network section says that a host-name entry never permits an internal address, not even `localhost`, only an equal IP-literal entry does; that local-use NAT64 addresses (`64:ff9b:1::/48`) are refused for host-name entries; and that a NAT64 prefix chosen by the network can't be recognised (also in the threat model list).
+  - The list item "is larger than 1 MiB." gets the fix "(shorten it to 1 MiB or less)" (from 025).
+  - No `--edit` text yet, and nothing in the README claims behaviour that isn't on `main`.
+- **Tests:** Lint (no code change; the Developer checks every command shown in *Usage* except the agent examples against a `masen` built from `main`).
+
+### P3
+
+#### 035-hostrun-edit
+- **Status:** to do
+- **Depends on:** 031-spec-check, 033-profile-edit-support
+- **Touches:** internal/hostrun/flags.go, internal/hostrun/flags_test.go, internal/hostrun/hostrun.go, internal/hostrun/hostrun_test.go, internal/hostrun/edit.go (new), internal/hostrun/edit_test.go (new), internal/hostrun/edit_integration_test.go (new)
+- **Goal:** `masen --edit [--profile NAME]` as specified under *Editing profiles* in the architecture: flag handling, the editing copy, the editor, signals, reading and checking the result with `profile.Parse` and `spec.Check`, the reopen prompt, and saving with `profile.Save`.
+- **Acceptance criteria:**
+  - Flags: `--edit` is a boolean; with `--mount`, `--dry-run` or a program it prints `masen: --edit takes only --profile` and the usage and exits 125; `masen ls --edit` runs `ls` with `--edit`; `-h` with `--edit` exits 0; a bad profile name is a usage error. The usage text shows `masen --edit [--profile NAME]`.
+  - `--edit` runs none of the run's folder checks, needs no `bwrap` and works in every folder; the default profile comes from `profile.PhysicalCwd`.
+  - The seven steps and exit codes of the architecture: `ReadForEdit` refusals exit 125 before any editor; a 0700 `os.MkdirTemp("", "masen-edit-")` folder with a 0600 `NAME.yaml` created `O_CREAT|O_EXCL|O_NOFOLLOW`, holding the bytes or the template, removed on every exit path (also on panic) except a conflict; editor string `$VISUAL`, then `$EDITOR` (blank skipped), then `vi`, split with `strings.Fields`, path appended last, `exec.LookPath`, the not-found message naming the variable; the editor inherits environment, folder and stdio, no pseudo-terminal, same process group; `SIGINT`/`SIGQUIT` caught and dropped, `SIGTERM`/`SIGHUP` forwarded then aborted with 125, defaults restored afterwards; non-zero or signalled editor: `masen: editor exited with status N; <path> not changed`, 125; reread with `O_NOFOLLOW`, regular file, 1 MiB limit; unchanged bytes: `masen: no changes, <path> not saved`, exit 0; invalid text: `masen: <path>: <error>` and `edit again? [y/N] ` read from stdin, `y`/`yes` (any case) reopens the same copy, anything else or end of input prints `<path> not changed` and exits 125; save prints `saved <path>` (escaped), exits 0, no warning or summary; a `*profile.Conflict` keeps the copy and prints `masen: <path> changed while you were editing; your text is in <copy>`, exit 125.
+  - Unit tests from the architecture's Unit list (`--edit` flag handling, the editor string). Integration tests from its Integration list (`--edit` with a test editor script in `t.TempDir()`, `HOME` and `TMPDIR` temporary, every listed case, `TMPDIR` empty afterwards except after the conflict).
+- **Tests:** Lint, Unit, Integration (and Race in CI).
+
+### P4
+
+#### 036-e2e-edit
+- **Status:** to do
+- **Depends on:** 035-hostrun-edit
+- **Touches:** e2e/edit_test.go (new)
+- **Goal:** The End-to-end scope's `--edit` items, with the built binary.
+- **Acceptance criteria:**
+  - With an `$EDITOR` script: `masen --edit` in a project folder creates `~/.config/masen/` (0700) and the default profile (0600), and a following `masen --dry-run true` in the same folder shows the saved mount in its summary; `masen --edit --profile NAME` run from the temporary home folder works; `--edit` with `--mount`, `--dry-run` or a program exits 125; the editor exiting non-zero leaves no file or folder in the home and temporary folders.
+  - Inside the sandbox: `/run/masen/masen --edit --profile NAME` with the profile folder mounted `ro` fails, and with no mount writes only into the in-memory home; the host's profile folder is byte-for-byte unchanged afterwards.
+  - The harness files are not changed: the runner that sets `EDITOR` and `TMPDIR` and picks the working folder lives in edit_test.go, with every new identifier prefixed `edit`.
+- **Tests:** Lint, End-to-end.
+
+#### 037-readme-edit
+- **Status:** to do
+- **Depends on:** 035-hostrun-edit, 032-spec-symlink-resolver, 034-readme-usage-agents (same file)
+- **Touches:** README.md
+- **Goal:** Document `masen --edit` in *Usage*, and bring the README's symlink paragraph up to 032's resolver.
+- **Acceptance criteria:**
+  - `masen --edit` and `masen --edit --profile NAME`: editor choice (`$VISUAL`, `$EDITOR`, `vi`), the string split on white space with no shell (an editor path with a space needs a wrapper script or a symlink), the template, the checks on save and those left to the run, the reopen offer, the one-line confirmation, the conflict case, exit codes, that it works in every folder and creates only 0600 files and 0700 folders, and that inside the sandbox it can't change the host's profiles.
+  - The *Profiles* section points to `--edit` as the way to create a profile.
+  - The symlink paragraph says links met while resolving a path (chains, links inside targets) are checked too, with an example message in the new form.
+- **Tests:** Lint (the Developer runs every `--edit` command shown against a `masen` built from `main`).
+
+### P5
+
+#### 038-readme-agent-examples-verified
+- **Status:** to do (waits for the user's manual run of the examples from 034, see *Decisions*)
+- **Depends on:** 034-readme-usage-agents, 037-readme-edit (same file), and the user's results
+- **Touches:** README.md
+- **Goal:** Record the result of the user's manual run of the `claude` and `codex` examples in the README, and correct the examples from it.
+- **Acceptance criteria:**
+  - For each agent, the README states the date, the agent's version and what was checked (start, one model request, a token refresh if it happened, a refused host listed after the run), and what didn't work.
+  - The examples are corrected from the results (extra files such as `~/.claude.json`, `overlay` or `rw` for credentials and settings, login flow, Codex's own sandbox setting). Parts still unverified stay marked as such.
+  - If a result needs a change to masen's code or to the architecture, the feature isn't started: the Planner sends it to the Architect first.
+- **Tests:** Lint.
 
 ## Decisions
 - **`go.mod` and `go.sum` are written once, by 001.** All three allowed modules are pinned up front, so no later feature edits these shared files. Later features must not run `go mod tidy` or change module versions. If one has to, it records this under *Deviations*. Because nothing imported them yet, 001 left the three `require` lines marked `// indirect`. The Planner checked on 2026-12-05, on 001's branch, that a package importing all three builds and vets without any change to `go.mod` or `go.sum` (`go.sum` already has the full module hashes), and that `go mod tidy` then only removes the `// indirect` comments. That cosmetic cleanup was done once, by 011-hostrun-cli: verified on `main` (0981c49), its `go.mod` change removes only the three comments, with no version, `go` line or `go.sum` change (011's `DONE.md` calls it "golang.org/x/term added", which is inaccurate: the module was already required). No later feature changes `go.mod` or `go.sum`.
@@ -47,6 +234,21 @@ None. Every component and testing scope in `docs/ARCHITECTURE.md` is implemented
 - **`dev.tty.legacy_tiocsti` and the bubblewrap version on the CI runner, reported by 026.** The CI command runs `go test` without `-v`, so the test's `t.Logf` lines don't appear in passing runs. 026 added the diagnostic step `Kernel and bubblewrap` to the `e2e` job. The architecture lists the `e2e` job's steps (*Runtime and deployment*, *GitHub Actions*) and doesn't mention this step; it changes nothing that is tested, so the plan added it and the wording gap is reported to the user for the Architect. Values from CI run 48321324380 (8fdd5dc): `dev.tty.legacy_tiocsti = 0` and `bubblewrap 0.11.1` on the GitHub runner, against `dev.tty.legacy_tiocsti = 1` and bubblewrap 0.12.0 on the development machine. So `TestProcTIOCSTIContainment` runs its "kernel refuses `TIOCSTI`" branch in CI and its "kernel allows it" branch locally, and both branches are covered between the two. The runner's bubblewrap is at least 0.11.0, so the `overlay` tests run in CI too, not only locally.
 - **024's deviation is accepted.** Besides `Include` followed by whitespace or `=`, a bare `Include` at the end of a line or of the file is also dropped, and a `\r` before the newline counts as whitespace (so `Include /a\r\n` is dropped). OpenSSH rejects a bare `Include` (missing argument) and splits words on `\r` as on other whitespace, so dropping these lines never removes a setting ssh would have used; the unit table covers both (`no newline`, `crlf`). The architecture's wording ("followed by whitespace or `=`") is close enough that no change is needed.
 - **P8 verified on `main` (2026-12-09, at 8fdd5dc; 024 merged in 0c66588, 025 in 9409cc3, 026 in 8fdd5dc).** Run by the Planner: Lint, Unit, Integration (`-count=20`), Vulnerabilities (`govulncheck` exit 0, only the accepted module finding GO-2026-5024) and Cross-build pass. End-to-end (bubblewrap 0.12.0, `dev.tty.legacy_tiocsti = 1`): every test passes, `TestNetSSHProxyCommand` included; only `TestRefOwnership` skips both subtests (needs root, see the 017 decision). The user reports CI run 48321324380 (push of 8fdd5dc) green in both jobs (`check` with `Race`, and `e2e`), with no Node.js 20 annotation and `TestNetSSHProxyCommand` passing. So the red-`e2e` period recorded under the 015 decision is over. Criteria checked in the code: 024's filter streams with `bufio.Reader.ReadBytes` (no `Scanner`), the unit table covers the architecture's list including a 100 KiB line, the pipe test and the end-to-end test check the `# masen: dropped:` comment, and the README section has the three required statements; 025's size check returns the `*Refusal` with the agreed problem and fix, tested at exactly 1 MiB and 1 MiB + 1 and end to end; 026's diff adds only the one step. With P8 closed, the plan has no open features.
+- **Review fixes and `--edit`: order and parallel work (from 9751309, ba84ac8, b00bfd3).** The five review fixes come first. Which features may run at the same time follows from the files they touch:
+  - **P1, all five in parallel:** 027 (nested mounts, `selfBinds` in `internal/spec/build.go`), 028 (NAT64, `internal/proxy/filter.go`), 029 (PTY stop, `internal/term/relay.go`), 030 (FIFO, `internal/profile/load.go`) and 031 (`spec.Check`, new `internal/spec/check.go` plus `env.go`). 027 and 031 are both in `internal/spec` but share no file: 031 must not edit build.go, and its duplicate rule is its own code anyway, because `Check` never compares relative with absolute entries, unlike `Build`.
+  - **P2:** 032 (symlink chains) also edits `internal/spec/build.go` (step 2 of `Build`), build_test.go and e2e/filesystem_test.go, which 027 edits, so it follows 027. 033 (`profile` edit support) builds on 030's checked read and tests its template with 031's `spec.Check`. 034 (README *Usage*) describes 028's NAT64 rule. The three share no file.
+  - **P3:** 035 (`hostrun --edit`) needs 031 and 033.
+  - **P4:** 036 (end-to-end `--edit`, new file) and 037 (README `--edit`) both need 035 and share no file.
+  - **P5:** 038 records the user's manual agent run; it touches README.md, as 037 does, so it can't share P4.
+  - **The second security fix, 032, waits one round.** 027 and 032 both touch build.go and build_test.go, so they can't be in one priority. 027 is the review's P1 finding and goes first. The alternative is one combined feature in P1 (both fixes, one Developer, one branch): it closes both holes in the first round but makes one large feature whose failure holds back both fixes. The user chose to keep them separate (2026-12-09), so the combined feature was considered and rejected.
+- **The shared safe-open function is written by 030, not by 033.** The architecture wants one internal function for `Load`, `ReadForEdit` and `Save`. 030 writes it with the result 033 needs (bytes, existence, device and inode) and documents its later callers, so 033 reuses it instead of writing a second one. 033 depends on 030 for this reason.
+- **`spec.Check` is its own feature, 031, in P1.** It's small, independent, and 035 needs it; putting it in P1 keeps it off the critical path. Its `env` name rule moves into one helper in env.go that `buildEnv` also calls, so the rule exists once, as the architecture requires.
+- **`profile`'s tests may import `spec`.** 033's template test checks that the template passes `spec.Check`. This is a test-only import, which the architecture allows (*Key decisions*, packages connected only through `hostrun`), and profile_test.go already imports `spec` for *TestAllowAgreesWithSpec*.
+- **`--edit` is split by package and scope:** 033 (`profile`), 035 (`hostrun`, unit and integration), 036 (end to end). The end-to-end tests come after 035 because they need the whole command, and they don't change the harness: `runOptsIn` sets a fixed environment and the project folder, so 036 writes its own runner (with `EDITOR`, `TMPDIR` and a working folder) in its own file, prefixed `edit`, following the earlier rule for end-to-end features. For the in-sandbox case, the editor script lives in the project folder and `EDITOR` is passed through the test profile's `env`.
+- **The README is split into three features, 034, 037 and 038,** because the README must match `main` at every merge and only one feature per priority may touch it. 034 (P2) writes *Usage* with the agent examples as soon as 028 is merged, so the user can run the examples by hand while `--edit` is being built. 037 (P4) adds `--edit` once 035 is merged, and also updates the symlink paragraph for 032's chains. 038 (P5) records the manual run. 034 also adds the over-1-MiB fix hint left over from 025.
+- **The Claude Code and Codex examples are called working only after the user has run them by hand** (architecture, *Open questions*). They need accounts and the internet, so no test scope covers them. 034 writes them from the architecture's facts and marks them as unverified. After 034 is merged, the user builds masen from `main`, installs it outside any project, logs in to each agent on the host, and runs each README example once in a throwaway project: start, one model request, a token refresh if possible, a request to a host that isn't allowed, and the refused list after the run. The user notes the agent versions, what worked, what failed, and the answers to the open points (extra files such as `~/.claude.json`, whether `overlay` is enough, login inside the sandbox, whether Codex's own sandbox starts inside masen's or must be turned off), and brings them to the Planner, who then plans 038 in detail. The user will do this run later, after 034 is merged (2026-12-09); until then 038 stays waiting and the examples stay marked as unverified. A result that needs a code or architecture change goes to the Architect first; afterwards the Architect also updates the open question.
+- **Earlier wording gaps reported for the Architect are resolved** in `docs/ARCHITECTURE.md`: the `sandboxinit` session sentence (022), the location of the `controlFD` test (013) and the `Kernel and bubblewrap` step of the `e2e` job (026) now match the code.
+- **Not scheduled: pip, npm, go and Node `fetch` in the end-to-end tests.** The architecture lists them under *Open questions* ("where the toolchains are installed"), not in a testing scope, so there is no feature until the Architect moves them into a scope. The user accepted this (2026-12-09).
 
 ## Closed features
 - 001-project-skeleton: done (merged in c18696d)
