@@ -638,3 +638,23 @@ func TestFSSymlinkMountsCreateNothing(t *testing.T) {
 	fsWantOK(t, fsRunSh(t, e, opts, script), "[user]\nreal\n")
 	check()
 }
+
+// A link planted in the project and reached only through another link's
+// target (~/trusted-alias -> project/planted -> ~/private) is refused.
+func TestFSSymlinkChain(t *testing.T) {
+	for _, via := range fsVia {
+		t.Run(via, func(t *testing.T) {
+			e := newEnv(t)
+			private := filepath.Join(e.Home, "private")
+			fsWrite(t, filepath.Join(private, "secret"), "secret\n")
+			planted := filepath.Join(e.Project, "planted")
+			fsSymlink(t, private, planted)
+			fsSymlink(t, planted, filepath.Join(e.Home, "trusted-alias"))
+			opts := fsArgs(t, e, via, fsEntry{"~/trusted-alias", "ro"})
+			check := fsWatch(t, e.Home)
+			r := fsRunSh(t, e, opts, "cat "+filepath.Join(private, "secret")+"; echo ran")
+			fsWantRefused(t, r, planted, private, "reached through")
+			check()
+		})
+	}
+}
