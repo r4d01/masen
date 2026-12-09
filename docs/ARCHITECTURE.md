@@ -95,7 +95,7 @@ All code lives in one Go module. `cmd/masen` is the only `main` package, and eve
     - rename protection
 
     Without a profile, `--mount` adds to the defaults.
-- **Mapping between packages:** `hostrun` is the only package that connects the others. It maps the profile's data into `spec.Input`, and the proxy's refusal records (plus the control listener's count of refused descriptors) into `summary.Refusal`, so `spec` doesn't import `profile` and `summary` doesn't import `proxy`.
+- **Mapping between packages:** `hostrun` is the only package that connects the others. It maps the profile's data into `spec.Input`, and the proxy's refusal records (plus the control listener's count of refused descriptors) into `summary.Refusal`, so `spec` doesn't import `profile` and `summary` doesn't import `proxy`. The control listener's count is its own entry (method `-`, host `control channel`), added only when it isn't zero, and `PrintRefusals`' 100-entry cap never cuts it.
 - **Depends on:** `profile`, `spec`, `bwrap`, `summary`, `proxy`, `control`, `term`, `x/term`.
 
 ### `internal/profile` (locating, checking and decoding profiles)
@@ -350,7 +350,7 @@ All code lives in one Go module. `cmd/masen` is the only `main` package, and eve
 ### `internal/sandboxinit` (`__init`, inside the sandbox)
 - **Responsibility:**
   - Sets `FD_CLOEXEC` on the control descriptor (fd 3) and on every inherited descriptor above it, so the program gets only 0, 1 and 2, and sets `PR_SET_DUMPABLE` to 0.
-  - If it was given a pseudo-terminal slave, makes it the controlling terminal (`TIOCSCTTY`). bubblewrap's `--new-session` already gave it a new session.
+  - If it was given a pseudo-terminal slave, makes it the controlling terminal: it first calls `setsid` (unless it already leads its session), then `TIOCSCTTY`. bubblewrap's `--new-session` calls `setsid` in bubblewrap's own process before it forks, so `__init` starts inside bubblewrap's session without leading it, and `TIOCSCTTY` would fail with `EPERM`. The new session has no controlling terminal until `TIOCSCTTY` gives it the pseudo-terminal, so the host terminal never comes in. A failure of `setsid` or `TIOCSCTTY` is a setup failure: exit 125, without `started`.
   - Listens on `127.0.0.1:3128` and hands each accepted connection to the host through `control`.
   - Finds `<binary>` on the sandbox's `PATH` and starts it in its own process group, as the terminal's foreground group when there is a terminal.
   - Sends `started` over `control` once its own setup (terminal, relay) has succeeded, before it looks up and starts the program. If its setup fails, it exits without sending it. A program that isn't found or can't be executed is reported after `started`, as 127 or 126.
@@ -430,6 +430,7 @@ All code lives in one Go module. `cmd/masen` is the only `main` package, and eve
 - **Runtime requirements:** Linux with unprivileged user namespaces, and `bwrap` on `PATH` (0.11.0 or newer and Linux 5.11 or newer for `overlay`).
 - **Processes during a run:**
   - `masen` (host) is the parent of `bwrap`, which runs in its own process group. `bwrap` runs `/run/masen/masen __init` as its child in the new namespaces, and `__init` is the parent of the program.
+  - Sessions inside the sandbox with a terminal (measured with bubblewrap 0.12.0): `bwrap` is pid 1 and leads its own session, with no controlling terminal; `__init` is pid 2 and leads a second session, with the pseudo-terminal as its controlling terminal; the program runs in that session in its own process group, which is the terminal's foreground group.
   - The proxy, the pseudo-terminal relay and signal forwarding are goroutines in the host `masen` process.
   - The sandbox ends with masen (`--die-with-parent`, and `__init` kills the program when the control channel closes).
 - **User documentation:** `README.md`. It must cover:
