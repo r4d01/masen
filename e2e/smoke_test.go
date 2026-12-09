@@ -1,0 +1,74 @@
+//go:build e2e
+
+package e2e
+
+import (
+	"os"
+	"path/filepath"
+	"strings"
+	"testing"
+)
+
+func TestExitCodes(t *testing.T) {
+	cases := []struct {
+		name string
+		argv []string
+		code int
+	}{
+		{"true", []string{"true"}, 0},
+		{"false", []string{"false"}, 1},
+		{"missing program", []string{"masen-no-such-program"}, 127},
+	}
+	for _, c := range cases {
+		t.Run(c.name, func(t *testing.T) {
+			e := newEnv(t)
+			before := listing(t, e.Project)
+			r := run(t, e, c.argv...)
+			if r.Code != c.code {
+				t.Errorf("exit code %d, want %d\nstderr: %s", r.Code, c.code, r.Stderr)
+			}
+			if c.code != 127 && strings.Contains(r.Stderr, "masen:") {
+				t.Errorf("unexpected masen error line:\n%s", r.Stderr)
+			}
+			sameListing(t, e.Project, before)
+		})
+	}
+}
+
+// A bwrap wrapper that adds an invalid option makes bubblewrap itself fail
+// before the program starts. It lives outside the project and every mount.
+func TestSetupFailureExits125(t *testing.T) {
+	e := newEnv(t)
+	bin := t.TempDir()
+	script := "#!/bin/sh\nexec " + bwrapBin + " --masen-forced-invalid-option \"$@\"\n"
+	if err := os.WriteFile(filepath.Join(bin, "bwrap"), []byte(script), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	before := listing(t, e.Project)
+	r := runOptsIn(t, e, runOpts{PathPrefix: bin}, "true")
+	if r.Code != 125 {
+		t.Errorf("exit code %d, want 125\nstderr: %s", r.Code, r.Stderr)
+	}
+	if !strings.Contains(r.Stderr, "masen-forced-invalid-option") {
+		t.Errorf("bubblewrap's error output is missing:\n%s", r.Stderr)
+	}
+	if !strings.Contains(r.Stderr, "the sandbox setup failed") {
+		t.Errorf("no setup failure message:\n%s", r.Stderr)
+	}
+	sameListing(t, e.Project, before)
+}
+
+// __init exits 125 when it can't take the terminal as its controlling
+// terminal; a terminal session must not hit that.
+func TestTrueUnderPTY(t *testing.T) {
+	e := newEnv(t)
+	before := listing(t, e.Project)
+	var r result
+	out := withPTY(t, func(slave *os.File) {
+		r = runOptsIn(t, e, runOpts{Stdin: slave, Stdout: slave, Stderr: slave}, "true")
+	})
+	if r.Code != 0 {
+		t.Errorf("exit code %d, want 0\nterminal output: %q", r.Code, out)
+	}
+	sameListing(t, e.Project, before)
+}
