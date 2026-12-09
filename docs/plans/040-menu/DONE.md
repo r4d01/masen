@@ -14,7 +14,7 @@ New package `internal/menu`: a pure key decoder, pure drawing, and `Run`, which 
 - gofmt, `go vet` (plain, `integration`, `e2e` tags): clean.
 - `go test ./...`: all ok.
 - `go test -tags integration -count=20 ./...`: all ok.
-- `go test -race -tags integration -count=3 ./internal/menu`: see result below in the report (run locally as a bonus; CI is the official Race run).
+- Race: not run locally (ThreadSanitizer does not support this host's VMA range); CI runs it.
 
 ## Changelog note
 none (internal package; the user-visible menu arrives with 043).
