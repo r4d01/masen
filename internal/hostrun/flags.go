@@ -17,7 +17,7 @@ Run PROGRAM in a sandbox.
 
 options:
   --profile NAME       use the profile ~/.config/masen/NAME.yaml
-  --mount PATH[:MODE]  add a mount; MODE is hide, ro (default), overlay or rw
+  --mount PATH[:MODE]  add a mount; MODE is hide, ro (default), overlay, rw or dev
   --dry-run            run every check, print the summary and the bwrap
                        command line, and exit without starting anything
   --edit               edit the profile (named, or the current folder's) in
