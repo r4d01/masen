@@ -424,6 +424,7 @@ All code lives in one Go module. `cmd/masen` is the only `main` package, and eve
   - **`e2e`:**
     - installs `bubblewrap`, `curl`, `git` and `openssh-client` with `apt`
     - lifts Ubuntu's AppArmor restriction on unprivileged user namespaces (`sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0`)
+    - prints `sysctl dev.tty.legacy_tiocsti` and `bwrap --version` (step `Kernel and bubblewrap`; diagnostic only, no test depends on it)
     - runs the end-to-end tests
 
     Ubuntu's bubblewrap is older than 0.11.0, so the `overlay` tests skip there with an explicit message (`t.Skip`). They run locally on Debian 13 (bubblewrap 0.12.0).
