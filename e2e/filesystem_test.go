@@ -416,6 +416,33 @@ done
 	}
 }
 
+// TestFSRestrictiveParent: a nested entry under a ro or hide parent must not
+// get a writable self-bind that undoes the parent.
+func TestFSRestrictiveParent(t *testing.T) {
+	setup := func(t *testing.T) *testEnv {
+		e := newEnv(t)
+		fsWrite(t, filepath.Join(e.Project, "a", "b", "secret", "key"), "k\n")
+		fsWrite(t, filepath.Join(e.Project, "a", "b", "sibling"), "s\n")
+		return e
+	}
+	t.Run("ro", func(t *testing.T) {
+		e := setup(t)
+		opts := fsArgs(t, e, "profile", fsEntry{"a", "ro"}, fsEntry{"a/b/secret", "hide"})
+		check := fsWatch(t, e.Profile, filepath.Join(e.Project, "a"), filepath.Join(e.Project, "a", "b"))
+		r := fsRunSh(t, e, opts, "if touch a/b/new 2>/dev/null; then echo writable; else echo blocked; fi; cat a/b/sibling; ls a/b/secret | wc -l")
+		fsWantOK(t, r, "blocked\ns\n0\n")
+		check()
+	})
+	t.Run("hide", func(t *testing.T) {
+		e := setup(t)
+		opts := fsArgs(t, e, "profile", fsEntry{"a", "hide"}, fsEntry{"a/b/secret", "hide"})
+		check := fsWatch(t, e.Profile, filepath.Join(e.Project, "a", "b"))
+		r := fsRunSh(t, e, opts, "if test -e a/b/sibling; then echo visible; else echo missing; fi")
+		fsWantOK(t, r, "missing\n")
+		check()
+	})
+}
+
 // fsHiddenEtc is the built-in list of hidden /etc paths from the architecture.
 var fsHiddenEtc = []string{
 	"/etc/environment", "/etc/fstab", "/etc/machine-id", "/etc/subgid", "/etc/subuid",

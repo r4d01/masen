@@ -225,6 +225,14 @@ func (r *Relay) stop() {
 	if r.inDone != nil {
 		_ = unix.Close(r.stopPipeW)
 		r.stopPipeW = -1
+		// Stopping never waits on a blocked write: if the program stopped
+		// reading, the input copier may be blocked writing to the master.
+		// The master is non-blocking and in Go's poller, so a deadline in
+		// the past wakes a pending Write at once. Undelivered input is
+		// dropped, as the flush below would drop it anyway. Waits that
+		// follow are bounded: inDone by this deadline (the copier's poll
+		// wakes on the stop pipe), outDone by the read deadline below.
+		_ = r.master.SetWriteDeadline(time.Now())
 		<-r.inDone
 	}
 	// Output already written by the program is still copied: closing our
@@ -239,7 +247,7 @@ func (r *Relay) stop() {
 	_ = unix.IoctlSetInt(int(r.host.Fd()), unix.TCFLSH, unix.TCIFLUSH)
 	signal.Stop(r.winch)
 	close(r.winch)
-	<-r.winchDone
+	<-r.winchDone // bounded: the loop only runs one ioctl per signal, then sees the closed channel
 	_ = r.master.Close()
 	r.closePipe()
 	r.Restore()
