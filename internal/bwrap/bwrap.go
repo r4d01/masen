@@ -90,6 +90,8 @@ func Args(s spec.Spec, cwd string, program []string) (argv []string, files []*os
 				a("--ro-bind", m.Source, m.Dest)
 			case spec.ModeRW:
 				a("--bind", m.Source, m.Dest)
+			case spec.ModeDev:
+				a("--dev-bind", m.Source, m.Dest)
 			case spec.ModeOverlay:
 				if m.Dir {
 					a("--overlay-src", m.Source, "--tmp-overlay", m.Dest)
