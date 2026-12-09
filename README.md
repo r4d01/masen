@@ -182,7 +182,7 @@ The home folder and every folder above it, `/`, `/usr`, `/etc`, `/proc`, `/dev`,
 
 ## Profiles
 
-A profile is one YAML file written by you under `~/.config/masen/`. It holds mounts, the network allowlist and the names of environment variables to pass, and never holds secrets or values. masen only reads profiles; it never creates, changes or mounts them, and nothing of them is visible inside the sandbox unless you mount them (`ro` or `overlay` only).
+A profile is one YAML file written by you under `~/.config/masen/`. It holds mounts, the network allowlist and the names of environment variables to pass, and never holds secrets or values. A run only reads profiles; it never creates, changes or mounts them, and nothing of them is visible inside the sandbox unless you mount them (`ro` or `overlay` only).
 
 - `--profile NAME` selects `~/.config/masen/NAME.yaml`. `NAME` matches `[A-Za-z0-9][A-Za-z0-9._-]*`. Named profiles can be reused across projects and survive moving a folder.
 - Without `--profile`, masen uses `~/.config/masen/project-<hash>.yaml`, where `<hash>` is the first 32 hex characters of the SHA-256 of the current folder's absolute physical path. If that file does not exist, masen runs with the defaults (the current folder, no extra mounts, no network, no extra environment), and the summary prints the path it expected so you can create it. Moving or renaming the project folder loses its default profile.
