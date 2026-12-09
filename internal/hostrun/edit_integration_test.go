@@ -26,6 +26,11 @@ type editFixture struct {
 	profilePath    string
 	sigch          chan<- os.Signal
 	sigReady       chan struct{}
+
+	// Filled by the injected stopNotify: how often it was called, and the
+	// masen-edit- entries in TMPDIR at its last call.
+	stopCalls  int
+	leftAtStop []string
 }
 
 func newEditFixture(t *testing.T) *editFixture {
@@ -112,8 +117,19 @@ func (f *editFixture) run(stdin, stderr *os.File, name string) int {
 			f.sigch = c
 			close(f.sigReady)
 		},
-		stopNotify: func(chan<- os.Signal) {},
+		stopNotify: f.editStopNotify,
 	})
+}
+
+// editStopNotify records what is in TMPDIR when signals stop being caught.
+func (f *editFixture) editStopNotify(chan<- os.Signal) {
+	f.stopCalls++
+	f.leftAtStop = nil
+	for _, n := range f.tmpEntries() {
+		if strings.HasPrefix(n, "masen-edit-") {
+			f.leftAtStop = append(f.leftAtStop, n)
+		}
+	}
 }
 
 func lookPathOrFail(name string) (string, error) {
@@ -147,7 +163,7 @@ func (f *editFixture) simple(name, answers string) (int, string) {
 		stdin: in, stdout: devnull, stderr: errf,
 		getenv: os.Getenv, lookPath: lookPathOrFail,
 		notify:     func(chan<- os.Signal, ...os.Signal) {},
-		stopNotify: func(chan<- os.Signal) {},
+		stopNotify: f.editStopNotify,
 	})
 	b, _ := os.ReadFile(errf.Name())
 	return code, string(b)
@@ -569,4 +585,73 @@ func TestEditSignalAtPrompt(t *testing.T) {
 			})
 		}
 	}
+}
+
+// editWantStopOrder checks that stopNotify ran once, after the editing folder
+// was removed (or while it was kept, for the conflict).
+func (f *editFixture) editWantStopOrder(keptFolder bool) {
+	f.t.Helper()
+	if f.stopCalls != 1 {
+		f.t.Fatalf("stopNotify called %d times, want 1", f.stopCalls)
+	}
+	if keptFolder && len(f.leftAtStop) != 1 || !keptFolder && len(f.leftAtStop) != 0 {
+		f.t.Errorf("masen-edit- folders at stopNotify = %v, keptFolder = %v", f.leftAtStop, keptFolder)
+	}
+}
+
+// Signals stay caught until the editing folder is removed.
+func TestEditSignalsCaughtUntilFolderRemoved(t *testing.T) {
+	cases := []struct {
+		name   string
+		editor string
+		code   int
+		kept   bool
+	}{
+		{"saved", `printf '%s' 'allow:
+  - example.com
+' > "$f"`, 0, false},
+		{"no changes", `:`, 0, false},
+		{"editor fails", `exit 3`, 125, false},
+		{"conflict", `umask 077
+printf '%s' 'allow:
+  - mine.example
+' > "$f"
+printf '%s' 'allow:
+  - theirs.example
+' > "$HOME/.config/masen/p.yaml.new" && mv "$HOME/.config/masen/p.yaml.new" "$HOME/.config/masen/p.yaml"`, 125, true},
+	}
+	for _, c := range cases {
+		t.Run(c.name, func(t *testing.T) {
+			f := newEditFixture(t)
+			if c.kept {
+				f.existing("allow:\n  - old.example\n")
+			}
+			f.use(f.editor(c.editor))
+			code, msg := f.simple("p", "")
+			wantCode(t, code, c.code, msg)
+			f.editWantStopOrder(c.kept)
+		})
+	}
+}
+
+func TestEditSignalsCaughtUntilFolderRemovedOnSigterm(t *testing.T) {
+	f := newEditFixture(t)
+	ready := filepath.Join(f.tmp, "..", "ready")
+	f.use(f.editor(`touch '` + ready + `'
+exec sleep 30`))
+	errf, _ := os.Create(filepath.Join(t.TempDir(), "err"))
+	in, _ := os.Open("/dev/null")
+	defer in.Close()
+	codeCh := make(chan int, 1)
+	go func() { codeCh <- f.run(in, errf, "p") }()
+	waitFor(t, "the editor", func() bool { _, err := os.Stat(ready); return err == nil })
+	<-f.sigReady
+	f.sigch <- syscall.SIGTERM
+	select {
+	case code := <-codeCh:
+		wantCode(t, code, 125, "")
+	case <-time.After(5 * time.Second):
+		t.Fatal("editWith did not return after SIGTERM")
+	}
+	f.editWantStopOrder(false)
 }
