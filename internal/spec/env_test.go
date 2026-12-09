@@ -79,3 +79,17 @@ func TestEnvLastAssignmentWins(t *testing.T) {
 		t.Error("expected last value")
 	}
 }
+
+func TestCheckEnvKeys(t *testing.T) {
+	if err := checkEnvKeys([]string{"MY_VAR", "LC_X"}, "/home/u"); err != nil {
+		t.Fatal(err)
+	}
+	err := checkEnvKeys([]string{"A-B"}, "/home/u")
+	if err == nil || !strings.Contains(err.Error(), "is not a valid variable name") {
+		t.Errorf("invalid name: %v", err)
+	}
+	err = checkEnvKeys([]string{"HTTP_PROXY"}, "/home/u")
+	if err == nil || !strings.Contains(err.Error(), "set by masen itself") {
+		t.Errorf("masen name: %v", err)
+	}
+}

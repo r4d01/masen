@@ -50,19 +50,32 @@ func lookupEnv(env []string, name string) (string, bool) {
 	return v, ok
 }
 
+// checkEnvKeys refuses profile env names that are not valid variable names
+// or that masen sets itself. Build and Check both use it.
+func checkEnvKeys(keys []string, home string) error {
+	masen := map[string]bool{}
+	for _, v := range masenEnv(home) {
+		masen[v.Name] = true
+	}
+	for _, k := range keys {
+		if !envName.MatchString(k) {
+			return fmt.Errorf("env name %q is not a valid variable name", k)
+		}
+		if masen[k] {
+			return fmt.Errorf("env name %q is set by masen itself and can't be listed in the profile", k)
+		}
+	}
+	return nil
+}
+
 func buildEnv(env, keys []string, home string) (vars []EnvVar, unset []string, err error) {
+	if err := checkEnvKeys(keys, home); err != nil {
+		return nil, nil, err
+	}
 	masen := masenEnv(home)
 	seen := map[string]bool{}
 	for _, v := range masen {
 		seen[v.Name] = true
-	}
-	for _, k := range keys {
-		if !envName.MatchString(k) {
-			return nil, nil, fmt.Errorf("env name %q is not a valid variable name", k)
-		}
-		if seen[k] {
-			return nil, nil, fmt.Errorf("env name %q is set by masen itself and can't be listed in the profile", k)
-		}
 	}
 	// Safe variables, in host order of first appearance, de-duplicated.
 	vars = append(vars, masen...)
