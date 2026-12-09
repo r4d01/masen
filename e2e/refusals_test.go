@@ -143,7 +143,7 @@ func TestRefProfileFile(t *testing.T) {
 				}
 				before := listing(t, e.Home)
 				r := run(t, e, args...)
-				refWantRefused(t, r, path, "larger than")
+				refWantRefused(t, r, path, "larger than", "shorten the profile to 1 MiB or less")
 				sameListing(t, e.Home, before)
 			})
 		})
