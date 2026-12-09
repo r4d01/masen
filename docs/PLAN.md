@@ -2,168 +2,62 @@
 
 ## Open features
 
-### P7
+### P8
 
-All P7 features depend only on closed features (013 and 022, both done), so they can all run in parallel. Their *Touches* don't overlap. Common rules for the four end-to-end features (014, 015, 016, 017):
-- They don't change `e2e/harness_test.go` or `e2e/smoke_test.go`. They use what the harness offers (`masenBin`, `bwrapBin`, `newEnv`, `writeProfile`, `run`, `runOptsIn` with `runOpts`, `listing`, `sameListing`, `needOverlay`, `withPTY`). Anything more (another working folder, extra host environment variables, starting masen without waiting, writing to a pseudo-terminal, test servers) goes into the feature's own file.
-- All files are in the one package `e2e`, so features built in parallel can collide on identifiers even without touching the same file. Every new top-level identifier (functions, types, variables, constants) starts with the feature's prefix: `fs` (014), `net` (015), `proc` (016), `ref` (017). Test function names start with `TestFS`, `TestNet`, `TestProc` and `TestRef`.
-- Every run checks with `listing`/`sameListing` that the host folders the test didn't mean to change (the temporary `HOME` and the project folder, at least) are unchanged, unless the test checks a deliberate change.
-- They follow *Asynchronous state: wait, don't sample* (*Testing scopes* in `docs/ARCHITECTURE.md`): wait for a positive condition with a deadline, never with a fixed sleep.
-- A bug found in a component is fixed in the feature only if the fix is small, and recorded under *Deviations*. Otherwise it goes under *Follow-ups* and the test stays, failing, so the Planner plans a fix.
-- `go.mod`, `go.sum` and everything under `internal/` and `cmd/` stay unchanged (except a small component fix as above).
+All three P8 features depend only on closed features, so they can run in parallel. Their *Touches* don't overlap. Rules carried over from P7 for the end-to-end files: every new top-level identifier in package `e2e` keeps its file's prefix (`net` in `network_test.go`, `ref` in `refusals_test.go`), and tests wait for a positive condition with a deadline, never with a fixed sleep. `go.mod` and `go.sum` stay unchanged.
 
-#### 014-e2e-filesystem
+#### 024-ssh-config-include
 - **Status:** to do
-- **Depends on:** 013-hostrun-run, 022-sandboxinit-controlling-terminal (both done)
-- **Touches:** e2e/filesystem_test.go
-- **Goal:** End-to-end coverage of the filesystem view.
-- **Acceptance criteria:** End-to-end tests cover:
-  - the default view
-  - every mount mode from the profile and from `--mount`, with nested overrides, and missing-path and duplicate-destination errors
-  - rename protection: renames of protected nested paths and their parent folders fail, and under `.: overlay` with a nested entry, writes into the intermediate folders don't reach the host (skipped with the other `overlay` cases on older bubblewrap)
-  - hidden `/etc` files
-  - an empty, writable, discarded home folder (for example a file written to `~` during the run is gone afterwards and never appears on the host)
-  - entries at default paths (`$HOME: ro`, and `.: overlay` leaving the host folder unchanged)
-  - refused mount paths exiting 125 before any sandbox starts, while `/dev/null` `ro` and paths below `/run` and `/tmp` work
-  - the symlink check (planted `.git/hooks` and `secrets` symlinks refused with the symlink and its target named; a dotfiles `~/.gitconfig` symlink works)
-  - no host files or folders created (listing comparison)
-
-  `overlay` cases call `needOverlay(t)` and skip on bubblewrap older than 0.11.0 (CI only). They run and must pass locally on the development machine (bubblewrap 0.12.0); `DONE.md` records the local result, with the number of `overlay` tests run.
-- **Tests:** Lint, End-to-end.
-- **Plan:**
-  1. Each test runs a short `sh -c '...'` inside the sandbox through `run`/`runOptsIn` and checks the exit code, stdout and the host listings. Programs used are in `/usr` on Debian and Ubuntu (`sh`, `ls`, `cat`, `touch`, `mv`, `test`).
-  2. Default view: `/usr` and `/etc` exist and refuse writes (`touch` fails); the current folder is writable and the write appears on the host; `$HOME` is empty apart from the project folder's path, writable, and a file written there is gone on the host afterwards (listing of the temporary `HOME` minus the project unchanged); `/tmp` and `/run` are private (a marker file created on the host in `/tmp` isn't visible; a write to `/tmp` inside doesn't reach the host); `/run/masen/masen` exists; `/proc` shows the sandbox's own PID 1; `/var`, `/opt` and `/srv` are absent.
-  3. Mount modes, each once from the profile and once from `--mount`, on folders and on files created in a temporary folder outside the project (under the test's `HOME` or a `t.TempDir()`): `ro` (readable, writes fail), `rw` (writes reach the host), `overlay` (writes succeed inside, the host is unchanged; `needOverlay`), `hide` (folder empty and read-only, file empty). Nested overrides, for example `data: rw` with `data/secret: hide` and `data/ro: ro`. A missing path and a duplicate destination (within the profile, and between the profile and `--mount`) exit 125 with the path named.
-  4. Rename protection: with `.` `rw` and `a/b/c: ro`, `mv a x` and `mv a/b x` fail inside the sandbox and the host tree is unchanged. With `.: overlay` and `a/b/c: ro`, writing into `a` and `a/b` succeeds inside but nothing reaches the host (`needOverlay`).
-  5. Hidden `/etc` files: each entry of the built-in list that exists on the host (`/etc/machine-id` on both machines) reads as empty inside. `/etc/machine-id: ro` shows the real content. Entries missing on the host are skipped with a log line.
-  6. Default paths: `$HOME: ro` shows the real (temporary) home read-only; `.: overlay` leaves the host project unchanged after writes (`needOverlay`); `.: ro` refuses writes.
-  7. Refused mount paths, from the profile and from `--mount`: `/`, `/proc/self`, `/dev`, `/tmp`, `/run`, `/run/masen`, `/etc/ssh/ssh_config` each exit 125 with the path named, and no sandbox starts (a program that would create a marker file in the project doesn't run). Allowed: `/dev/null` `ro`, a folder created by the test below the host `/tmp` (for example `t.TempDir()`), and a path below `/run` that exists on the host (for example `/run/user/<uid>` if present, else skip with a message).
-  8. Symlink check: `.git/hooks` replaced by a symlink to a fake `~/.ssh` with `.git/hooks: ro`, and `secrets` replaced by a symlink to another folder with `secrets/key: hide`, both exit 125 naming the symlink and its target; `~/.gitconfig` as a symlink into a dotfiles folder outside the project mounts and reads fine.
-  9. Every test compares host listings before and after (the project, the temporary `HOME`, and the folders the test created), and a dedicated test checks that a run with mounted symlinks creates nothing on the host.
-  10. Run Lint and End-to-end locally (bubblewrap 0.12.0, so `overlay` cases run) and record the results.
-
-#### 015-e2e-network
-- **Status:** to do
-- **Depends on:** 013-hostrun-run, 022-sandboxinit-controlling-terminal (both done)
-- **Touches:** e2e/network_test.go
-- **Goal:** End-to-end coverage of network isolation and the proxy.
-- **Acceptance criteria:** End-to-end tests, offline, against loopback test servers that the test profiles allow explicitly (by IP literal, as `127.0.0.1:<port>`), cover:
-  - allowlisted HTTP and HTTPS through the proxy with curl and git
-  - the ssh `ProxyCommand` route (`ssh -G` and a tunnel to a local test server)
-  - refusals of other hosts, ports and internal addresses, including a `localhost:<port>` entry, which doesn't lift the address filter, while the same server allowed as `127.0.0.1:<port>` works, each listed after the run
-  - an allowed request that fails upstream (for example an allowed IP literal and port with no server listening) gets `502` and does not appear in the refused-request list
-  - no DNS and no direct connections
-  - host abstract Unix sockets being unreachable
-- **Tests:** Lint, End-to-end.
-- **Plan:**
-  1. Pitfall: the sandbox sets `NO_PROXY`/`no_proxy` to `localhost,127.0.0.1,::1`, so curl and git would connect to `127.0.0.1` directly, inside the sandbox's own loopback, and fail. Commands aimed at the host's test servers clear them (for example `env -u NO_PROXY -u no_proxy curl ...`, or `curl --noproxy ''`), and the test says why in a comment.
-  2. Test servers in the test process on `127.0.0.1:0`: `httptest.NewServer` (plain HTTP) and `httptest.NewTLSServer` (HTTPS). The TLS certificate is written as PEM to a file outside the project (for example in a `t.TempDir()` below `/tmp`) and mounted `ro` with `--mount`; curl uses `--cacert`, git `-c http.sslCAInfo=...`.
-  3. curl: plain HTTP and HTTPS to the allowed servers return the expected body; the server sees `Host` as the checked host and port.
-  4. git over HTTPS: a bare repository in a temporary folder outside the project, served with `net/http/cgi` running `$(git --exec-path)/git-http-backend` (`GIT_PROJECT_ROOT`, `GIT_HTTP_EXPORT_ALL=1`) behind the TLS server; `git clone` inside the sandbox into the project folder succeeds and the commit is there.
-  5. ssh: if the host has no `/etc/ssh/ssh_config`, skip with a message (the generated file then doesn't exist). `ssh -G 127.0.0.1` inside shows `proxycommand /run/masen/masen __connect %h %p`. Tunnel: a TCP server on `127.0.0.1:<port>` (allowed) that writes an SSH banner such as `SSH-2.0-masen-e2e\r\n`; `ssh -v -o BatchMode=yes -p <port> 127.0.0.1 true` inside fails (no real server), but its debug output shows the remote version `masen-e2e`, which proves the route through `__connect`, the relay and the proxy.
-  6. Refusals, each checked as `403` from curl inside and as an entry in the `Refused requests:` list on stderr after the run: a host not on the list (for example `http://example.invalid/`), an allowed host on another port, and an internal address reached by name (`localhost:<port>` allowed, the same server refused), while `127.0.0.1:<port>` reaches it.
-  7. Upstream failure: an allowed `127.0.0.1:<port>` with nothing listening (a port taken and closed by the test) gives `502` (curl `-w '%{http_code}'`), and the refused-request list doesn't mention it.
-  8. No DNS: `getent hosts example.com` (or curl with `--noproxy '*'` to a name) fails inside. No direct connections: `curl --noproxy '*'` to the host test server's `127.0.0.1:<port>` fails (the sandbox's loopback has no server there), and to a non-loopback address such as `192.0.2.1` fails at once (network unreachable).
-  9. Abstract sockets: the test listens on an abstract Unix socket with a unique name (`@masen-e2e-<random>`) serving HTTP; on the host `curl --abstract-unix-socket` reaches it (control), inside the sandbox the same command fails.
-  10. Run Lint and End-to-end locally and record the results.
-
-#### 016-e2e-process-terminal
-- **Status:** to do
-- **Depends on:** 013-hostrun-run, 022-sandboxinit-controlling-terminal (both done)
-- **Touches:** e2e/process_test.go, e2e/testdata/ttyprobe/ (new, only if the Developer chooses a Go helper program, see *Plan*)
-- **Goal:** End-to-end coverage of environment, exit codes, signals, the terminal and `--dry-run`.
-- **Acceptance criteria:** End-to-end tests cover:
-  - the environment being empty apart from the safe list, the variables masen sets, and the profile's names
-  - exit codes, including 128+N, and signal forwarding
-  - pseudo-terminal behaviour and `TIOCSTI` containment, checked against the layout 022 measured under bubblewrap 0.12.0 (`docs/plans/022-sandboxinit-controlling-terminal/DONE.md`): bubblewrap is sandbox PID 1, leads its own session and has no controlling terminal; `masen __init` leads a session of its own (it calls `setsid`) whose controlling terminal is masen's pseudo-terminal; the program has its own process group, is in `__init`'s session (not leading it), and is the terminal's foreground group. Tests check these relations, never fixed PIDs other than 1.
-  - a background process left running by the program (for example `sleep 60 &` followed by `exit 0`) doesn't outlive the run. `__init` doesn't reap orphans or kill its leftover process group (010's follow-up); the expected guard is bubblewrap's own init in the PID namespace, whose exit ends every process in it. If a process survives, it goes under *Follow-ups*.
-  - `--dry-run`, including refusals during a dry run
-- **Tests:** Lint, End-to-end.
-- **Plan:**
-  1. Own helpers in `process_test.go` (prefix `proc`): a runner that sets extra host environment variables and can start masen without waiting (`cmd.Start`, then `Wait` with the harness's timeout), so the test can signal it. Readiness comes from the program itself (a line on stdout, or a marker file in the project folder), awaited with a deadline.
-  2. Environment: run with extra host variables (for example `SECRET_TOKEN`, `GOFLAGS`, `TERM`, `LANG`) and a profile with `env: [GOFLAGS, MISSING_VAR]`; `env` inside prints exactly the safe-list names that are set, the masen-set names (`HOME`, `MASEN`, the four proxy variables, `NO_PROXY`, `no_proxy`, `NODE_USE_ENV_PROXY`) and `GOFLAGS`, with the expected values for the masen-set ones; `SECRET_TOKEN` and `MISSING_VAR` are absent.
-  3. Exit codes: `sh -c 'exit 42'` gives 42; `sh -c 'kill -TERM $$'` gives 143 and `kill -KILL` gives 137; a non-executable file in the project gives 126; a missing program 127 (already in 013's smoke test; don't repeat it).
-  4. Signal forwarding: start `sh -c 'trap "exit 7" INT; echo ready; while :; do sleep 0.1; done'`, wait for `ready`, send `SIGINT` to masen, expect 7. The same with `SIGTERM` and no trap gives 143. `SIGHUP` and `SIGQUIT` reach the program too (trap and distinct exit codes).
-  5. Terminal: with `withPTY` (stdin, stdout and stderr on the test's pseudo-terminal), a program `sh -c '...'` checks and prints: `test -t 0`; `/dev/tty` opens; from `/proc/$$/stat` the shell's pgrp equals its pid, its session differs from its pid, its `tpgid` equals its pgrp and its `tty_nr` is not 0; `/proc/<session>/cmdline` is `masen __init ...`; `/proc/1/stat` has `tty_nr` 0. The test parses the output from the master side. Without a terminal (pipes), `test -t 0` fails and the program still runs.
-  6. `TIOCSTI` containment: a small static helper (either `e2e/testdata/ttyprobe/main.go` built with `CGO_ENABLED=0` into a temporary folder below `/tmp` and mounted `ro` with `--mount`, or an equivalent the Developer finds; record the choice) runs under `withPTY` and (a) injects a byte with `TIOCSTI` into fd 0 and reads it back from fd 0 inside the sandbox; if the kernel refuses `TIOCSTI` (`dev.tty.legacy_tiocsti = 0`, error `EIO`), it reports that and the test logs it instead of failing; (b) checks that 0, 1 and 2 all refer to the same terminal as `/dev/tty`; (c) checks that the test's own pseudo-terminal (its `/dev/pts/<n>` number, passed as an argument) can't be opened inside the sandbox. The local value of `dev.tty.legacy_tiocsti` (1 on the development machine) and what CI showed go into `DONE.md`.
-  7. Background process: `sh -c 'sleep 61.4321 & exit 0'` exits 0, and afterwards no host process has the command line `sleep 61.4321` (scan `/proc/*/cmdline`, waiting up to a few seconds for it to disappear rather than sampling once).
-  8. `--dry-run`: exits 0, prints the warning, the summary and a `bwrap` command line on stderr, leaves stdout empty, and doesn't start the program (a program that would create a marker file doesn't run). A refusal during a dry run (for example `--mount /` or a missing path) exits 125 as in a real run.
-  9. Run Lint and End-to-end locally and record the results.
-
-#### 017-e2e-refusals
-- **Status:** to do
-- **Depends on:** 013-hostrun-run, 022-sandboxinit-controlling-terminal (both done)
-- **Touches:** e2e/refusals_test.go
-- **Goal:** End-to-end coverage of profile and current-folder refusals.
+- **Depends on:** 008-bwrap, 012-user-docs, 015-e2e-network (all done)
+- **Touches:** internal/bwrap/data.go, internal/bwrap/data_test.go (new), internal/bwrap/bwrap.go (the `sshConfigHead` comment only), internal/bwrap/args_test.go, e2e/network_test.go (`TestNetSSHProxyCommand` only), README.md
+- **Goal:** Drop the host's `Include` lines from the generated `/etc/ssh/ssh_config`, as `docs/ARCHITECTURE.md` now requires (`internal/bwrap`, *Generated `ssh_config`*, and `internal/connect`, *`Include` lines are dropped*, 8a8a2a8), so ssh, scp, rsync and git over SSH work on stock Debian and Ubuntu. Today `generatedConfig` copies the host file unchanged, and ssh in the sandbox exits 255 with "Bad owner or permissions on /etc/ssh/ssh_config.d/20-systemd-ssh-proxy.conf" (found by 015; `TestNetSSHProxyCommand` fails locally and in CI run 48310344438). The README is corrected in the same feature, so it matches `main` when this merges.
 - **Acceptance criteria:**
-  - End-to-end tests cover profile refusals (symlink, hardlink, ownership, permissions, the profile folder inside the current folder or an `rw` mount) and unsafe current folders, all exiting 125 with the path and the fix named.
-  - If a case such as a foreign owner can't be set up without privileges, the test skips with a message, and the gap is recorded under *Deviations*.
-- **Tests:** Lint, End-to-end.
+  - The generated file is the masen block, then the host's file line by line, with every `Include` directive replaced by `# masen: dropped: <original line>`. A line is an `Include` directive when its first word, compared case-insensitively, is `include`, followed by whitespace or `=`; leading whitespace is allowed, and lines inside `Host` or `Match` blocks count too. Every other line is passed through byte for byte.
+  - The filter streams line by line and has no line-length limit (no `bufio.Scanner` with its default 64 KiB token limit). The goroutine still stops when the reader closes early.
+  - Unit tests cover the architecture's list: the masen block first; `Include`, `include`, `INCLUDE`, leading spaces and tabs, `Include=path`, and `Include` inside a `Host` and a `Match` block, each dropped and replaced by the comment; `IncludeFoo` and a commented-out `# Include` kept unchanged; a line longer than 64 KiB passed through; a host file larger than the pipe buffer (the existing `TestGeneratedSSHConfig` keeps passing).
+  - `TestNetSSHProxyCommand` passes locally (Debian 13, whose `/etc/ssh/ssh_config` has `Include /etc/ssh/ssh_config.d/*.conf`), with no other change to it than its stale comment and the check below. When the host file has an `Include` line, the test also checks that `/etc/ssh/ssh_config` inside the sandbox contains `# masen: dropped: Include`.
+  - The CI `e2e` job is green again after the merge (checked by the user, see *Decisions*).
+  - `README.md`, section *ssh and `known_hosts`*: the generated file is described as the host's file with its `Include` lines dropped and the masen block on top, not as an unchanged copy; it says that settings from the host's drop-in files (`/etc/ssh/ssh_config.d/`) are not used in the sandbox, and that users who need one put it in a `~/.ssh/config` they mount; and that an `Include` of a root-owned file in a mounted `~/.ssh/config` makes ssh fail ("Bad owner or permissions"), because root-owned files appear as owned by `nobody` in the sandbox. Nothing else in the README changes.
+- **Tests:** Lint, Unit, Integration, End-to-end.
 - **Plan:**
-  1. Own helper in `refusals_test.go` (prefix `ref`): a runner like `runOptsIn` that takes the working folder, since the harness always runs in the project folder.
-  2. Profile file refusals, with `--profile NAME` and with the default `project-<hash>.yaml`: a symlinked profile, a profile with a second hardlink, mode 0664 and 0646, a profile larger than 1 MiB; each exits 125 and stderr names the path and the fix (`chmod go-w ...`, "remove the extra hardlink", "replace the symlink with a regular file"). Mode 0600 and 0755 are accepted (exit 0).
-  3. Folder refusals: `~/.config/masen`, `~/.config` and `$HOME` each with a group or world write bit exit 125 naming the folder.
-  4. Ownership: a profile or folder owned by another user can't be created without privileges; the test skips with a message (record the gap under *Deviations*), unless the Developer finds an unprivileged way.
-  5. Profile folder overlap: `--mount ~/.config:rw` and `--mount ~/.config/masen:rw` exit 125 with the "mount ... ro or overlay instead of rw" fix; the same with `ro` works. Running from a folder that contains the profile folder without being `$HOME` or an ancestor of it (for example from `~/.config`) exits 125 with the overlap refusal, both when `~/.config/masen` exists and when it doesn't.
-  6. Unsafe current folders: running from `$HOME`, from an ancestor of `$HOME`, from `/`, `/usr`, `/etc`, `/tmp` and `/run` exits 125 naming the folder; nothing starts and no host listing changes.
-  7. Run Lint and End-to-end locally and record the results.
+  1. In `data.go`, split the copy into a small pure function, for example `dropIncludes(w io.Writer, r io.Reader) error`, and call it from `generatedConfig` after writing `sshConfigHead`. Read with `bufio.Reader` (`ReadSlice` or `ReadBytes('\n')`), keep each line's own ending, and keep a last line without a newline as it is. Decide on a line from its start only: skip spaces and tabs, take the first word up to whitespace or `=`, and compare it with `strings.EqualFold(word, "include")`.
+  2. Fix the `sshConfigHead` comment in `bwrap.go` ("the host's own file follows it" becomes "the host's file follows it, with its `Include` lines dropped").
+  3. Unit tests in the new `data_test.go` call the pure function on table cases (the criteria's list) and check the exact output. Keep `TestGeneratedSSHConfig` in `args_test.go`; add a check there that an `Include` line in the host file comes out as the comment through the real pipe.
+  4. In `e2e/network_test.go`, replace the stale comment in `TestNetSSHProxyCommand` ("ssh in the sandbox refuses the host's ssh_config.d files ... so ssh fails at once") and add the `cat /etc/ssh/ssh_config` check, only when the host's file has an `Include` line (read it in the test).
+  5. Update the README section as in the criteria, following the architecture's wording.
+  6. Run Lint, Unit, Integration and End-to-end locally and record the results; the whole End-to-end scope must now pass with no failures.
 
-#### 021-ci-actions-node24
+#### 025-profile-size-fix-hint
 - **Status:** to do
-- **Depends on:** 013-hostrun-run, 022-sandboxinit-controlling-terminal (both done)
+- **Depends on:** 003-profile, 017-e2e-refusals (both done)
+- **Touches:** internal/profile/load.go, internal/profile/profile_test.go, e2e/refusals_test.go (the "larger than 1 MiB" case only)
+- **Goal:** The over-1-MiB profile refusal names the fix, like every other profile refusal (017's follow-up). The architecture's Unit scope requires "refusal messages naming the path and the fix", and the README says "Every refusal names the path and the fix", but `load.go` returns a plain error, `<path>: the profile is larger than 1048576 bytes`, with no `Fix:` part.
+- **Acceptance criteria:**
+  - A profile larger than 1 MiB is refused with a `*Refusal` whose `Path` is the profile's path, whose `Problem` keeps the limit in bytes (`the profile is larger than 1048576 bytes`), and whose `Fix` is `shorten the profile to 1 MiB or less`. The message therefore reads `<path>: the profile is larger than 1048576 bytes. Fix: shorten the profile to 1 MiB or less`. Exit code 125 is unchanged.
+  - A profile of exactly 1 MiB is still accepted (if it is valid YAML), and the limit check still reads at most `maxSize+1` bytes.
+  - The unit test for the size limit checks that the error is a `*Refusal` (`errors.As`) with that path, problem and fix.
+  - The end-to-end case "larger than 1 MiB" in `TestRefProfileFile` also checks that stderr contains the fix text, with `--profile` and with the default `project-<hash>.yaml`.
+  - No change to the README (its list item "is larger than 1 MiB." stays true; see *Decisions*).
+- **Tests:** Lint, Unit, End-to-end.
+- **Plan:**
+  1. In `load.go`, replace the `fmt.Errorf` for the size limit with `&Refusal{path, fmt.Sprintf("the profile is larger than %d bytes", maxSize), "shorten the profile to 1 MiB or less"}`.
+  2. Extend the existing size-limit test in `profile_test.go` (or add one) as in the criteria, including the exactly-1-MiB boundary if it isn't covered yet.
+  3. In `e2e/refusals_test.go`, add the fix text to the "larger than 1 MiB" case; keep the `ref` prefix for anything new.
+  4. Run Lint, Unit and End-to-end locally and record the results.
+
+#### 026-ci-tiocsti-report
+- **Status:** to do
+- **Depends on:** 016-e2e-process-terminal, 021-ci-actions-node24 (both done)
 - **Touches:** .github/workflows/ci.yml
-- **Goal:** Move the CI workflow off the deprecated Node.js 20 runtime. GitHub Actions run 48299472932 (on 1b70d07) still warns, in both jobs, that `actions/checkout@v4` and `actions/setup-go@v5` target Node.js 20.
+- **Goal:** Make the CI log show `dev.tty.legacy_tiocsti` and the bubblewrap version on the GitHub runner (016's follow-up). `TestProcTIOCSTIContainment` passes both when the kernel allows `TIOCSTI` and when it refuses it, and says which with `t.Logf`, which `go test` without `-v` prints only on failure. So CI run 48310344438 doesn't show the value, and neither does the bubblewrap version that decides whether the `overlay` tests run there.
 - **Acceptance criteria:**
-  - Every `uses:` in both jobs (`check` and `e2e`, four lines in total) names a major version of `actions/checkout` and `actions/setup-go` that runs on Node.js 24. The Developer checks the versions in the actions' release notes and records them in `DONE.md` (expected: `actions/checkout@v5` or newer, `actions/setup-go@v6` or newer).
-  - `go-version: stable` and every step's name and command stay unchanged.
-  - The first CI run after the merge passes in both jobs and shows no Node.js 20 deprecation annotation. The Developer can't see that run before the merge, so `DONE.md` says it is to be checked by the user.
+  - The `e2e` job has one new step, named `Kernel and bubblewrap`, after `Allow unprivileged user namespaces` and before `End-to-end`, that prints `sysctl dev.tty.legacy_tiocsti` and `bwrap --version`. The step doesn't fail the job when the sysctl doesn't exist on the runner's kernel (for example `sysctl dev.tty.legacy_tiocsti || true`).
+  - Nothing else in the file changes: the `check` job, the other steps, their names and commands, and the action versions stay as they are. The End-to-end command stays the architecture's.
+  - The first CI run after the merge shows both values in that step's log. The Developer can't see that run before the merge, so `DONE.md` says it is to be checked by the user, who brings the values to the Planner.
 - **Tests:** Lint (the workflow itself is checked by the CI run after the push).
 - **Plan:**
-  1. Look up the current major versions of `actions/checkout` and `actions/setup-go` and their Node.js runtime (`runs.using` in each action's `action.yml` at that tag), and note any breaking changes that affect this workflow (for example `setup-go` caching defaults).
-  2. Replace the four `uses:` lines; change nothing else in the file.
-  3. Run Lint locally and record the versions and their sources in `DONE.md`.
-
-#### 012-user-docs
-- **Status:** to do
-- **Depends on:** 013-hostrun-run, 022-sandboxinit-controlling-terminal (both done)
-- **Touches:** README.md
-- **Goal:** User documentation as required by *Runtime and deployment* in `docs/ARCHITECTURE.md`.
-- **Acceptance criteria:**
-  - `README.md` covers:
-    - the warning, stated prominently
-    - the name's story, opening with Lucknor's full epigraph and the sentence from `docs/VISION.md` (the current README already has the epigraph and a *Why masen* section; keep or improve them)
-    - installation outside any project folder, plus build commands and requirements
-    - the CLI (`--profile`, `--mount`, `--dry-run`), the exit codes and the reserved names `__init`/`__connect`
-    - profile format and location, required permissions and the `chmod`/`chown` fixes, and the 1 MiB profile size limit
-    - the default view, mount modes, default-path replacement and refused paths
-    - the network allowlist, IPv6 entries in brackets (`[::1]:8080`), and that internal addresses are reached only by allowing the address itself (`127.0.0.1:8080`, not `localhost:8080`)
-    - the refused-request list after the run: what it shows (at most 100 entries plus a count of the rest), the extra entry `- control channel` with a count when the control channel refused connections from the sandbox (invalid descriptors or more than 256 open connections), and that an allowed request that fails upstream (name not resolved, connection failed) gets `502` and is not listed. The README doesn't describe where in the list that entry appears (023 changes its position).
-    - terminal sessions: with a terminal attached, the program gets a new pseudo-terminal as its controlling terminal and runs as its foreground process group, so `/dev/tty`, password prompts and job control work, while the host terminal itself never enters the sandbox
-    - how ssh finds host keys (`known_hosts`), and that the home folder is an empty, writable in-memory folder discarded after the run
-    - the threat model and known limitations, including terminal escape sequences and the advice to disable OSC 52
-  - Statements match the implemented behaviour on `main` at the time of writing.
-- **Tests:** Lint (no code change expected).
-- **Plan:**
-  1. Read `docs/VISION.md`, `docs/ARCHITECTURE.md` and the code on `main` for each statement (exit codes in `internal/hostrun/run.go`, refusal messages in `internal/profile` and `internal/hostrun/checks.go`, the safe environment list in `internal/spec/env.go`, the hidden `/etc` list in `internal/spec`, the refusal list in `internal/summary/refusals.go` and `internal/hostrun/run.go`).
-  2. Write the sections in the order of the criteria, with a short profile example (the architecture's schema) and a `--dry-run` example. Where the code and the architecture differ, follow the code and record the difference in `DONE.md` for the Planner.
-  3. Check every command in the README (build, `--dry-run` on a sample profile) by running it locally, and record that in `DONE.md`.
-
-#### 023-hostrun-control-refusal-entry
-- **Status:** to do
-- **Depends on:** 013-hostrun-run (done)
-- **Touches:** internal/hostrun/run.go (`toSummary` only), internal/hostrun/run_test.go
-- **Goal:** Never drop the control channel's refusal entry from the after-run list. 013's `toSummary` appends the `- control channel` entry after the proxy's list. When the proxy already recorded 100 distinct refusals, `summary.PrintRefusals` cuts the list at 100 and counts the cut entry as 1 in "and N more", so the entry disappears and its count is lost exactly when a sandbox floods the proxy.
-- **Acceptance criteria:**
-  - When the control listener refused connections (count > 0), the after-run list always shows the `- control channel` entry with its full count, also when the proxy recorded 100 distinct refusals.
-  - The list passed to `PrintRefusals` has at most 100 entries, so `PrintRefusals` never cuts it. When the control entry pushes the proxy's entries over 100, the proxy entries that don't fit are dropped and their `Count`s are added to `others`, so "and N more" still counts requests, as the proxy's own `others` does.
-  - Below the cap, and when the count is zero, the output is unchanged apart from the position of the control entry, if the Developer moves it.
-  - Unit tests in `run_test.go` cover: 100 proxy entries plus a control count (the control entry is present with its count, the dropped entry's `Count` is in `others`), 99 entries plus a control count (nothing dropped), and a zero count (no entry), on top of the existing `TestToSummary` and `TestToSummaryRefusedConns`.
-  - No change to `internal/summary/`, `internal/proxy/` or any other file.
-- **Tests:** Lint, Unit, Integration (locally `go test -tags integration -count=20 ./...`). Race runs in CI only.
-- **Plan:**
-  1. In `toSummary`, put the control entry first (or keep it last and reserve its slot); declare the cap of 100 as a constant in `run.go` with a comment that it matches `summary`'s cap (`summary` doesn't export it, and this feature doesn't change `summary`).
-  2. When the proxy list plus the control entry exceeds the cap, drop proxy entries from the end and add their `Count`s to `others`.
-  3. Extend the unit tests as in the criteria and run the scopes.
+  1. Add the step as in the criteria; change nothing else.
+  2. Run Lint locally and record in `DONE.md` the local values (`dev.tty.legacy_tiocsti = 1` and bubblewrap 0.12.0 on the development machine) for comparison.
 
 ## Decisions
 - **`go.mod` and `go.sum` are written once, by 001.** All three allowed modules are pinned up front, so no later feature edits these shared files. Later features must not run `go mod tidy` or change module versions. If one has to, it records this under *Deviations*. Because nothing imported them yet, 001 left the three `require` lines marked `// indirect`. The Planner checked on 2026-12-05, on 001's branch, that a package importing all three builds and vets without any change to `go.mod` or `go.sum` (`go.sum` already has the full module hashes), and that `go mod tidy` then only removes the `// indirect` comments. That cosmetic cleanup was done once, by 011-hostrun-cli: verified on `main` (0981c49), its `go.mod` change removes only the three comments, with no version, `go` line or `go.sum` change (011's `DONE.md` calls it "golang.org/x/term added", which is inaccurate: the module was already required). No later feature changes `go.mod` or `go.sum`.
@@ -174,7 +68,7 @@ All P7 features depend only on closed features (013 and 022, both done), so they
 - **`--dry-run` prints the `bwrap` command line to stderr**, after the summary, like all other masen output, so the program's stdout stays untouched in every mode. The architecture doesn't name the stream; this is the plan's choice for 011.
 - **`hostrun` uses `x/term` for one terminal check.** 011 decides colour with `summary.UseColor`, which needs to know whether stderr is a terminal. `internal/term` doesn't export such a check, so 011 calls `golang.org/x/term.IsTerminal` (a module already required). The architecture now lists `x/term` among `hostrun`'s dependencies, with the colour check (40958e4); 011's follow-up is resolved.
 - **End-to-end tests come after the components**, split by topic into separate files (014 to 017). Each relies on the harness from 013 and adds its own helpers in its own file.
-- **Ids are numbered by creation, not by priority.** 018-ci-race and 019-profile-ipv6-brackets, added after the architecture update in 7a2fd96, were P3; 020-profile-ipv6-zone, added from 019's follow-up, was P4 next to 011; 021-ci-actions-node24 is P7 next to the end-to-end features; 022-sandboxinit-controlling-terminal, added from 013's end-to-end finding, is P6, alone, and moved every other open feature to P7; 023-hostrun-control-refusal-entry, added from 013's verification, is P7.
+- **Ids are numbered by creation, not by priority.** 018-ci-race and 019-profile-ipv6-brackets, added after the architecture update in 7a2fd96, were P3; 020-profile-ipv6-zone, added from 019's follow-up, was P4 next to 011; 021-ci-actions-node24 is P7 next to the end-to-end features; 022-sandboxinit-controlling-terminal, added from 013's end-to-end finding, is P6, alone, and moved every other open feature to P7; 023-hostrun-control-refusal-entry, added from 013's verification, is P7. 024-ssh-config-include (from 015's finding and the architecture change in 8a8a2a8), 025-profile-size-fix-hint (017's follow-up) and 026-ci-tiocsti-report (016's follow-up) are P8.
 - **How later features read `spec.Mount` (from 002's implementation).** The consumers of `spec.Mount` are 008-bwrap (arguments), 007-summary (display) and 011-hostrun-cli (`rw` paths for its checks). An earlier developer note named "plans 005 and 006" here; that was a numbering mistake, since 005-term and 006-connect don't use `spec`. The fields and conventions they must handle:
   - `/tmp`, `/run`, `/dev` and `/proc` are not in `Spec.Mounts`. 008 emits them before all other mounts; 007 lists them as fixed.
   - The default home is a mount with `Dest == Spec.Home`, origin default and mode `hide`. It stands for a writable empty tmpfs, not a read-only hidden folder: 008 emits `--tmpfs` and never a `--remount-ro` for it, as the architecture now states. An entry at `$HOME` replaces it as usual (`Replaced`).
@@ -199,6 +93,13 @@ All P7 features depend only on closed features (013 and 022, both done), so they
 - **013's implementation choices, verified on `main`.** The control listener's refused count is its own list entry (method `-`, host `control channel`, reason "connection from the sandbox refused (invalid descriptor or over 256 open connections)"), only when non-zero; the proxy's `others` stays the proxy's number. 012 documents this. `Serve` returning `net.ErrClosed` (the channel closed before `p.Close`) counts as a normal end, like `http.ErrServerClosed`. The forced setup failure in the smoke test is a `bwrap` wrapper script first on `PATH` that adds an invalid option. The fake `bwrap` in `run_integration_test.go` reads only the requested number of data descriptors. Verification found one gap: the control entry is appended after the proxy's list, so with 100 proxy entries `PrintRefusals` cuts it and counts it as 1. The rest of 013 meets its criteria, so 013 is closed as done and the gap is the small fix feature 023 in P7, next to the others (it touches only `toSummary` and its tests).
 - **End-to-end features share one package, not the harness.** 013 built `e2e/harness_test.go` and `e2e/smoke_test.go`. The P7 end-to-end features don't change either file, so they can run in parallel; helpers the harness lacks (another working folder, extra host environment, starting masen without waiting, test servers) go into each feature's own file. Since all files are package `e2e`, each feature prefixes its new identifiers (`fs`, `net`, `proc`, `ref`), so parallel branches can't break each other's build with duplicate names. A helper two features both need is written twice rather than shared; moving common helpers into the harness can be a later chore.
 - **Resolver, dial and upstream failures (`502`) are not refusals** (architecture *Key decisions*, 40958e4). 013 doesn't list them, 012 documents it, and 015 tests it end to end.
+- **P7 verified on `main` (2026-12-09, at 8a8a2a8; code as merged in e9d7c5d).** Lint, Unit, Integration, Vulnerabilities (`govulncheck` exit 0, only the accepted module finding GO-2026-5024) and Cross-build pass locally. End-to-end locally (bubblewrap 0.12.0, `dev.tty.legacy_tiocsti = 1`): every test passes except `TestNetSSHProxyCommand`, and `TestRefOwnership` skips both subtests (needs root). CI run 48310344438 (e9d7c5d): the `check` job is green in every step, `Race` included; the `e2e` job fails with `TestNetSSHProxyCommand` only, with the same "Bad owner or permissions on /etc/ssh/ssh_config.d/20-systemd-ssh-proxy.conf". The run shows no Node.js 20 deprecation annotation, so 021 meets its criteria (the failing `e2e` job is 015's finding, not 021's change).
+- **015 is closed as done although `TestNetSSHProxyCommand` fails on `main`.** The test is correct; it fails because of the component bug it was written to find (the generated `ssh_config` kept the host's `Include` lines). The P7 rules said such a test stays failing and the Planner plans the fix, as with 013's `TestTrueUnderPTY` and 022. The Architect chose option A, the line filter (8a8a2a8), and 024 implements it. Until 024 is merged, the CI `e2e` job on `main` is expected red with that one test; this is not a reason to hold or revert anything. The Planner's verification judges the End-to-end scope with that test as the only expected failure until then. After 024's merge, the user checks that the `e2e` job is green.
+- **The README fix for ssh goes with the code, in 024.** The architecture requires the README to say that the host's drop-ins are not used and that an `Include` of a root-owned file in a mounted `~/.ssh/config` makes ssh fail. Putting it in the same feature as the filter keeps the README true on `main` at every merge, and 024 is still small. The over-1-MiB fix text (025) is therefore not added to the README, because two P8 features can't both touch `README.md`; the README's list item "is larger than 1 MiB." stays true, and the next feature that touches the README may add "(shorten it to 1 MiB or less)".
+- **017's ownership refusal is not covered end to end.** `TestRefOwnership` skips both subtests (profile file and profile folder) without root, locally and in CI, because a file owned by another user can't be created unprivileged; this was the plan's expected gap. The ownership checks (file and folder) are covered by `profile`'s unit tests through an injected uid. The Planner doesn't schedule a root-only run; the gap is accepted and recorded here.
+- **014's deviations are accepted.** (1) `mv` of a folder that contains protected mount points fails, but coreutils' `mv` may first copy the folder into the writable project before giving up. The protected tree and the host's original are unchanged, and the copy contains only what the sandbox could already read, so the rename protection holds; the test checks the protected tree instead of the whole project listing. (2) Hidden `/etc` entries missing on the host are skipped silently by masen, which is what `docs/ARCHITECTURE.md` says ("entries missing on the host are skipped"); the plan's "with a log line" was the Planner's wording, not a requirement. The summary likewise lists only the entries that exist, and the README says "only those that exist".
+- **016's `PWD` deviation is not masen's.** `PWD` in the sandbox's environment comes from `sh` itself (`env -i sh -c env` prints it on the host too); no masen code sets it. The environment test expects it because the tests run their programs through `sh -c`.
+- **`dev.tty.legacy_tiocsti` and the bubblewrap version on the CI runner are still unknown.** The CI command runs `go test` without `-v`, so the test's `t.Logf` lines don't appear in passing runs. 026 adds a diagnostic step to the `e2e` job that prints both. The architecture lists the `e2e` job's steps (*Runtime and deployment*, *GitHub Actions*) and doesn't mention such a step; it changes nothing that is tested, so the plan adds it and reports the wording gap to the user for the Architect. After the first run with it, the user brings the values and the Planner records them here.
 
 ## Closed features
 - 001-project-skeleton: done (merged in c18696d)
@@ -217,3 +118,10 @@ All P7 features depend only on closed features (013 and 022, both done), so they
 - 019-profile-ipv6-brackets: done (merged in 9d526df; zone follow-up in 020-profile-ipv6-zone)
 - 020-profile-ipv6-zone: done (merged in efd72aa)
 - 022-sandboxinit-controlling-terminal: done (merged in 1b70d07; CI green in both jobs, run 48299472932)
+- 012-user-docs: done (merged in 4c8506e; ssh `Include` note added by 024-ssh-config-include)
+- 014-e2e-filesystem: done (merged in 89a9ca5)
+- 015-e2e-network: done (merged in e9d7c5d; `TestNetSSHProxyCommand` fails on `main` because of the ssh `Include` bug it found, fixed by 024-ssh-config-include)
+- 016-e2e-process-terminal: done (merged in 248381d; CI `TIOCSTI` value reported by 026-ci-tiocsti-report)
+- 017-e2e-refusals: done (merged in 80d14e4; ownership cases skip without root, see *Decisions*; size-limit fix text added by 025-profile-size-fix-hint)
+- 021-ci-actions-node24: done (merged in bed9e5a; no Node.js 20 annotation in CI run 48310344438, `check` job green)
+- 023-hostrun-control-refusal-entry: done (merged in 23ae537)
