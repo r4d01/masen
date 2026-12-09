@@ -198,10 +198,27 @@ func exitCode(state *os.ProcessState, started bool) int {
 // connRefusedReason describes the control listener's refusals.
 const connRefusedReason = "connection from the sandbox refused (invalid descriptor or over 256 open connections)"
 
+// maxListed is the longest refusal list summary.PrintRefusals prints whole.
+// It matches summary's own cap, which summary doesn't export.
+const maxListed = 100
+
 // toSummary maps the proxy's refusals to the summary's, field by field. The
-// control listener's count becomes its own entry (method "-") when non-zero,
-// so it isn't mixed into the proxy's "others" count.
+// control listener's count becomes its own last entry (method "-") when
+// non-zero, so it isn't mixed into the proxy's "others" count. The result has
+// at most maxListed entries, so PrintRefusals never cuts the control entry:
+// proxy entries that don't fit are dropped from the end and their counts are
+// added to others.
 func toSummary(list []proxy.Refusal, others, refusedConns int) ([]summary.Refusal, int) {
+	room := maxListed
+	if refusedConns > 0 {
+		room--
+	}
+	if len(list) > room {
+		for _, r := range list[room:] {
+			others += r.Count
+		}
+		list = list[:room]
+	}
 	out := make([]summary.Refusal, 0, len(list)+1)
 	for _, r := range list {
 		out = append(out, summary.Refusal{Method: r.Method, Host: r.Host, Port: r.Port, Reason: r.Reason, Count: r.Count})
