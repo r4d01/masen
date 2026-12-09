@@ -1,6 +1,7 @@
 package hostrun
 
 import (
+	"errors"
 	"strings"
 	"testing"
 
@@ -47,6 +48,49 @@ func TestParseFlagsErrors(t *testing.T) {
 	for _, args := range [][]string{{}, {"--bogus", "x"}, {"--dry-run"}, {"--mount", "", "x"}, {"--profile"}} {
 		if _, err := parseFlags(args); err == nil {
 			t.Errorf("parseFlags(%q) succeeded", args)
+		}
+	}
+}
+
+func TestParseFlagsEdit(t *testing.T) {
+	for _, tt := range []struct {
+		args    []string
+		profile string
+	}{
+		{[]string{"--edit"}, ""},
+		{[]string{"--edit", "--profile", "p"}, "p"},
+		{[]string{"--profile", "p", "--edit"}, "p"},
+	} {
+		o, err := parseFlags(tt.args)
+		if err != nil || !o.edit || o.profile != tt.profile || len(o.program) != 0 {
+			t.Errorf("parseFlags(%q) = %+v, %v", tt.args, o, err)
+		}
+	}
+}
+
+func TestParseFlagsEditErrors(t *testing.T) {
+	for _, args := range [][]string{
+		{"--edit", "--mount", "x"}, {"--mount", "x", "--edit"}, {"--edit", "--dry-run"},
+		{"--edit", "--dry-run=false"}, {"--dry-run=false", "--edit"}, {"--edit", "ls"},
+	} {
+		_, err := parseFlags(args)
+		if err == nil || err.Error() != "--edit takes only --profile" {
+			t.Errorf("parseFlags(%q) error = %v", args, err)
+		}
+	}
+}
+
+func TestParseFlagsEditAfterProgram(t *testing.T) {
+	o, err := parseFlags([]string{"ls", "--edit"})
+	if err != nil || o.edit || strings.Join(o.program, " ") != "ls --edit" {
+		t.Errorf("got %+v, %v", o, err)
+	}
+}
+
+func TestParseFlagsEditHelp(t *testing.T) {
+	for _, args := range [][]string{{"--edit", "-h"}, {"-h", "--edit"}, {"--edit", "--mount", "x", "-h"}} {
+		if _, err := parseFlags(args); !errors.Is(err, errHelp) {
+			t.Errorf("parseFlags(%q) error = %v, want help", args, err)
 		}
 	}
 }

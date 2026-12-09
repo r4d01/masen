@@ -1,19 +1,19 @@
 # 035-hostrun-edit: memory
 
 ## Current step
-Code written (flags, dispatch, edit.go, README sentence). Tests next.
+All steps implemented and tested; waiting for the user's confirmation.
 
 ## Done so far
-flags.go, hostrun.go (edit dispatch, specMounts), edit.go, README sentence.
+flags, dispatch, edit.go, README sentence, unit and integration tests. Lint, unit, integration -count=20 and e2e pass locally. Race can't run on this host (ThreadSanitizer VMA unsupported on arm64); CI covers it.
 
 ## Next steps
-Tests: flags_test, hostrun_test, edit_test, edit_integration_test; lint; -count=20; review; DONE.md after user confirms.
+After user confirms: write DONE.md (Status: implemented), delete MEMORY.md only, commit, check `git show --stat HEAD` lists DONE.md.
 
 ## Decisions made
-README line "masen never creates files or folders on the host" (sandbox section) is also untrue after --edit: for 037 (follow-up).
+README sentence in sandbox section "masen never creates files or folders on the host" is also untrue after --edit: follow-up for 037 (outside Touches).
 
 ## Open questions
 None.
 
 ## Test status
-Not run yet.
+Lint ok; go test ./... ok; go test -tags integration -count=20 ./... ok; e2e ok; -race not runnable locally.
