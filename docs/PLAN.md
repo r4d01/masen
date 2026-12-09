@@ -5,7 +5,7 @@
 ### P5
 
 #### 013-hostrun-run
-- **Status:** to do
+- **Status:** in progress
 - **Depends on:** 011-hostrun-cli, 004-control, 005-term, 006-connect, 009-proxy, 010-sandboxinit
 - **Touches:** internal/hostrun/run.go (replaces 011's stub), internal/hostrun/run_*_test.go (new files), internal/hostrun/hostrun_test.go (only to remove `TestRealRunStub`), internal/connect/relay_integration_test.go and internal/sandboxinit/controlfd_test.go (new, test only), internal/bwrap/bwrap.go (package comment only), e2e/harness_test.go, e2e/smoke_test.go, .github/workflows/ci.yml
 - **Goal:** Run the sandbox for real: control socketpair, proxy, pseudo-terminal, `bwrap` in its own process group, signal forwarding, setup-failure detection, exit codes, and the refused-request list. Also set up the end-to-end harness and the CI `e2e` job.
@@ -60,29 +60,27 @@
 
 ### P6
 
-#### 012-user-docs
+#### 022-sandboxinit-controlling-terminal
 - **Status:** to do
 - **Depends on:** 013-hostrun-run
-- **Touches:** README.md
-- **Goal:** User documentation as required by *Runtime and deployment* in `docs/ARCHITECTURE.md`.
+- **Touches:** internal/sandboxinit/ (code and tests). internal/bwrap/ only if the fix needs an argument change that `docs/ARCHITECTURE.md` already allows (see the criteria); no other P6 feature touches either folder.
+- **Goal:** Make terminal sessions work under real bubblewrap. 013's end-to-end test `TestTrueUnderPTY` (`e2e/smoke_test.go`) fails: `masen true` with a pseudo-terminal on stdin, stdout and stderr exits 125 with `masen: init: controlling terminal: operation not permitted` and "sandbox setup failed (bubblewrap exited with status 125 ...)". Suspected cause, not verified: `__init` isn't a session leader under `bwrap --new-session`, so `TIOCSCTTY` returns `EPERM`, and 010's exception (accept the failure only when the terminal already is the controlling terminal) doesn't cover it.
 - **Acceptance criteria:**
-  - `README.md` covers:
-    - the warning, stated prominently
-    - the name's story, opening with Lucknor's full epigraph and the sentence from `docs/VISION.md`
-    - installation outside any project folder, plus build commands and requirements
-    - the CLI (`--profile`, `--mount`, `--dry-run`), the exit codes and the reserved names `__init`/`__connect`
-    - profile format and location, required permissions and the `chmod`/`chown` fixes, and the 1 MiB profile size limit
-    - the default view, mount modes, default-path replacement and refused paths
-    - the network allowlist, IPv6 entries in brackets (`[::1]:8080`), and that internal addresses are reached only by allowing the address itself (`127.0.0.1:8080`, not `localhost:8080`)
-    - the refused-request list after the run: what it shows (at most 100 entries plus a count of the rest, including connections the control channel refused, as 013 implemented it), and that an allowed request that fails upstream (name not resolved, connection failed) gets `502` and is not listed
-    - how ssh finds host keys (`known_hosts`), and that the home folder is an empty, writable in-memory folder discarded after the run
-    - the threat model and known limitations, including terminal escape sequences and the advice to disable OSC 52
-  - Statements match the implemented behaviour on `main` at the time of writing.
-- **Tests:** Lint (no code change expected).
+  - The Developer reproduces the failure with real bubblewrap (0.12.0 on the development machine) before changing code, finds the actual cause, and records it in `DONE.md` with the evidence (for example `__init`'s pid, process group, session id and controlling terminal under bubblewrap, and the `TIOCSCTTY` error). The suspected cause above is a hypothesis.
+  - With a pseudo-terminal on 0, 1 and 2, the program sees it as its controlling terminal and runs in its own process group as the terminal's foreground group, as *`internal/sandboxinit`* in `docs/ARCHITECTURE.md` requires. Without a terminal, nothing changes.
+  - The security properties stay. `--new-session` exists to stop terminal injection with `TIOCSTI` (*Key decisions*, pseudo-terminal relay with `--new-session` underneath). If the only working fix drops or changes `--new-session` or another fixed `bwrap` option, or otherwise contradicts `docs/ARCHITECTURE.md`, the Developer doesn't make that change: they write a failure report in `DONE.md` naming the architecture text concerned, so the user runs the Architect. A fix that stays within the architecture but shows one of its explanations is wrong (for example "bubblewrap's `--new-session` already gave it a new session") is recorded under *Deviations*, so the Planner can report it to the Architect.
+  - A real setup failure still fails: if `__init` gets a terminal and can't make it the controlling terminal (of itself or of the program, depending on the fix), it exits 125 without sending `started`. Any change to 010's exception is recorded in `DONE.md` with the reason.
+  - `TestTrueUnderPTY` passes locally without changes to `e2e/`, and so does the whole End-to-end scope. The CI `e2e` job goes green on the first push after the merge; the Developer can't see that run before the merge, so `DONE.md` says the user checks it, like 018's Race step.
+  - New integration tests in `internal/sandboxinit` (tag `integration`) reproduce the condition under bubblewrap without bubblewrap: `__init` started the way bubblewrap starts it (as found in the first criterion, for example in a new session without a controlling terminal, or not a session leader) with a pseudo-terminal on 0, 1 and 2, and a program that checks it has the terminal as its controlling terminal (`test -t 0`, opening `/dev/tty`) and is in the foreground process group. The existing `TestControllingTerminal`, which starts `__init` with the terminal already its controlling terminal, still passes. New helpers have unit tests. The tests follow *Asynchronous state: wait, don't sample* (*Testing scopes*).
+  - `DONE.md` describes the resulting session and process-group layout under bubblewrap (which process leads the session, which group is in the foreground), so 016's terminal and `TIOCSTI` checks can be planned against it.
+  - No change to `go.mod`, `go.sum`, `e2e/` or `internal/hostrun/`.
+- **Tests:** Lint, Unit, Integration (locally also with `-count=20`), End-to-end, Cross-build. Race runs in CI only.
+
+### P7
 
 #### 014-e2e-filesystem
 - **Status:** to do
-- **Depends on:** 013-hostrun-run
+- **Depends on:** 013-hostrun-run, 022-sandboxinit-controlling-terminal
 - **Touches:** e2e/filesystem_test.go
 - **Goal:** End-to-end coverage of the filesystem view.
 - **Acceptance criteria:** End-to-end tests cover:
@@ -101,7 +99,7 @@
 
 #### 015-e2e-network
 - **Status:** to do
-- **Depends on:** 013-hostrun-run
+- **Depends on:** 013-hostrun-run, 022-sandboxinit-controlling-terminal
 - **Touches:** e2e/network_test.go
 - **Goal:** End-to-end coverage of network isolation and the proxy.
 - **Acceptance criteria:** End-to-end tests, offline, against loopback test servers that the test profiles allow explicitly, cover:
@@ -115,24 +113,9 @@
   The same rule as in 014 applies to component bugs.
 - **Tests:** Lint, End-to-end.
 
-#### 016-e2e-process-terminal
-- **Status:** to do
-- **Depends on:** 013-hostrun-run
-- **Touches:** e2e/process_test.go
-- **Goal:** End-to-end coverage of environment, exit codes, signals, the terminal and `--dry-run`.
-- **Acceptance criteria:** End-to-end tests cover:
-  - the environment being empty apart from the safe list and the profile's names
-  - exit codes, including 128+N, and signal forwarding
-  - pseudo-terminal behaviour and `TIOCSTI` containment, including that the program sees the pseudo-terminal as its controlling terminal and runs in the foreground process group (`__init`'s `TIOCSCTTY` under bubblewrap, see 010's deviation)
-  - a background process left running by the program (for example `sleep 60 &` followed by `exit 0`) doesn't outlive the run. `__init` doesn't reap orphans or kill its leftover process group (010's follow-up); the expected guard is bubblewrap's own init in the PID namespace, whose exit ends every process in it. If a process survives, it goes under *Follow-ups*.
-  - `--dry-run`, including refusals during a dry run
-
-  The same rule as in 014 applies to component bugs.
-- **Tests:** Lint, End-to-end.
-
 #### 017-e2e-refusals
 - **Status:** to do
-- **Depends on:** 013-hostrun-run
+- **Depends on:** 013-hostrun-run, 022-sandboxinit-controlling-terminal
 - **Touches:** e2e/refusals_test.go
 - **Goal:** End-to-end coverage of profile and current-folder refusals.
 - **Acceptance criteria:**
@@ -143,7 +126,7 @@
 
 #### 021-ci-actions-node24
 - **Status:** to do
-- **Depends on:** 013-hostrun-run
+- **Depends on:** 013-hostrun-run, 022-sandboxinit-controlling-terminal
 - **Touches:** .github/workflows/ci.yml
 - **Goal:** Move the CI workflow off the deprecated Node.js 20 runtime: GitHub Actions warns that `actions/checkout@v4` and `actions/setup-go@v5` run on Node.js 20.
 - **Acceptance criteria:**
@@ -151,6 +134,41 @@
   - `go-version: stable` and every step's command stay unchanged.
   - The first CI run after the merge passes and shows no Node.js 20 deprecation warning. The Developer can't see that run before the merge, so `DONE.md` says it is to be checked by the user, like 018's Race step.
 - **Tests:** Lint (the workflow itself is checked by the CI run after the push).
+
+#### 012-user-docs
+- **Status:** to do
+- **Depends on:** 013-hostrun-run, 022-sandboxinit-controlling-terminal
+- **Touches:** README.md
+- **Goal:** User documentation as required by *Runtime and deployment* in `docs/ARCHITECTURE.md`.
+- **Acceptance criteria:**
+  - `README.md` covers:
+    - the warning, stated prominently
+    - the name's story, opening with Lucknor's full epigraph and the sentence from `docs/VISION.md`
+    - installation outside any project folder, plus build commands and requirements
+    - the CLI (`--profile`, `--mount`, `--dry-run`), the exit codes and the reserved names `__init`/`__connect`
+    - profile format and location, required permissions and the `chmod`/`chown` fixes, and the 1 MiB profile size limit
+    - the default view, mount modes, default-path replacement and refused paths
+    - the network allowlist, IPv6 entries in brackets (`[::1]:8080`), and that internal addresses are reached only by allowing the address itself (`127.0.0.1:8080`, not `localhost:8080`)
+    - the refused-request list after the run: what it shows (at most 100 entries plus a count of the rest, including connections the control channel refused, as 013 implemented it), and that an allowed request that fails upstream (name not resolved, connection failed) gets `502` and is not listed
+    - how ssh finds host keys (`known_hosts`), and that the home folder is an empty, writable in-memory folder discarded after the run
+    - the threat model and known limitations, including terminal escape sequences and the advice to disable OSC 52
+  - Statements match the implemented behaviour on `main` at the time of writing.
+- **Tests:** Lint (no code change expected).
+
+#### 016-e2e-process-terminal
+- **Status:** to do
+- **Depends on:** 013-hostrun-run, 022-sandboxinit-controlling-terminal
+- **Touches:** e2e/process_test.go
+- **Goal:** End-to-end coverage of environment, exit codes, signals, the terminal and `--dry-run`.
+- **Acceptance criteria:** End-to-end tests cover:
+  - the environment being empty apart from the safe list and the profile's names
+  - exit codes, including 128+N, and signal forwarding
+  - pseudo-terminal behaviour and `TIOCSTI` containment, including that the program sees the pseudo-terminal as its controlling terminal and runs in the foreground process group, checked against the session and process-group layout under bubblewrap that 022 records in its `DONE.md`
+  - a background process left running by the program (for example `sleep 60 &` followed by `exit 0`) doesn't outlive the run. `__init` doesn't reap orphans or kill its leftover process group (010's follow-up); the expected guard is bubblewrap's own init in the PID namespace, whose exit ends every process in it. If a process survives, it goes under *Follow-ups*.
+  - `--dry-run`, including refusals during a dry run
+
+  The same rule as in 014 applies to component bugs.
+- **Tests:** Lint, End-to-end.
 
 ## Decisions
 - **`go.mod` and `go.sum` are written once, by 001.** All three allowed modules are pinned up front, so no later feature edits these shared files. Later features must not run `go mod tidy` or change module versions. If one has to, it records this under *Deviations*. Because nothing imported them yet, 001 left the three `require` lines marked `// indirect`. The Planner checked on 2026-12-05, on 001's branch, that a package importing all three builds and vets without any change to `go.mod` or `go.sum` (`go.sum` already has the full module hashes), and that `go mod tidy` then only removes the `// indirect` comments. That cosmetic cleanup was done once, by 011-hostrun-cli: verified on `main` (0981c49), its `go.mod` change removes only the three comments, with no version, `go` line or `go.sum` change (011's `DONE.md` calls it "golang.org/x/term added", which is inaccurate: the module was already required). No later feature changes `go.mod` or `go.sum`.
@@ -161,7 +179,7 @@
 - **`--dry-run` prints the `bwrap` command line to stderr**, after the summary, like all other masen output, so the program's stdout stays untouched in every mode. The architecture doesn't name the stream; this is the plan's choice for 011.
 - **`hostrun` uses `x/term` for one terminal check.** 011 decides colour with `summary.UseColor`, which needs to know whether stderr is a terminal. `internal/term` doesn't export such a check, so 011 calls `golang.org/x/term.IsTerminal` (a module already required). The architecture now lists `x/term` among `hostrun`'s dependencies, with the colour check (40958e4); 011's follow-up is resolved.
 - **End-to-end tests come after the components**, split by topic into separate files (014 to 017). Each relies on the harness from 013 and adds its own helpers in its own file.
-- **Ids are numbered by creation, not by priority.** 018-ci-race and 019-profile-ipv6-brackets, added after the architecture update in 7a2fd96, were P3; 020-profile-ipv6-zone, added from 019's follow-up, was P4 next to 011; 021-ci-actions-node24 is P6 next to 012 and the end-to-end features.
+- **Ids are numbered by creation, not by priority.** 018-ci-race and 019-profile-ipv6-brackets, added after the architecture update in 7a2fd96, were P3; 020-profile-ipv6-zone, added from 019's follow-up, was P4 next to 011; 021-ci-actions-node24 is P7 next to the end-to-end features; 022-sandboxinit-controlling-terminal, added from 013's end-to-end finding, is P6, alone, and moved every other open feature to P7.
 - **How later features read `spec.Mount` (from 002's implementation).** The consumers of `spec.Mount` are 008-bwrap (arguments), 007-summary (display) and 011-hostrun-cli (`rw` paths for its checks). An earlier developer note named "plans 005 and 006" here; that was a numbering mistake, since 005-term and 006-connect don't use `spec`. The fields and conventions they must handle:
   - `/tmp`, `/run`, `/dev` and `/proc` are not in `Spec.Mounts`. 008 emits them before all other mounts; 007 lists them as fixed.
   - The default home is a mount with `Dest == Spec.Home`, origin default and mode `hide`. It stands for a writable empty tmpfs, not a read-only hidden folder: 008 emits `--tmpfs` and never a `--remount-ro` for it, as the architecture now states. An entry at `$HOME` replaces it as usual (`Replaced`).
@@ -179,9 +197,10 @@
 - **Bare IPv6 allow entries are refused by `profile`, by 019.** 003 accepted `::1` without brackets while 002 refused it. The architecture now requires `profile` and `spec` to apply the same rule, so the error names the profile's path. `profile` is closed, so the change is a new small feature, 019-profile-ipv6-brackets, in P3; 011 depends on it and tests the exit code.
 - **IPv6 zones in allow entries are refused, and `profile` changes to match `spec`, by 020.** 019 found that `profile` accepts `[fe80::1%eth0]` while `spec.ParseAllow` refuses it. `spec` is right: the proxy compares and dials canonical addresses, a zone has no meaning for it, and `fe80::/10` is filtered anyway. So `profile` changes, in the small feature 020-profile-ipv6-zone. 011 doesn't depend on it: until 020 is merged, such an entry is still refused, by `spec`, only without the profile's path.
 
-- **012-user-docs moves to P6, after 013.** The README must match the behaviour on `main`, and the run itself (exit codes, the pseudo-terminal, signals, the refused-request list) exists only once 013 is merged. 012 now depends on 013 instead of 011. P5 has only 013, because every other open feature depends on it.
-- **Node.js 20 deprecation in CI is a separate chore, 021, in P6.** GitHub Actions warns that `actions/checkout@v4` and `actions/setup-go@v5` run on the deprecated Node.js 20. The fix touches only `.github/workflows/ci.yml`, which 013 also edits in P5 (the `e2e` job), so 021 comes after 013 and updates both jobs at once. No other P6 feature touches the workflow.
+- **012-user-docs moves to P6, after 013.** The README must match the behaviour on `main`, and the run itself (exit codes, the pseudo-terminal, signals, the refused-request list) exists only once 013 is merged. 012 now depends on 013 instead of 011. P5 has only 013, because every other open feature depends on it. It later moved to P7, after 022, with the other features that follow 013 (see the 022 decision below).
+- **Node.js 20 deprecation in CI is a separate chore, 021, in P7.** GitHub Actions warns that `actions/checkout@v4` and `actions/setup-go@v5` run on the deprecated Node.js 20. The fix touches only `.github/workflows/ci.yml`, which 013 also edits in P5 (the `e2e` job), so 021 comes after 013 and updates both jobs at once. It keeps depending on 013 for that reason, even though it has nothing to do with the run. It also depends on 022, so its "first CI run after the merge passes" check runs against a green `e2e` job. No other P7 feature touches the workflow.
 - **Asynchronous state: wait, don't sample.** The rules are now in `docs/ARCHITECTURE.md` (*Testing scopes*, 40958e4), and `control`'s ordering contract covers `Started()` and `Done()`; Developers follow those, and this plan doesn't repeat them. History: 004's `TestConnectionCap` (fixed in dd93b86) and 010's `TestStartedSentBeforeLookup` (fixed in 0981c49; before, it failed about 1 in 4 full `-count=20` integration runs under parallel load; afterwards 5 such loops passed). 013's `run` applies the rule in production code.
+- **The controlling-terminal fix is 022, alone in P6 after 013; the CI `e2e` job is red in between.** 013's `TestTrueUnderPTY` fails under real bubblewrap (`masen: init: controlling terminal: operation not permitted`, exit 125). `internal/sandboxinit` is closed (010), and 013's plan keeps the failing test and leaves the fix to a new feature. So from 013's merge until 022's merge, the CI `e2e` job on `main` is expected red because of that one test; this is not a reason to hold or revert 013. While it lasts, the Planner's verification judges the End-to-end scope with that test as the only expected failure. 022 runs alone in P6 (the user's choice, over running it in parallel with 014, 015, 017 and 021): it turns `main`'s `e2e` job green before the rest starts, so every later end-to-end feature and the CI chore are built and verified against a green End-to-end scope, and a red `e2e` run after their merges points at them. All six remaining features (012, 014, 015, 016, 017, 021) are in P7 and depend on 022 as well as 013; 012 (documents terminal behaviour) and 016 (tests it, against the layout 022 records) need 022's result directly. 022 may change only `internal/sandboxinit/` (and `internal/bwrap/` within what the architecture allows); a fix that weakens `--new-session` goes to the Architect first.
 - **Resolver, dial and upstream failures (`502`) are not refusals** (architecture *Key decisions*, 40958e4). 013 doesn't list them, 012 documents it, and 015 tests it end to end.
 
 ## Closed features
@@ -194,7 +213,7 @@
 - 007-summary: done (merged in 10677fa)
 - 008-bwrap: done (merged in be1f178)
 - 009-proxy: done (merged in 764746b)
-- 010-sandboxinit: done (merged in bce6c36; flaky `TestStartedSentBeforeLookup` fixed on `main` in 0981c49, see *Decisions*)
+- 010-sandboxinit: done (merged in bce6c36; flaky `TestStartedSentBeforeLookup` fixed on `main` in 0981c49, see *Decisions*; controlling terminal under bubblewrap fixed by 022-sandboxinit-controlling-terminal)
 - 011-hostrun-cli: done (merged in dbc6fc8; the `run` stub in `internal/hostrun/run.go` is replaced by 013)
 - 018-ci-race: done (merged in d5d9f99; Race step verified green on GitHub in run 47786826465 for 4965644, see *Decisions*)
 - 019-profile-ipv6-brackets: done (merged in 9d526df; zone follow-up in 020-profile-ipv6-zone)
