@@ -39,35 +39,17 @@ func load(home, name, physicalCwd string, uid int) (Result, error) {
 		return Result{}, err
 	}
 	res := Result{Path: path}
-	if err := checkFolders(home, uid); err != nil {
+	c, err := readChecked(home, path, uid)
+	if err != nil {
 		return res, err
 	}
-	fd, err := unix.Open(path, unix.O_RDONLY|unix.O_NOFOLLOW|unix.O_CLOEXEC, 0)
-	switch {
-	case err == nil:
-	case errors.Is(err, unix.ENOENT):
+	if !c.exists {
 		if named {
 			return res, fmt.Errorf("profile %q not found: create %s", name, path)
 		}
 		return res, nil
-	case errors.Is(err, unix.ELOOP):
-		return res, &Refusal{path, "the profile is a symlink", "replace the symlink with a regular file"}
-	default:
-		return res, fmt.Errorf("%s: %w", path, err)
 	}
-	f := os.NewFile(uintptr(fd), path)
-	defer f.Close()
-	if err := checkFile(f, path, uid); err != nil {
-		return res, err
-	}
-	data, err := io.ReadAll(io.LimitReader(f, maxSize+1))
-	if err != nil {
-		return res, fmt.Errorf("%s: %w", path, err)
-	}
-	if len(data) > maxSize {
-		return res, &Refusal{path, fmt.Sprintf("the profile is larger than %d bytes", maxSize), "shorten the profile to 1 MiB or less"}
-	}
-	p, err := decode(bytes.NewReader(data))
+	p, err := decode(bytes.NewReader(c.data))
 	if err != nil {
 		return res, fmt.Errorf("%s: %w", path, err)
 	}
@@ -75,14 +57,105 @@ func load(home, name, physicalCwd string, uid int) (Result, error) {
 	return res, nil
 }
 
-func checkFile(f *os.File, path string, uid int) error {
-	var st unix.Stat_t
-	if err := unix.Fstat(int(f.Fd()), &st); err != nil {
-		return fmt.Errorf("%s: %w", path, err)
+// checked is what readChecked returns: the bytes of the profile, whether it
+// exists, and the device and inode of the descriptor that was read.
+type checked struct {
+	data     []byte
+	exists   bool
+	dev, ino uint64
+}
+
+// readChecked is the only function that opens a profile. Load uses it, and the
+// later ReadForEdit and Save (feature 033) must reuse it instead of opening
+// profiles themselves. In order it:
+//
+//  1. checks the folders up to $HOME;
+//  2. Lstats the path: missing returns exists false; a symlink is refused; any
+//     other type than a regular file (FIFO, socket, device, folder) is refused
+//     without being opened, because opening a FIFO without a writer blocks;
+//  3. opens it with O_NOFOLLOW|O_NONBLOCK|O_NOCTTY|O_CLOEXEC, so a path swapped
+//     for a FIFO or symlink after the Lstat cannot block or be followed;
+//  4. fstats the descriptor, which must be a regular file with the Lstat's
+//     device and inode, otherwise the profile "changed while being checked";
+//  5. applies the hardlink, owner and mode checks to the fstat result;
+//  6. clears O_NONBLOCK and reads through the 1 MiB limit.
+//
+// A missing file is not an error: the caller decides what that means.
+func readChecked(home, path string, uid int) (checked, error) {
+	if err := checkFolders(home, uid); err != nil {
+		return checked{}, err
 	}
+	var lst unix.Stat_t
+	if err := unix.Lstat(path, &lst); err != nil {
+		if errors.Is(err, unix.ENOENT) {
+			return checked{}, nil
+		}
+		return checked{}, fmt.Errorf("%s: %w", path, err)
+	}
+	switch lst.Mode & unix.S_IFMT {
+	case unix.S_IFREG:
+	case unix.S_IFLNK:
+		return checked{}, errSymlink(path)
+	default:
+		return checked{}, errNotRegular(path)
+	}
+	fd, err := unix.Open(path, unix.O_RDONLY|unix.O_NOFOLLOW|unix.O_NONBLOCK|unix.O_NOCTTY|unix.O_CLOEXEC, 0)
+	switch {
+	case err == nil:
+	case errors.Is(err, unix.ELOOP):
+		return checked{}, errSymlink(path)
+	case errors.Is(err, unix.ENOENT):
+		return checked{}, errChanged(path)
+	default:
+		return checked{}, fmt.Errorf("%s: %w", path, err)
+	}
+	f := os.NewFile(uintptr(fd), path)
+	defer f.Close()
+	var st unix.Stat_t
+	if err := unix.Fstat(fd, &st); err != nil {
+		return checked{}, fmt.Errorf("%s: %w", path, err)
+	}
+	if st.Mode&unix.S_IFMT != unix.S_IFREG || st.Dev != lst.Dev || st.Ino != lst.Ino {
+		return checked{}, errChanged(path)
+	}
+	if err := checkFile(&st, path, uid); err != nil {
+		return checked{}, err
+	}
+	flags, err := unix.FcntlInt(uintptr(fd), unix.F_GETFL, 0)
+	if err == nil {
+		_, err = unix.FcntlInt(uintptr(fd), unix.F_SETFL, flags&^unix.O_NONBLOCK)
+	}
+	if err != nil {
+		return checked{}, fmt.Errorf("%s: %w", path, err)
+	}
+	data, err := io.ReadAll(io.LimitReader(f, maxSize+1))
+	if err != nil {
+		return checked{}, fmt.Errorf("%s: %w", path, err)
+	}
+	if len(data) > maxSize {
+		return checked{}, &Refusal{path, fmt.Sprintf("the profile is larger than %d bytes", maxSize), "shorten the profile to 1 MiB or less"}
+	}
+	return checked{data: data, exists: true, dev: uint64(st.Dev), ino: uint64(st.Ino)}, nil
+}
+
+func errSymlink(path string) error {
+	return &Refusal{path, "the profile is a symlink", "replace the symlink with a regular file"}
+}
+
+func errNotRegular(path string) error {
+	return &Refusal{path, "the profile is not a regular file", "replace it with a regular file"}
+}
+
+func errChanged(path string) error {
+	return &Refusal{path, "the profile changed while being checked", "check the file and run masen again"}
+}
+
+// checkFile applies the hardlink, owner and mode checks to the fstat result of
+// the opened profile.
+func checkFile(st *unix.Stat_t, path string, uid int) error {
 	switch {
 	case st.Mode&unix.S_IFMT != unix.S_IFREG:
-		return &Refusal{path, "the profile is not a regular file", "replace it with a regular file"}
+		return errNotRegular(path)
 	case st.Nlink != 1:
 		return &Refusal{path, "the profile has more than one hardlink", "remove the extra hardlink"}
 	case int(st.Uid) != uid:

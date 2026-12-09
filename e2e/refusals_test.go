@@ -12,6 +12,7 @@ import (
 	"testing"
 
 	"github.com/r4d01/masen/internal/profile"
+	"golang.org/x/sys/unix"
 )
 
 // refRun runs masen like runOptsIn, but in the folder dir instead of the
@@ -254,6 +255,24 @@ func TestRefUnsafeCurrentFolders(t *testing.T) {
 			if d != "/" && !strings.Contains(r.Stderr, d) {
 				t.Errorf("stderr does not name %s:\n%s", d, r.Stderr)
 			}
+			sameListing(t, e.Home, before)
+		})
+	}
+}
+
+// TestRefFIFOProfile: a FIFO as the profile is refused without being opened,
+// so masen neither hangs nor reads it. A hang fails through run's time limit.
+func TestRefFIFOProfile(t *testing.T) {
+	for _, m := range refProfileModes {
+		t.Run(m.name, func(t *testing.T) {
+			e := newEnv(t)
+			path, args := m.path(e)
+			if err := unix.Mkfifo(path, 0o644); err != nil {
+				t.Fatal(err)
+			}
+			before := listing(t, e.Home)
+			r := run(t, e, append([]string{"--dry-run"}, args...)...)
+			refWantRefused(t, r, path, "not a regular file", "replace it with a regular file")
 			sameListing(t, e.Home, before)
 		})
 	}
