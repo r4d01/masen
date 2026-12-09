@@ -2,6 +2,7 @@ package hostrun
 
 import (
 	"bytes"
+	"errors"
 	"os"
 	"path/filepath"
 	"strings"
@@ -15,6 +16,7 @@ type env struct {
 	d               deps
 	out, errb       *bytes.Buffer
 	runs            []runConfig
+	edits           []editConfig
 	overlay         []bool
 	bwrap, masen    string
 	environ         []string
@@ -52,6 +54,7 @@ func newEnv(t *testing.T) *env {
 		stdout:       e.out,
 		stderr:       e.errb,
 		run:          func(c runConfig) int { e.runs = append(e.runs, c); return 7 },
+		edit:         func(c editConfig) int { e.edits = append(e.edits, c); return 9 },
 	}
 	return e
 }
@@ -337,5 +340,62 @@ func TestColor(t *testing.T) {
 	e.main("--dry-run", "true")
 	if strings.Contains(e.errb.String(), "\x1b[") {
 		t.Error("colour with NO_COLOR")
+	}
+}
+
+func TestEditUsageErrors(t *testing.T) {
+	for _, args := range [][]string{
+		{"--edit", "--mount", "x"}, {"--edit", "--dry-run"}, {"--edit", "--dry-run=false"}, {"--edit", "ls"},
+	} {
+		e := newEnv(t)
+		e.wantErr(t, e.main(args...), "masen: --edit takes only --profile\nusage: masen")
+		if len(e.edits) != 0 {
+			t.Errorf("%q reached edit", args)
+		}
+	}
+	e := newEnv(t)
+	e.wantErr(t, e.main("--edit", "--profile", "../x"), "usage: masen")
+	if len(e.edits) != 0 {
+		t.Error("bad profile name reached edit")
+	}
+}
+
+func TestEditDispatch(t *testing.T) {
+	e := newEnv(t)
+	e.d.getenv = func(k string) string {
+		if k == "HOME" {
+			return e.proj // the run refuses this folder as the current one
+		}
+		return ""
+	}
+	e.d.lookupBwrap = func() (string, error) { t.Error("lookupBwrap called"); return "", nil }
+	e.d.executable = func() (string, error) { t.Error("executable called"); return "", nil }
+	e.d.physicalCwd = func() (string, error) { return e.proj, nil }
+	if c := e.main("--edit"); c != 9 {
+		t.Fatalf("exit = %d; stderr:\n%s", c, e.errb)
+	}
+	if len(e.edits) != 1 || e.edits[0] != (editConfig{Home: e.proj, Cwd: e.proj}) || len(e.runs) != 0 {
+		t.Errorf("edits = %+v, runs = %d", e.edits, len(e.runs))
+	}
+
+	e = newEnv(t)
+	e.d.physicalCwd = func() (string, error) { t.Error("physicalCwd called"); return "", errors.New("x") }
+	if c := e.main("--edit", "--profile", "p"); c != 9 {
+		t.Fatalf("exit = %d; stderr:\n%s", c, e.errb)
+	}
+	if e.edits[0] != (editConfig{Home: e.home, Name: "p"}) {
+		t.Errorf("config = %+v", e.edits[0])
+	}
+}
+
+func TestEditHelp(t *testing.T) {
+	for _, args := range [][]string{{"-h", "--edit"}, {"--edit", "-h"}} {
+		e := newEnv(t)
+		if c := e.main(args...); c != 0 || len(e.edits) != 0 {
+			t.Errorf("%q exit = %d", args, c)
+		}
+		if !strings.Contains(e.out.String(), "       masen --edit [--profile NAME]\n") || e.errb.Len() != 0 {
+			t.Errorf("stdout %q stderr %q", e.out, e.errb)
+		}
 	}
 }

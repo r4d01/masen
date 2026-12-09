@@ -29,6 +29,7 @@ type deps struct {
 	stderrIsTerminal bool
 	stdout, stderr   io.Writer
 	run              func(runConfig) int
+	edit             func(editConfig) int
 }
 
 // Main runs the role and returns the exit code.
@@ -50,6 +51,7 @@ func Main(args []string) int {
 		stdout:           os.Stdout,
 		stderr:           os.Stderr,
 		run:              run,
+		edit:             edit,
 	})
 }
 
@@ -81,6 +83,15 @@ func main(args []string, d deps) int {
 			return fail(err)
 		}
 	}
+	if opts.edit {
+		cfg := editConfig{Home: home, Name: opts.profile}
+		if opts.profile == "" {
+			if cfg.Cwd, err = d.physicalCwd(); err != nil {
+				return fail(fmt.Errorf("cannot find the current folder: %v", err))
+			}
+		}
+		return d.edit(cfg)
+	}
 	cwd, err := d.physicalCwd()
 	if err != nil {
 		return fail(fmt.Errorf("cannot find the current folder: %v", err))
@@ -105,9 +116,7 @@ func main(args []string, d deps) int {
 		Env:     d.environ(),
 		Masen:   masen,
 	}
-	for _, m := range res.Profile.Mounts {
-		in.Profile = append(in.Profile, spec.MountEntry{Path: m.Path, Mode: spec.Mode(m.Mode)})
-	}
+	in.Profile = specMounts(res.Profile.Mounts)
 	sp, err := spec.Build(in)
 	if err != nil {
 		return fail(err)
@@ -146,4 +155,13 @@ func main(args []string, d deps) int {
 		return 0
 	}
 	return d.run(runConfig{Bwrap: bwrapPath, Argv: argv, Files: files, Spec: sp, Color: color})
+}
+
+// specMounts maps a profile's mounts to spec entries.
+func specMounts(mounts []profile.Mount) []spec.MountEntry {
+	var out []spec.MountEntry
+	for _, m := range mounts {
+		out = append(out, spec.MountEntry{Path: m.Path, Mode: spec.Mode(m.Mode)})
+	}
+	return out
 }

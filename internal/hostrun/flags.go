@@ -11,6 +11,7 @@ import (
 )
 
 const usageText = `usage: masen [--profile NAME] [--mount PATH[:MODE]]... [--dry-run] PROGRAM [ARGS...]
+       masen --edit [--profile NAME]
 
 Run PROGRAM in a sandbox.
 
@@ -19,6 +20,8 @@ options:
   --mount PATH[:MODE]  add a mount; MODE is hide, ro (default), overlay or rw
   --dry-run            run every check, print the summary and the bwrap
                        command line, and exit without starting anything
+  --edit               edit the profile (named, or the current folder's) in
+                       $VISUAL or $EDITOR
   -h, --help           show this help
 `
 
@@ -39,6 +42,7 @@ type options struct {
 	profile string
 	mounts  []spec.MountEntry
 	dryRun  bool
+	edit    bool
 	program []string
 }
 
@@ -54,8 +58,17 @@ func parseFlags(args []string) (options, error) {
 	fs.StringVar(&o.profile, "profile", "", "")
 	fs.Var(&mounts, "mount", "")
 	fs.BoolVar(&o.dryRun, "dry-run", false, "")
+	fs.BoolVar(&o.edit, "edit", false, "")
 	if err := fs.Parse(args); err != nil {
 		return o, err
+	}
+	if o.edit {
+		dry := false
+		fs.Visit(func(f *flag.Flag) { dry = dry || f.Name == "dry-run" })
+		if len(mounts) > 0 || dry || fs.NArg() > 0 {
+			return o, errors.New("--edit takes only --profile")
+		}
+		return o, nil
 	}
 	o.program = fs.Args()
 	if len(o.program) == 0 {
