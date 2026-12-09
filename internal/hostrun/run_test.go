@@ -1,6 +1,7 @@
 package hostrun
 
 import (
+	"fmt"
 	"io"
 	"net"
 	"os"
@@ -42,6 +43,45 @@ func TestToSummaryRefusedConns(t *testing.T) {
 	}
 	if got, _ := toSummary(nil, 0, 0); len(got) != 0 {
 		t.Errorf("zero adds nothing: %+v", got)
+	}
+}
+
+func proxyList(n int) []proxy.Refusal {
+	l := make([]proxy.Refusal, n)
+	for i := range l {
+		l[i] = proxy.Refusal{Method: "GET", Host: fmt.Sprintf("h%d.example", i), Port: 80, Reason: "not allowed", Count: 2}
+	}
+	return l
+}
+
+func TestToSummaryCapWithControl(t *testing.T) {
+	got, others := toSummary(proxyList(100), 3, 5)
+	if len(got) != 100 {
+		t.Fatalf("len = %d, want 100", len(got))
+	}
+	last := got[99]
+	if last.Method != "-" || last.Host != "control channel" || last.Count != 5 {
+		t.Errorf("last = %+v", last)
+	}
+	if others != 3+2 {
+		t.Errorf("others = %d, want 5 (dropped entry's count added)", others)
+	}
+	if got[98].Host != "h98.example" {
+		t.Errorf("entry 98 = %+v", got[98])
+	}
+}
+
+func TestToSummaryBelowCap(t *testing.T) {
+	got, others := toSummary(proxyList(99), 1, 5)
+	if len(got) != 100 || others != 1 || got[99].Count != 5 || got[98].Host != "h98.example" {
+		t.Errorf("len %d others %d last %+v", len(got), others, got[len(got)-1])
+	}
+}
+
+func TestToSummaryCapWithoutControl(t *testing.T) {
+	got, others := toSummary(proxyList(100), 0, 0)
+	if len(got) != 100 || others != 0 {
+		t.Errorf("len %d others %d", len(got), others)
 	}
 }
 
