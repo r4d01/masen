@@ -19,12 +19,13 @@ import "fmt"
 // Mode is how a path is shown inside the sandbox.
 type Mode string
 
-// The four mount modes.
+// The five mount modes.
 const (
 	ModeHide    Mode = "hide"
 	ModeRO      Mode = "ro"
 	ModeOverlay Mode = "overlay"
 	ModeRW      Mode = "rw"
+	ModeDev     Mode = "dev" // device nodes only
 )
 
 // ParseMode parses a mode name. The empty string means ro.
@@ -32,10 +33,10 @@ func ParseMode(s string) (Mode, error) {
 	switch Mode(s) {
 	case "":
 		return ModeRO, nil
-	case ModeHide, ModeRO, ModeOverlay, ModeRW:
+	case ModeHide, ModeRO, ModeOverlay, ModeRW, ModeDev:
 		return Mode(s), nil
 	}
-	return "", fmt.Errorf("unknown mount mode %q (use hide, ro, overlay or rw)", s)
+	return "", fmt.Errorf("unknown mount mode %q (use hide, ro, overlay, rw or dev)", s)
 }
 
 // Writable reports whether the agent can change the mount's content on the
@@ -94,6 +95,8 @@ type Mount struct {
 	Dir       bool   // the source is a folder
 	Symlink   string // when set, recreate Dest as a symlink to this target (default /bin and similar)
 	Socket    bool   // the source is a Unix socket
+	Device    bool   // the source is a device node (mode dev)
+	Block     bool   // the device is a block device
 	Replaced  bool   // replaces a default mount at the same path
 	SelfBind  bool   // rename protection: bind Dest onto itself; Mode is the writable parent's mode
 	Hidden    bool   // from the built-in hidden /etc list

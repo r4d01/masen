@@ -143,12 +143,12 @@ func wantErr(t *testing.T, err error, parts ...string) {
 }
 
 func TestParseMode(t *testing.T) {
-	for in, want := range map[string]Mode{"": ModeRO, "ro": ModeRO, "rw": ModeRW, "hide": ModeHide, "overlay": ModeOverlay} {
+	for in, want := range map[string]Mode{"": ModeRO, "ro": ModeRO, "rw": ModeRW, "hide": ModeHide, "overlay": ModeOverlay, "dev": ModeDev} {
 		if got, err := ParseMode(in); err != nil || got != want {
 			t.Errorf("%q: %v %v", in, got, err)
 		}
 	}
-	for _, in := range []string{"RW", "rw ", "write", "bind"} {
+	for _, in := range []string{"RW", "rw ", "write", "bind", "Dev"} {
 		if _, err := ParseMode(in); err == nil {
 			t.Errorf("%q accepted", in)
 		}

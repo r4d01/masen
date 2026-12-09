@@ -1,0 +1,317 @@
+package profile
+
+import (
+	"os"
+	"regexp"
+	"strings"
+	"testing"
+
+	"github.com/r4d01/masen/internal/spec"
+)
+
+// subsets returns every non-empty subset of names, in order.
+func subsets(names []string) [][]string {
+	var out [][]string
+	for mask := 1; mask < 1<<len(names); mask++ {
+		var s []string
+		for i, n := range names {
+			if mask&(1<<i) != 0 {
+				s = append(s, n)
+			}
+		}
+		out = append(out, s)
+	}
+	return out
+}
+
+func starterNames() []string {
+	var n []string
+	for _, s := range Starters() {
+		n = append(n, s.Name)
+	}
+	return n
+}
+
+func single(t *testing.T, name string) Profile {
+	t.Helper()
+	p, err := Parse(StarterText("x", "", []string{name}))
+	if err != nil {
+		t.Fatal(err)
+	}
+	return p
+}
+
+func TestStartersOrderAndFlags(t *testing.T) {
+	s := Starters()
+	if len(s) != 2 || s[0].Name != "Claude" || s[1].Name != "Codex" {
+		t.Fatalf("starters: %+v", s)
+	}
+	for _, x := range s {
+		if x.Verified {
+			t.Errorf("%s is verified", x.Name)
+		}
+	}
+	s[0].Mounts[0].Path = "changed"
+	if Starters()[0].Mounts[0].Path == "changed" {
+		t.Error("Starters returns shared data")
+	}
+}
+
+func TestStarterContent(t *testing.T) {
+	for _, s := range Starters() {
+		for _, m := range s.Mounts {
+			if !strings.HasPrefix(m.Path, "~/") {
+				t.Errorf("%s: path %q is not a ~ path", s.Name, m.Path)
+			}
+			if m.Mode == "dev" || !ValidMode(m.Mode) {
+				t.Errorf("%s: mode %q", s.Name, m.Mode)
+			}
+			if m.Comment == "" || (m.Adapt && !strings.HasSuffix(m.Comment, "adapt")) {
+				t.Errorf("%s: comment of %s: %q", s.Name, m.Path, m.Comment)
+			}
+		}
+		for _, a := range s.Allow {
+			if a.Comment == "" {
+				t.Errorf("%s: allow %s has no comment", s.Name, a.Value)
+			}
+		}
+		for _, e := range s.Env {
+			if e.Comment == "" {
+				t.Errorf("%s: env %s has no comment", s.Name, e.Value)
+			}
+			if strings.Contains(e.Value, "=") {
+				t.Errorf("%s: env %q holds a value", s.Name, e.Value)
+			}
+		}
+	}
+	// No two starters give one path different modes.
+	for _, a := range Starters() {
+		for _, b := range Starters() {
+			for _, ma := range a.Mounts {
+				for _, mb := range b.Mounts {
+					if ma.Path == mb.Path && ma.Mode != mb.Mode {
+						t.Errorf("%s and %s: %s is %s and %s", a.Name, b.Name, ma.Path, ma.Mode, mb.Mode)
+					}
+				}
+			}
+		}
+	}
+}
+
+func TestStarterTextCombinations(t *testing.T) {
+	cwds := []struct{ name, cwd string }{
+		{"agents", "/ignored"}, {"", "/home/you/p"}, {"", "/home/you/a\nmounts: {x: rw}"},
+	}
+	all := Starters()
+	for _, sub := range subsets(starterNames()) {
+		for _, c := range cwds {
+			text := string(StarterText(c.name, c.cwd, sub))
+			p, err := Parse([]byte(text))
+			if err != nil {
+				t.Fatalf("%v %q: %v\n%s", sub, c.cwd, err, text)
+			}
+			var entries []spec.MountEntry
+			for _, m := range p.Mounts {
+				entries = append(entries, spec.MountEntry{Path: m.Path, Mode: spec.Mode(m.Mode)})
+			}
+			if err := spec.Check(entries, p.Allow, p.Env, "/home/you"); err != nil {
+				t.Errorf("%v: spec.Check: %v", sub, err)
+			}
+
+			// Ordered union without duplicates.
+			var wantM Mounts
+			var wantA, wantE []string
+			seen := map[string]bool{}
+			add := func(k string) bool {
+				if seen[k] {
+					return false
+				}
+				seen[k] = true
+				return true
+			}
+			for _, name := range sub {
+				for _, s := range all {
+					if s.Name != name {
+						continue
+					}
+					for _, m := range s.Mounts {
+						if add("m" + m.Path) {
+							wantM = append(wantM, Mount{m.Path, m.Mode})
+						}
+					}
+					for _, a := range s.Allow {
+						if add("a" + a.Value) {
+							wantA = append(wantA, a.Value)
+						}
+					}
+					for _, e := range s.Env {
+						if !e.Commented && add("e"+e.Value) {
+							wantE = append(wantE, e.Value)
+						}
+					}
+				}
+			}
+			if len(p.Mounts) != len(wantM) {
+				t.Fatalf("%v: mounts %+v want %+v", sub, p.Mounts, wantM)
+			}
+			for i := range wantM {
+				if p.Mounts[i] != wantM[i] {
+					t.Errorf("%v: mount %d: %+v want %+v", sub, i, p.Mounts[i], wantM[i])
+				}
+			}
+			if strings.Join(p.Allow, ",") != strings.Join(wantA, ",") || strings.Join(p.Env, ",") != strings.Join(wantE, ",") {
+				t.Errorf("%v: allow %v env %v; want %v %v", sub, p.Allow, p.Env, wantA, wantE)
+			}
+
+			// Header and comments.
+			lines := strings.Split(text, "\n")
+			if c.name != "" && lines[0] != "# masen profile "+c.name {
+				t.Errorf("header: %q", lines[0])
+			}
+			if c.name == "" && (!strings.HasPrefix(lines[0], "# masen profile for ") || !strings.HasPrefix(lines[1], "# (the file name")) {
+				t.Errorf("header: %q", lines[:2])
+			}
+			head := text[:strings.Index(text, "\nmounts:\n")]
+			if !strings.Contains(head, "UNVERIFIED") {
+				t.Errorf("%v: no UNVERIFIED", sub)
+			}
+			adapt := false
+			for _, name := range sub {
+				if !strings.Contains(head, name+" (") || !regexp.MustCompile(`UNVERIFIED: [^\n]*\b`+name+`\b`).MatchString(head) {
+					t.Errorf("%v: header does not name %s", sub, name)
+				}
+				for _, s := range all {
+					for _, m := range s.Mounts {
+						if s.Name == name && m.Adapt {
+							adapt = true
+						}
+					}
+				}
+			}
+			if adapt != strings.Contains(head, `"adapt"`) {
+				t.Errorf("%v: adapt lines %v", sub, adapt)
+			}
+			for _, l := range lines[1:] {
+				if l == "" || strings.HasPrefix(l, "#") || strings.HasSuffix(l, ":") && !strings.HasPrefix(l, " ") {
+					continue
+				}
+				if !strings.Contains(l, " # ") {
+					t.Errorf("%v: line without comment: %q", sub, l)
+				}
+			}
+		}
+	}
+}
+
+func TestStarterTextSharedAndCommentedKey(t *testing.T) {
+	// Claude alone: env has an active entry. Codex alone: env is commented out.
+	codex := string(StarterText("x", "", []string{"Codex"}))
+	if !strings.Contains(codex, "\n#env:\n") || strings.Contains(codex, "\nenv:\n") {
+		t.Errorf("Codex env key:\n%s", codex)
+	}
+	if !strings.Contains(string(StarterText("x", "", []string{"Claude"})), "\nenv:\n") {
+		t.Error("Claude env key not active")
+	}
+}
+
+func TestRenderSharedEntries(t *testing.T) {
+	a := Starter{Name: "A", Title: "Tool A",
+		Mounts: []MountLine{{"~/shared", "ro", "x", false}, {"~/a", "rw", "x", false}},
+		Allow:  []AllowLine{{"h.example", "x"}},
+		Env:    []EnvLine{{"TOK", "x", true}}}
+	b := Starter{Name: "B", Title: "Tool B", Verified: true,
+		Mounts: []MountLine{{"~/shared", "ro", "x", false}},
+		Allow:  []AllowLine{{"h.example", "x"}, {"i.example", "x"}},
+		Env:    []EnvLine{{"TOK", "x", true}}}
+	text := string(render([]Starter{a, b}, "n", ""))
+	for _, w := range []string{"# ~/shared: ro", "(listed under A)", "# - h.example", "#env:"} {
+		if !strings.Contains(text, w) {
+			t.Errorf("missing %q:\n%s", w, text)
+		}
+	}
+	if strings.Contains(text, "UNVERIFIED: A and B") || !strings.Contains(text, "UNVERIFIED: A has not") {
+		t.Errorf("unverified line:\n%s", text)
+	}
+	if strings.Contains(text, `"adapt"`) {
+		t.Errorf("adapt lines without Adapt entries:\n%s", text)
+	}
+	p, err := Parse([]byte(text))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(p.Mounts) != 2 || len(p.Allow) != 2 || len(p.Env) != 0 {
+		t.Errorf("decoded: %+v", p)
+	}
+}
+
+func mustPanic(t *testing.T, what string, f func()) {
+	t.Helper()
+	defer func() {
+		if recover() == nil {
+			t.Errorf("%s: no panic", what)
+		}
+	}()
+	f()
+}
+
+func TestStarterTextPanics(t *testing.T) {
+	mustPanic(t, "empty", func() { StarterText("x", "", nil) })
+	mustPanic(t, "unknown", func() { StarterText("x", "", []string{"Nope"}) })
+	mustPanic(t, "conflict", func() {
+		render([]Starter{
+			{Name: "A", Mounts: []MountLine{{"~/p", "ro", "x", false}}},
+			{Name: "B", Mounts: []MountLine{{"~/p", "rw", "x", false}}},
+		}, "n", "")
+	})
+}
+
+// readmeBlock returns the first yaml block after the line starting with marker.
+func readmeBlock(t *testing.T, marker string) string {
+	t.Helper()
+	data, err := os.ReadFile("../../README.md")
+	if err != nil {
+		t.Fatal(err)
+	}
+	lines := strings.Split(string(data), "\n")
+	for i, l := range lines {
+		if !strings.HasPrefix(l, marker) {
+			continue
+		}
+		for j := i + 1; j < len(lines); j++ {
+			if lines[j] == "```yaml" {
+				var b []string
+				for k := j + 1; k < len(lines) && lines[k] != "```"; k++ {
+					b = append(b, lines[k])
+				}
+				return strings.Join(b, "\n") + "\n"
+			}
+		}
+		t.Fatalf("README section \"Running coding agents\": no yaml block after %q", marker)
+	}
+	t.Fatalf("README section \"Running coding agents\": no line starting with %q", marker)
+	return ""
+}
+
+func TestStartersMatchREADME(t *testing.T) {
+	for marker, name := range map[string]string{"**Claude Code.**": "Claude", "**Codex.**": "Codex"} {
+		r, err := Parse([]byte(readmeBlock(t, marker)))
+		if err != nil {
+			t.Fatalf("%s: README block: %v", name, err)
+		}
+		s := single(t, name)
+		if len(r.Mounts) != len(s.Mounts) {
+			t.Fatalf("%s: mounts README %+v starter %+v", name, r.Mounts, s.Mounts)
+		}
+		for i := range r.Mounts {
+			if r.Mounts[i] != s.Mounts[i] {
+				t.Errorf("%s: mount %d: README %+v starter %+v", name, i, r.Mounts[i], s.Mounts[i])
+			}
+		}
+		if strings.Join(r.Allow, ",") != strings.Join(s.Allow, ",") {
+			t.Errorf("%s: allow README %v starter %v", name, r.Allow, s.Allow)
+		}
+		if strings.Join(r.Env, ",") != strings.Join(s.Env, ",") {
+			t.Errorf("%s: env README %v starter %v", name, r.Env, s.Env)
+		}
+	}
+}

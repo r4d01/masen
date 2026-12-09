@@ -34,6 +34,9 @@ func TestCheck(t *testing.T) {
 		{name: "rel dotdot proc", mounts: []MountEntry{m("../../proc", "")}, home: "/home/u"},
 		{name: "missing path", mounts: []MountEntry{m("/does/not/exist", "rw")}, home: "/home/u"},
 		{name: "next to refused", mounts: []MountEntry{m("/dev/kvm", ""), m("/run/user/1000/x", ""), m("/tmp/x", "")}, home: "/home/u"},
+		{name: "dev anywhere", mounts: []MountEntry{m("~/x", ModeDev), m("/dev/ttyACM0", ModeDev)}, home: "/home/u"},
+		{name: "dev null dev", mounts: []MountEntry{m("/dev/null", ModeDev)}, home: "/home/u", want: "refused (/dev/null)"},
+		{name: "dev dotted", mounts: []MountEntry{m("/dev/./null", ModeRO)}, home: "/home/u", want: "refused (/dev/null)"},
 		{name: "relative home", home: "home/u", want: "not an absolute path"},
 	}
 	for _, tc := range tests {

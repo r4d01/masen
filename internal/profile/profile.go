@@ -21,7 +21,7 @@ import (
 // Mount is one entry of the profile's mounts mapping.
 type Mount struct {
 	Path string
-	Mode string // one of hide, ro, overlay, rw; never empty after decoding
+	Mode string // one of hide, ro, overlay, rw, dev; never empty after decoding
 }
 
 // Mounts keeps the order of the file.
@@ -37,10 +37,10 @@ type Profile struct {
 var envNameRE = regexp.MustCompile(`^[A-Za-z_][A-Za-z0-9_]*$`)
 var hostRE = regexp.MustCompile(`^[A-Za-z0-9]([A-Za-z0-9._-]*[A-Za-z0-9])?\.?$`)
 
-// ValidMode reports whether m is one of the four mount modes.
+// ValidMode reports whether m is one of the five mount modes.
 func ValidMode(m string) bool {
 	switch m {
-	case "hide", "ro", "overlay", "rw":
+	case "hide", "ro", "overlay", "rw", "dev":
 		return true
 	}
 	return false
@@ -88,7 +88,7 @@ func (p *Profile) validate() error {
 		if m.Mode == "" {
 			p.Mounts[i].Mode = "ro"
 		} else if !ValidMode(m.Mode) {
-			return fmt.Errorf("mounts: mode %q of %q is not one of hide, ro, overlay, rw", m.Mode, m.Path)
+			return fmt.Errorf("mounts: mode %q of %q is not one of hide, ro, overlay, rw, dev", m.Mode, m.Path)
 		}
 	}
 	for _, a := range p.Allow {

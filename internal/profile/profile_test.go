@@ -118,6 +118,7 @@ mounts:
   ~/.cache: overlay
   out:
   ~/w: rw
+  /dev/ttyACM0: dev
 allow:
   - github.com
   - "github.com:22"
@@ -131,7 +132,7 @@ env: [GOFLAGS, _X1]
 	if err != nil || !r.Found {
 		t.Fatal(r, err)
 	}
-	want := Mounts{{"~/go/pkg/mod", "ro"}, {".env", "hide"}, {"~/.cache", "overlay"}, {"out", "ro"}, {"~/w", "rw"}}
+	want := Mounts{{"~/go/pkg/mod", "ro"}, {".env", "hide"}, {"~/.cache", "overlay"}, {"out", "ro"}, {"~/w", "rw"}, {"/dev/ttyACM0", "dev"}}
 	if len(r.Profile.Mounts) != len(want) {
 		t.Fatalf("mounts %v", r.Profile.Mounts)
 	}
@@ -323,6 +324,7 @@ func TestDecodeErrors(t *testing.T) {
 		"empty second":    "allow: [a.com]\n---\n",
 		"bad mode":        "mounts:\n  a: rwx\n",
 		"mode case":       "mounts:\n  a: RO\n",
+		"mode case dev":   "mounts:\n  a: Dev\n",
 		"mode not scalar": "mounts:\n  a: [ro]\n",
 		"mounts a list":   "mounts: [a]\n",
 		"empty path":      "mounts:\n  \"\": ro\n",

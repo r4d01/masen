@@ -64,3 +64,12 @@ func TestTemplateBody(t *testing.T) {
 		}
 	}
 }
+
+func TestTemplateFiveModes(t *testing.T) {
+	got := string(Template("x", ""))
+	for _, w := range []string{"hide (", "ro (", "overlay (", "rw (", "dev (device nodes only, e.g. /dev/ttyACM0", "#  /dev/ttyACM0: dev"} {
+		if !strings.Contains(got, w) {
+			t.Errorf("template lacks %q", w)
+		}
+	}
+}
