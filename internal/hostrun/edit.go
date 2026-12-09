@@ -97,16 +97,19 @@ func editWith(cfg editConfig, env editEnv) (code int) {
 		return 125
 	}
 	keep := false
-	defer func() {
-		if !keep {
-			os.RemoveAll(dir)
-		}
-	}()
 
 	// Caught from here until masen exits; never restored, never ignored.
 	sigs := make(chan os.Signal, 8)
 	env.notify(sigs, syscall.SIGINT, syscall.SIGQUIT, syscall.SIGTERM, syscall.SIGHUP)
 	defer env.stopNotify(sigs)
+	// Registered after stopNotify, so it runs first: the signals stay caught
+	// until the folder is gone. Nothing between MkdirTemp and here can return
+	// or panic; keep it that way, or the folder leaks.
+	defer func() {
+		if !keep {
+			os.RemoveAll(dir)
+		}
+	}()
 
 	copyPath := filepath.Join(dir, filepath.Base(orig.Path))
 	if err := writeCopy(copyPath, initial); err != nil {
