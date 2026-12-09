@@ -1,6 +1,7 @@
 package spec
 
 import (
+	"errors"
 	"fmt"
 	"io/fs"
 	"os"
@@ -8,54 +9,102 @@ import (
 	"strings"
 )
 
-// link is a symlink found on the way to a configured path.
+// link is a symlink met while resolving a configured path.
 type link struct {
-	lit    string // its path as written (clean, absolute)
+	lit    string // its path as written (clean, absolute); empty for a link met inside a target
 	phys   string // its place on the host: resolved parent plus name
 	target string
 }
 
-// walk Lstats every component of p from "/", failing if one is missing, and
-// returns the symlinks on the way (including p itself).
-func walk(f fsys, p string) ([]link, error) {
-	var links []link
-	cur := "/"
+// maxLinks is the number of symlinks one resolution may follow (as Linux).
+const maxLinks = 40
+
+// part is a path component still to be resolved. orig marks the components of
+// the configured path itself, as opposed to those of a link's target.
+type part struct {
+	name string
+	orig bool
+}
+
+func parts(p string, orig bool) []part {
+	var out []part
 	for _, c := range strings.Split(p, "/") {
-		if c == "" {
+		out = append(out, part{c, orig})
+	}
+	return out
+}
+
+// resolve walks the absolute, clean path p component by component, using only
+// Lstat and Readlink on already resolved paths. It returns the final resolved
+// path, its Lstat result and every symlink met, including those inside
+// targets and in chains.
+func resolve(f fsys, p string) (string, fs.FileInfo, []link, error) {
+	var links []link
+	resolved, lit := "/", "/"
+	rest := parts(p, true)
+	hops := 0
+	for len(rest) > 0 {
+		c := rest[0]
+		rest = rest[1:]
+		if c.orig {
+			lit = path.Join(lit, c.name)
+		}
+		switch c.name {
+		case "", ".":
+			continue
+		case "..":
+			resolved = path.Dir(resolved)
 			continue
 		}
-		next := path.Join(cur, c)
+		next := path.Join(resolved, c.name)
 		fi, err := f.Lstat(next)
 		if err != nil {
 			if os.IsNotExist(err) {
-				return nil, fmt.Errorf("%s does not exist", next)
+				return "", nil, nil, fmt.Errorf("%s does not exist", next)
 			}
-			return nil, err
+			return "", nil, nil, err
 		}
-		if fi.Mode()&fs.ModeSymlink != 0 {
-			parent, err := f.EvalSymlinks(cur)
-			if err != nil {
-				return nil, err
-			}
-			t, err := f.Readlink(next)
-			if err != nil {
-				return nil, err
-			}
-			links = append(links, link{lit: next, phys: path.Join(parent, c), target: t})
+		if fi.Mode()&fs.ModeSymlink == 0 {
+			resolved = next
+			continue
 		}
-		cur = next
+		if hops++; hops > maxLinks {
+			return "", nil, nil, errors.New("too many levels of symbolic links")
+		}
+		t, err := f.Readlink(next)
+		if err != nil {
+			return "", nil, nil, err
+		}
+		l := link{phys: next, target: t}
+		if c.orig {
+			l.lit = lit
+		}
+		links = append(links, l)
+		if path.IsAbs(t) {
+			resolved = "/"
+		}
+		rest = append(parts(t, false), rest...)
 	}
-	return links, nil
+	fi, err := f.Lstat(resolved)
+	if err != nil {
+		return "", nil, nil, err
+	}
+	return resolved, fi, links, nil
 }
 
 // checkLinks refuses a symlink that lies inside one of the writable roots,
-// because the agent could have planted it.
-func checkLinks(entry string, links []link, roots []string) error {
+// because the agent could have planted it. dest is the entry's configured
+// path, named for links met inside a target.
+func checkLinks(entry, dest string, links []link, roots []string) error {
 	for _, l := range links {
 		for _, r := range roots {
-			if inside(l.lit, r) || inside(l.phys, r) {
+			switch {
+			case l.lit != "" && (inside(l.lit, r) || inside(l.phys, r)):
 				return fmt.Errorf("%s: %s is a symlink to %s inside the writable folder %s; "+
 					"remove the symlink or mount the target path directly", entry, l.lit, l.target, r)
+			case l.lit == "" && inside(l.phys, r):
+				return fmt.Errorf("%s: %s (reached through %s) is a symlink to %s inside the writable folder %s; "+
+					"remove the symlink or mount the target path directly", entry, l.phys, dest, l.target, r)
 			}
 		}
 	}
