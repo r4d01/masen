@@ -295,3 +295,60 @@ func TestNeedsOverlay(t *testing.T) {
 		t.Error("rw needs none")
 	}
 }
+
+func TestDevBind(t *testing.T) {
+	dev := func(dest, src string) spec.Mount {
+		return spec.Mount{Dest: dest, Source: src, Mode: spec.ModeDev, Device: true}
+	}
+	s := spec.Spec{Mounts: []spec.Mount{
+		{Dest: "/a", Source: "/ha", Mode: spec.ModeRO, Dir: true},
+		dev("/dev/ttyACM0", "/dev/ttyUSB1"),
+		{Dest: "/z", Source: "/hz", Mode: spec.ModeRW, Dir: true},
+	}}
+	argv, _ := args(t, s)
+	i := index(argv, "--dev-bind", "/dev/ttyUSB1", "/dev/ttyACM0")
+	if i < 0 {
+		t.Fatalf("missing --dev-bind: %q", argv)
+	}
+	if a, z := index(argv, "--ro-bind", "/ha", "/a"), index(argv, "--bind", "/hz", "/z"); !(a < i && i < z) {
+		t.Errorf("--dev-bind not in path order: %q", argv)
+	}
+	for _, w := range argv {
+		if w == "--remount-ro" {
+			t.Errorf("unexpected --remount-ro: %q", argv)
+		}
+	}
+}
+
+func TestDevBelowFolderLeavesFolderUnchanged(t *testing.T) {
+	for _, mode := range []spec.Mode{spec.ModeHide, spec.ModeRO} {
+		folder := spec.Mount{Dest: "/a", Source: "/ha", Mode: mode, Dir: true}
+		without, _ := args(t, spec.Spec{Mounts: []spec.Mount{folder}})
+		with, _ := args(t, spec.Spec{Mounts: []spec.Mount{folder,
+			{Dest: "/a/tty0", Source: "/dev/tty0", Mode: spec.ModeDev, Device: true}}})
+		if !has(with, "--dev-bind", "/dev/tty0", "/a/tty0") {
+			t.Errorf("%s: missing --dev-bind: %q", mode, with)
+		}
+		var rest []string
+		for i := 0; i < len(with); i++ {
+			if with[i] == "--dev-bind" {
+				i += 2
+				continue
+			}
+			rest = append(rest, with[i])
+		}
+		if !reflect.DeepEqual(rest, without) {
+			t.Errorf("%s: folder arguments changed:\n got %q\nwant %q", mode, rest, without)
+		}
+		if mode == spec.ModeHide && !has(with, "--remount-ro", "/a") {
+			t.Errorf("hide: --remount-ro /a missing: %q", with)
+		}
+	}
+}
+
+func TestSelfBindDevIsAnError(t *testing.T) {
+	s := spec.Spec{Mounts: []spec.Mount{{Dest: "/dev/x", Source: "/dev/x", Mode: spec.ModeDev, Device: true, SelfBind: true}}}
+	if _, _, err := Args(s, "/w", []string{"x"}); err == nil {
+		t.Fatal("self-bind with mode dev accepted")
+	}
+}

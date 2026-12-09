@@ -15,6 +15,11 @@ type Info struct {
 	Spec         spec.Spec
 }
 
+const (
+	devNote   = "dev: a mode does not limit a device; the program can read and write it as far as your permissions allow"
+	blockNote = "a block device exposes the whole disk or partition"
+)
+
 var secretWords = []string{"TOKEN", "SECRET", "PASSWORD", "KEY", "CREDENTIAL"}
 
 func secretLooking(name string) bool {
@@ -94,6 +99,18 @@ func Print(w io.Writer, info Info, color bool) {
 		p("  %s  masen itself (ro)", Escape(m.Dest))
 	}
 	p("  fixed private: /tmp /run /dev /proc")
+	var anyDev, anyBlock bool
+	for _, m := range user {
+		anyDev = anyDev || m.Device
+		anyBlock = anyBlock || m.Block
+	}
+	if anyDev {
+		note := devNote
+		if anyBlock {
+			note += "; " + blockNote
+		}
+		p("  %s", note)
+	}
 
 	p("%s", st.bold("Network:"))
 	if len(s.Allow) == 0 {
@@ -128,7 +145,7 @@ func envName(st style, name, suffix string) string {
 
 func userLine(st style, m spec.Mount) string {
 	mode := string(m.Mode)
-	if m.Mode == spec.ModeRW {
+	if m.Mode == spec.ModeRW || m.Mode == spec.ModeDev {
 		mode = st.yellow(mode)
 	}
 	line := fmt.Sprintf("%s  %s  %s", Escape(m.Dest), mode, m.Origin)
@@ -137,6 +154,13 @@ func userLine(st style, m spec.Mount) string {
 	}
 	if m.Socket {
 		line += "  " + st.yellow("socket")
+	}
+	if m.Device {
+		kind := "character device"
+		if m.Block {
+			kind = "block device"
+		}
+		line += "  " + st.yellow(kind)
 	}
 	if m.Replaced {
 		line += "  replaces default"
