@@ -217,7 +217,9 @@ A request that was allowed but failed upstream (the name did not resolve, the co
 
 ### ssh and `known_hosts`
 
-When the host has `/etc/ssh/ssh_config`, masen provides an in-memory copy with a `ProxyCommand` block on top, so ssh, scp, rsync and git over SSH go through the proxy (the allowlist still needs a `host:22` entry). A `ProxyCommand` or `ProxyJump` in a `~/.ssh/config` you mount takes precedence. Without that file, ssh has no route out.
+When the host has `/etc/ssh/ssh_config`, masen provides an in-memory copy of it with a `ProxyCommand` block on top and its `Include` lines dropped (each becomes a `# masen: dropped:` comment), so ssh, scp, rsync and git over SSH go through the proxy (the allowlist still needs a `host:22` entry). A `ProxyCommand` or `ProxyJump` in a `~/.ssh/config` you mount takes precedence. Without that file, ssh has no route out.
+
+Settings from the host's drop-in files (`/etc/ssh/ssh_config.d/`) are therefore not used in the sandbox; if you need one, put it in a `~/.ssh/config` that you mount. An `Include` of a root-owned file in a mounted `~/.ssh/config` makes ssh fail with "Bad owner or permissions", because root-owned files appear as owned by `nobody` in the sandbox.
 
 masen provides no host keys and does not change ssh's host-key settings. ssh reads `/etc/ssh/ssh_known_hosts` (part of the read-only `/etc`, if the host has it) and `~/.ssh/known_hosts`. The latter exists only if you mount it or `~/.ssh`. Mounted `ro`, ssh verifies known hosts and only warns that it cannot add new ones. With neither, ssh asks for confirmation on the terminal, and the answer is stored in the in-memory home and lost after the run. Without a terminal, the connection fails, which is safe.
 
