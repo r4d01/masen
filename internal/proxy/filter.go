@@ -54,7 +54,15 @@ func blocked(a netip.Addr) bool {
 	}
 	b := a.As16()
 	switch {
-	case nat64.Contains(a), nat64Loc.Contains(a):
+	case nat64Loc.Contains(a):
+		// Local-use NAT64 (RFC 8215): the local network picks the prefix
+		// length (/48 to /96), so the embedded IPv4 address can't be read
+		// reliably. 64:ff9b:1:7f00:0:100:808:808 is 8.8.8.8 read as /96 but
+		// 127.0.0.1 read as /48. The whole /48 is refused; only an equal
+		// IP-literal entry lifts it (see allowed).
+		return true
+	case nat64.Contains(a):
+		// Well-known prefix (RFC 6052): always the /96 encoding.
 		return blocked(netip.AddrFrom4([4]byte{b[12], b[13], b[14], b[15]}))
 	case sixToFour.Contains(a):
 		return blocked(netip.AddrFrom4([4]byte{b[2], b[3], b[4], b[5]}))

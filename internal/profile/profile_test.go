@@ -5,10 +5,13 @@ import (
 	"encoding/hex"
 	"errors"
 	"github.com/r4d01/masen/internal/spec"
+	"golang.org/x/sys/unix"
+	"net"
 	"os"
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 )
 
 // setup returns a home with a 0755 ~/.config/masen folder.
@@ -206,9 +209,75 @@ func TestFileChecks(t *testing.T) {
 	}
 
 	// Owner, through the injectable uid.
-	f, _ := os.Open(p)
-	defer f.Close()
-	wantRefusal(t, checkFile(f, p, os.Geteuid()+1), "chown $USER", p)
+	var st unix.Stat_t
+	if err := unix.Stat(p, &st); err != nil {
+		t.Fatal(err)
+	}
+	wantRefusal(t, checkFile(&st, p, os.Geteuid()+1), "chown $USER", p)
+}
+
+// TestSpecialFilesNotOpened checks that a FIFO (with no writer), a socket and a
+// folder at the profile path are refused without hanging.
+func TestSpecialFilesNotOpened(t *testing.T) {
+	mk := map[string]func(t *testing.T, p string){
+		"fifo": func(t *testing.T, p string) {
+			if err := unix.Mkfifo(p, 0o644); err != nil {
+				t.Fatal(err)
+			}
+		},
+		"socket": func(t *testing.T, p string) {
+			// sun_path is short: bind through a relative path in the folder.
+			wd, _ := os.Getwd()
+			defer os.Chdir(wd)
+			if err := os.Chdir(filepath.Dir(p)); err != nil {
+				t.Fatal(err)
+			}
+			l, err := net.Listen("unix", filepath.Base(p))
+			if err != nil {
+				t.Fatal(err)
+			}
+			l.(*net.UnixListener).SetUnlinkOnClose(false)
+			t.Cleanup(func() { l.Close() })
+		},
+		"folder": func(t *testing.T, p string) {
+			if err := os.Mkdir(p, 0o755); err != nil {
+				t.Fatal(err)
+			}
+		},
+	}
+	for name, f := range mk {
+		t.Run(name, func(t *testing.T) {
+			home, dir := setup(t)
+			p := filepath.Join(dir, "a.yaml")
+			f(t, p)
+			done := make(chan error, 1)
+			go func() { _, err := Load(home, "a", "/x"); done <- err }()
+			select {
+			case err := <-done:
+				wantRefusal(t, err, p, "the profile is not a regular file", "replace it with a regular file")
+			case <-time.After(5 * time.Second):
+				t.Fatal("Load did not return: the profile was opened")
+			}
+		})
+	}
+}
+
+func TestReadCheckedResult(t *testing.T) {
+	home, dir := setup(t)
+	p := filepath.Join(dir, "a.yaml")
+	c, err := readChecked(home, p, os.Geteuid())
+	if err != nil || c.exists {
+		t.Fatalf("missing: %+v, %v", c, err)
+	}
+	write(t, p, "mounts: {}\n", 0o600)
+	var st unix.Stat_t
+	if err := unix.Stat(p, &st); err != nil {
+		t.Fatal(err)
+	}
+	c, err = readChecked(home, p, os.Geteuid())
+	if err != nil || !c.exists || string(c.data) != "mounts: {}\n" || c.dev != uint64(st.Dev) || c.ino != uint64(st.Ino) {
+		t.Fatalf("got %+v, %v", c, err)
+	}
 }
 
 func TestFolderChecks(t *testing.T) {

@@ -208,3 +208,79 @@ func TestRelayStopDoesNotCloseHostStdin(t *testing.T) {
 		t.Fatal("host terminal closed by Stop")
 	}
 }
+
+func TestRelayStopWithFullInputQueue(t *testing.T) {
+	hm, hs := fakeHost(t)
+	before := termios(t, hs)
+	r, err := Start(hs, hs, hs)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer r.Stop()
+
+	// Sandbox side in raw mode with no reader.
+	slave := r.Stdin()
+	tio := termios(t, slave)
+	tio.Iflag &^= unix.IGNBRK | unix.BRKINT | unix.PARMRK | unix.ISTRIP | unix.INLCR | unix.IGNCR | unix.ICRNL | unix.IXON
+	tio.Lflag &^= unix.ECHO | unix.ECHONL | unix.ICANON | unix.ISIG | unix.IEXTEN
+	tio.Cc[unix.VMIN], tio.Cc[unix.VTIME] = 1, 0
+	if err := unix.IoctlSetTermios(int(slave.Fd()), unix.TCSETS, &tio); err != nil {
+		t.Fatal(err)
+	}
+
+	// Write host input until a writer blocks.
+	writerDone := make(chan struct{})
+	go func() {
+		defer close(writerDone)
+		chunk := bytes.Repeat([]byte("x"), 1024)
+		for {
+			if _, err := hm.Write(chunk); err != nil {
+				return
+			}
+		}
+	}()
+	t.Cleanup(func() {
+		_ = hm.SetWriteDeadline(time.Now())
+		<-writerDone
+	})
+
+	inq := func() int {
+		n, err := unix.IoctlGetInt(int(slave.Fd()), unix.TIOCINQ)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return n
+	}
+	deadline := time.Now().Add(5 * time.Second)
+	last, same := -1, 0
+	for same < 2 {
+		if time.Now().After(deadline) {
+			t.Fatal("input queue never stopped growing")
+		}
+		select {
+		case <-writerDone:
+			t.Fatal("writer returned before blocking")
+		default:
+		}
+		time.Sleep(50 * time.Millisecond)
+		if n := inq(); n > 0 && n == last {
+			same++
+		} else {
+			same, last = 0, n
+		}
+	}
+
+	done := make(chan struct{})
+	go func() { r.Stop(); close(done) }()
+	select {
+	case <-done:
+	case <-time.After(2 * time.Second):
+		t.Fatal("Stop hung with a full input queue")
+	}
+	if after := termios(t, hs); after != before {
+		t.Fatalf("termios not restored:\nbefore %+v\nafter  %+v", before, after)
+	}
+	if _, err := unix.FcntlInt(hs.Fd(), unix.F_GETFD, 0); err != nil {
+		t.Fatalf("host descriptor closed: %v", err)
+	}
+}
