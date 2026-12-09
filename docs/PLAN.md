@@ -2,107 +2,63 @@
 
 ## Open features
 
-### P4
-
-#### 011-hostrun-cli
-- **Status:** to do
-- **Depends on:** 002-spec, 003-profile, 007-summary, 008-bwrap, 019-profile-ipv6-brackets
-- **Touches:** internal/hostrun/ (`hostrun.go` and new files, including the `run.go` stub that 013 later replaces), go.mod (removing `// indirect` comments only)
-- **Goal:** Host-side flag parsing, all checks and refusals, the summary, and `--dry-run`. Everything up to the point where the sandbox would start.
-- **Acceptance criteria:**
-  - `flag` with `ContinueOnError`. `--profile`, repeatable `--mount PATH[:mode]` (mode parsed from after the last `:` only if valid, default `ro`) and `--dry-run`. Parsing stops at the first argument that isn't an option. `-h`/`--help` exits 0. Usage errors exit 125.
-  - Refuses unsafe current folders (`$HOME` and its ancestors, `/`, `/usr`, `/etc`, `/proc`, `/dev`, `/sys`, `/run`, `/tmp`) and a resolved `bwrap` or masen executable inside the current folder or an `rw` mount. Each refusal names the path and the fix.
-  - Loads the profile (003), builds the `Spec` (002), runs the profile-folder overlap check after the mounts are resolved, and runs the `overlay` checks (bubblewrap version, setuid, kernel 5.11 or newer; 008 `NeedsOverlay` and `CheckVersion`) only when `overlay` is used, which includes self-binds under an `overlay` parent.
-  - Maps the profile data into `spec.Input` (see *Decisions*, "`spec` and `profile` don't import each other"): the profile's mounts in file order to `Input.Profile`, the `--mount` entries to `Input.CLI`, `Allow` and `Env` names to `Input.Allow` and `Input.EnvKeys`, the physical current folder (`profile.PhysicalCwd`) to `Input.Cwd`, the full host environment (`os.Environ()`, which carries `HOME`) to `Input.Env`, and the resolved masen executable (`os.Executable` plus `EvalSymlinks`) to `Input.Masen`.
-  - The `rw` paths for the overlap and refused-executable checks are the current folder plus the `Source` of every `Spec.Mounts` entry with mode `rw` (self-binds included). The resolved `bwrap` comes from 008 `Lookup`.
-  - A profile `allow` entry with a bare IPv6 address (such as `::1`) is refused by the profile check (019) with the profile's path. A unit test confirms that this exits 125 with that message, and a bare IPv6 address in an allow entry never reaches `spec`.
-  - It doesn't bump any module version (see *Decisions*, GO-2026-5024, and *Vulnerability findings* in `docs/ARCHITECTURE.md`).
-  - Prints the warning and summary (007), with colour decided by `summary.UseColor(<stderr is a terminal>, os.Getenv("NO_COLOR"))`. `--dry-run` runs every check, prints the `bwrap` command line (008 `Shell`), and exits 0, or 125 on a refusal.
-  - Without `--dry-run`, it hands the checked `Spec`, the resolved `bwrap` path, the `bwrap` arguments and 008's data descriptors to a single run entry point in `internal/hostrun/run.go`, which 013 replaces. Until then, the stub closes the descriptors and returns 125 with "not implemented".
-  - Unit tests cover flag handling and exit codes, `--mount` parsing and merging, duplicates between the profile and the command line, command-line mounts hitting the overlap and refused-executable checks, unsafe current folders, replaceable executables, and the current-folder checks still applying with `.: ro` and `.: overlay`.
-  - `go.mod` no longer marks the three modules `// indirect` (001 left them so, because no package imported them yet). By this point `profile`, `term` and `control` import all three, so `go mod tidy` must only drop those comments: no version, `go` line or `go.sum` change. If it changes anything else, revert and record it under *Deviations*. (The Planner ran `go mod tidy -diff` on `main` at d5d9f99 on 2026-12-07: it removes only the three comments and leaves `go.sum` unchanged.)
-- **Tests:** Lint, Vulnerabilities (because `go.mod` changes), Unit.
-- **Plan:**
-  1. Structure for testing. `Main(args []string) int` builds a real `deps` value and calls `main(args, d deps) int`. `deps` holds everything that touches the host outside the file system: `getenv`, `environ`, `physicalCwd` (`profile.PhysicalCwd`), `executable` (`os.Executable` plus `filepath.EvalSymlinks`), `lookupBwrap` (`bwrap.Lookup`), `checkVersion` (`bwrap.CheckVersion`), `stderrIsTerminal bool`, `stdout`/`stderr io.Writer`, and `run func(runConfig) int`. Unit tests replace them, so no subprocess runs and no real `bwrap` is needed. For `stderrIsTerminal`, use `golang.org/x/term`'s `IsTerminal` (see *Decisions*, "`hostrun` uses `x/term` for one terminal check").
-  2. `flags.go`: `flag.NewFlagSet("masen", flag.ContinueOnError)` with output to `io.Discard`, and the usage text printed by masen itself. `--profile` (string), `--mount` (a `flag.Value` that appends raw strings) and `--dry-run` (bool). `flag.ErrHelp` prints usage to stdout and exits 0. Any other parse error, an empty `--mount` value, or no program after the options prints the error and usage to stderr and exits 125. `parseMount(v string) spec.MountEntry`: if the text after the last `:` is non-empty and `spec.ParseMode` accepts it, it is the mode and the text before is the path; otherwise the whole value is the path with mode `ro`. Note: `spec.ParseMode("")` returns `ro`, so the empty suffix of `path:` must be checked explicitly and keeps the whole value as the path.
-  3. `checks.go`, every refusal as a `*profile.Refusal` (path, problem, fix), printed as one line `masen: <error>` and exiting 125:
-     - `checkCwd(cwd, home string)`: refuse when the physical current folder equals `/`, `/usr`, `/etc`, `/proc`, `/dev`, `/sys`, `/run` or `/tmp`, or equals `$HOME` or one of its ancestors. Compare against both the cleaned `$HOME` and its `EvalSymlinks` result (when that succeeds). Fix: "run masen from a project folder".
-     - `checkExecutable(name, path, cwd string, rw []string)`: refuse when `path` equals or lies below `cwd` or any `rw` path (whole path components, not string prefixes). Fix: "install <name> outside the project folder and every rw mount, for example in ~/.local/bin".
-     - `rwPaths(cwd string, s spec.Spec) []string`: the current folder, then the `Source` of every mount with mode `rw`, self-binds included. The current folder is always in the list, even when `.: ro` or `.: overlay` replaces its mode.
-  4. `hostrun.go`, the order of `main`:
-     1. Parse flags.
-     2. `home := getenv("HOME")`. When `--profile` is given, check it early with `profile.Path(home, name)`: an invalid name is a usage error (125 with usage); a relative or empty `HOME` is a 125 error.
-     3. `cwd := physicalCwd()`; `checkCwd`.
-     4. `profile.Load(home, name, cwd)`.
-     5. `masen := executable()`.
-     6. Map into `spec.Input` as in the acceptance criteria (profile `Mode` strings converted with `spec.Mode`), then `spec.Build`.
-     7. `rw := rwPaths(cwd, spec)`; `profile.CheckOverlap(home, cwd, rw)`.
-     8. `bwrapPath := lookupBwrap()`; `checkExecutable` for `bwrap` and for masen.
-     9. `checkVersion(bwrapPath, bwrap.NeedsOverlay(spec))`.
-     10. `bwrap.Args(spec, cwd, program)`.
-     11. `summary.Print(stderr, summary.Info{ProfilePath: res.Path, ProfileFound: res.Found, Spec: spec}, color)`.
-     12. `--dry-run`: close the descriptors, print `bwrap.Shell(argv)` on its own line to stderr after the summary, and return 0. Otherwise return `run(runConfig{...})`.
-
-     Any error in steps 2 to 10 prints one line and returns 125, before the summary. Descriptors from step 10 are closed on every path that doesn't hand them to `run`.
-  5. `run.go`: `type runConfig struct { Bwrap string; Argv []string; Files []*os.File; Spec spec.Spec; Color bool }` with a comment that `run` owns `Files` and must close them, and the stub `func run(cfg runConfig) int` that closes `Files`, prints `masen: running the sandbox is not implemented yet` and returns 125. Keep `runConfig` and `run` in this file only, so 013 replaces exactly this file.
-  6. Unit tests (`hostrun_test.go`, `flags_test.go`, `checks_test.go`) with temporary folders: `HOME` and a project folder from `t.TempDir()` (the profile folder created with 0700), a fake masen and `bwrap` path outside both, `checkVersion` recording its `needOverlay` argument, and a recording `run`. Cover:
-     - `-h` and `--help` exit 0 with usage on stdout; an unknown option, a missing program, an empty `--mount` and a bad `--profile` name exit 125; options after the program are passed to it unchanged (`masen true --dry-run` runs `true --dry-run`)
-     - `parseMount`: `a`, `a:rw`, `a:hide`, `a:overlay`, `a:ro`, `a:b` (whole path), `a:b:rw`, `a:` (whole path)
-     - command-line mounts merged with the profile's and marked as command-line origin; a duplicate between the profile and `--mount` exits 125
-     - unsafe current folders (`$HOME`, its parent, a symlink to `$HOME`) exit 125; a folder below `$HOME` is accepted. `/`, `/usr`, `/tmp` and the rest are tested on `checkCwd` directly.
-     - a fake masen or `bwrap` inside the project folder, or inside an `rw` mount from the profile or from `--mount`, exits 125 naming the path; with `.: ro` and with `.: overlay` the check still applies to the project folder
-     - `--mount ~/.config:rw` (and an `rw` profile entry over the profile folder) hits the overlap check, also with `.: ro`
-     - `checkVersion` called with `needOverlay` false by default, and true for `--mount <dir>:overlay` and for a nested entry under an `overlay` folder
-     - a profile with `allow: ['::1']` exits 125 with the profile's path and "brackets"
-     - `--dry-run` exits 0, prints the warning, the summary and a line starting with `bwrap `, and never calls `run`; a refusal during `--dry-run` exits 125
-     - without `--dry-run`, `run` receives the resolved `bwrap` path, the arguments and the descriptors; the real stub returns 125 with "not implemented"
-     - `NO_COLOR` and `stderrIsTerminal` decide colour (no escape codes when stderr isn't a terminal)
-  7. Run `go mod tidy` and check that `git diff -- go.mod go.sum` shows only the three removed `// indirect` comments. Run Lint, Vulnerabilities and Unit.
-
-#### 020-profile-ipv6-zone
-- **Status:** to do
-- **Depends on:** 019-profile-ipv6-brackets
-- **Touches:** internal/profile/profile.go, internal/profile/profile_test.go
-- **Goal:** Make profile validation refuse a bracketed IPv6 address with a zone (`[fe80::1%eth0]`), which `spec.ParseAllow` already refuses, so the error comes from the profile check with the profile's path (019's follow-up).
-- **Acceptance criteria:**
-  - `validAllow` refuses `[fe80::1%eth0]` and `[fe80::1%eth0]:443` with a message that IPv6 zones are not allowed. The error returned by `Load` names the profile's path.
-  - Every other entry keeps its current result; `TestAllowAgreesWithSpec` includes both zone entries and passes.
-  - The package still doesn't import `internal/spec` (only the test file does). No change to `go.mod` or `go.sum`.
-- **Tests:** Lint, Unit.
-- **Plan:**
-  1. In `validAllow`'s bracket branch, refuse when `a.Zone() != ""` with `errors.New("IPv6 zones like %eth0 are not allowed in allow entries")`, before the existing `Is6` check message. Leave the other branches unchanged.
-  2. In `profile_test.go`, add `[fe80::1%eth0]` and `[fe80::1%eth0]:443` to `TestAllowAgreesWithSpec`, and add a `Load` case with `allow: ['[fe80::1%eth0]']` whose error contains the profile path.
-  3. Run Lint and Unit.
-
 ### P5
 
 #### 013-hostrun-run
 - **Status:** to do
 - **Depends on:** 011-hostrun-cli, 004-control, 005-term, 006-connect, 009-proxy, 010-sandboxinit
-- **Touches:** internal/hostrun/run.go (replaces 011's stub), internal/hostrun/run_*_test.go and internal/hostrun/relay_integration_test.go (new files), internal/sandboxinit/controlfd_test.go (new, test only), e2e/harness_test.go, e2e/smoke_test.go, .github/workflows/ci.yml
+- **Touches:** internal/hostrun/run.go (replaces 011's stub), internal/hostrun/run_*_test.go (new files), internal/hostrun/hostrun_test.go (only to remove `TestRealRunStub`), internal/connect/relay_integration_test.go and internal/sandboxinit/controlfd_test.go (new, test only), e2e/harness_test.go, e2e/smoke_test.go, .github/workflows/ci.yml
 - **Goal:** Run the sandbox for real: control socketpair, proxy, pseudo-terminal, `bwrap` in its own process group, signal forwarding, setup-failure detection, exit codes, and the refused-request list. Also set up the end-to-end harness and the CI `e2e` job.
 - **Acceptance criteria:**
-  - Implements the run entry point from 011 by replacing `internal/hostrun/run.go` (`runConfig` and `run`). It doesn't change 011's other files. It starts `bwrap` with the extra descriptors and `Setpgid`, and forwards `SIGINT`, `SIGTERM`, `SIGHUP` and `SIGQUIT` over the control channel.
+  - Implements the run entry point from 011 by replacing `internal/hostrun/run.go` (`runConfig` and `run`). It doesn't change 011's other files, except removing `TestRealRunStub` from `hostrun_test.go` (it tests the stub's "not implemented" behaviour); its descriptor-closing check moves to 013's own tests. It starts `bwrap` with the extra descriptors and `Setpgid`, and forwards `SIGINT`, `SIGTERM`, `SIGHUP` and `SIGQUIT` over the control channel.
   - Descriptors (see *Decisions*, "Descriptor numbers in the sandbox"): the sandbox end from `control.Pair` is `ExtraFiles[0]` (fd 3 in `bwrap` and `__init`; `ExtraFiles` clears its close-on-exec flag), followed by 008's data descriptors in order (fd 4 and up): `ExtraFiles = [control, files...]`. The parent closes its copies of all of them once `bwrap` has started, and on every error path before that.
   - A test in `internal/sandboxinit/controlfd_test.go` (package `sandboxinit`, importing `internal/bwrap` in the test only) checks that `controlFD == bwrap.ControlFD`. `controlFD` is unexported, so the check can't live in `hostrun`.
-  - The host side of the control channel is `control.NewListener` on the host end; `proxy.Serve` runs on it; `Started()` decides between setup failure and the program's exit code. After `bwrap` exits, `run` calls the proxy's `Close()` (which also closes open `CONNECT` tunnels; `Serve` then returns `http.ErrServerClosed`, which is not an error) before reading `Refused()`.
+  - The host side of the control channel is `control.NewListener` on the host end; `proxy.Serve` runs on it; `Started()` decides between setup failure and the program's exit code. `Started()` is read only after `bwrap` has exited and the listener's `Done()` has closed (bounded wait), never sampled right after `Wait` returns: the listener closes `Started()` from its own goroutine, so it can lag `bwrap`'s exit (the same race as the flaky test fixed in 0981c49, see *Decisions*). After `bwrap` exits, `run` calls the proxy's `Close()` (which also closes open `CONNECT` tunnels; `Serve` then returns `http.ErrServerClosed`, which is not an error) before reading `Refused()`.
   - `term.Relay.Restore` is called on every exit path, including fatal signals and a deferred recover (005 leaves the signal handling to the caller).
   - The refusal list passed to 007's `PrintRefusals` maps each `proxy.Refusal` to a `summary.Refusal` field by field, passes the proxy's `others` count, and adds the control channel's refused-descriptor count (`Listener.Refused()`) as one entry with reason "refused descriptor from the sandbox" (or adds it to `others`, if the Developer finds that clearer; record which). The colour flag is the one 011 computed with `summary.UseColor`. Resolver and dial failures answer `502` in 009 and are not refusals, so they don't appear in the list.
-  - If `bwrap` exits before `started`, the exit code is 125 and `bwrap`'s error output is shown. Otherwise masen exits with the exit code from `__init`.
+  - If `bwrap` exits before `started`, the exit code is 125 and `bwrap`'s error output is shown. Otherwise masen exits with `bwrap`'s exit code, which is the exit code from `__init` (128+N if `bwrap` itself was killed by signal N).
   - The terminal is restored on every exit path, and the refused requests are printed after the run.
-  - Integration test: `sandboxinit.Relay` (010) and `__connect` (006) against the real proxy (009) over a control socketpair, without bubblewrap. It covers a `CONNECT` through the relay to an allowed loopback server (allowed by IP literal), a refused request (`403`, recorded in `Refused()`), and the proxy's `Close()` ending an open tunnel.
+  - Integration test in `internal/connect/relay_integration_test.go` (package `connect`, so it can call the unexported `run` with the relay's address; `Main` is fixed to `127.0.0.1:3128`): `sandboxinit.Relay` (010) and `__connect` (006) against the real proxy (009) over a control socketpair, without bubblewrap. It covers a `CONNECT` through the relay to an allowed loopback server (allowed by IP literal), a refused request (`403`, recorded in `Refused()`), and the proxy's `Close()` ending an open tunnel.
+  - Integration test of `run` itself with a fake `bwrap` (the test binary re-executed, see *Plan*), without bubblewrap: setup failure (exit before `started`) gives 125, exit codes pass through after `started`, data descriptors arrive at fd 4 and up in order, a forwarded signal reaches the fake, and refusals are printed after the run.
   - `e2e/harness_test.go`:
     - builds the binary into a temporary folder outside every test project
     - provides a temporary `HOME` and profile folder with correct permissions, and helpers to run masen and to compare host folder listings before and after
     - fails with a clear message if `bwrap` or unprivileged user namespaces are missing
     - provides a skip helper for `overlay` when bubblewrap is older than 0.11.0. The skip happens in CI (Ubuntu's older bubblewrap) only. The development machine has bubblewrap 0.12.0, so `overlay` tests run and must pass locally, and `DONE.md` records the local result.
   - `e2e/smoke_test.go`: a sandboxed `true` and `false` exit 0 and 1, a missing program exits 127, and a forced `bwrap` setup failure exits 125. One run of `true` with a pseudo-terminal on stdin, stdout and stderr (opened by the test) exits 0, not 125: `__init` exits 125 when `TIOCSCTTY` fails and the terminal isn't already its controlling terminal (010's deviation), which would break every terminal session under bubblewrap. If it fails, the test stays (failing), and the Developer records the error output under *Follow-ups* instead of changing `internal/sandboxinit/` outside its test file, so the Planner plans a fix.
-  - `.github/workflows/ci.yml` gains the `e2e` job (apt `bubblewrap curl git openssh-client`, the AppArmor sysctl, the End-to-end command).
-- **Tests:** Lint, Vulnerabilities, Unit, Integration, End-to-end, Cross-build. Race runs in CI only (see *Decisions*); locally, run the integration tests with a high `-count`.
+  - `.github/workflows/ci.yml` gains the `e2e` job (apt `bubblewrap curl git openssh-client`, the AppArmor sysctl, the End-to-end command), using the same `actions/checkout` and `actions/setup-go` versions as the `check` job. Updating those versions is 021's job, not 013's.
+  - No change to `go.mod` or `go.sum`.
+- **Tests:** Lint, Vulnerabilities, Unit, Integration, End-to-end, Cross-build. Race runs in CI only (see *Decisions*); locally, run the integration tests with a high `-count` (at least `-count=20` for `internal/hostrun`, under parallel load as in a full `go test -tags integration ./...`).
+- **Plan:**
+  1. Structure for testing. `run(cfg runConfig) int` calls `runWith(cfg, runEnv{...})` with the real values. `runEnv` holds `stdin`, `stdout`, `stderr *os.File`, `resolver proxy.Resolver` (`net.DefaultResolver`), and `notify func(chan<- os.Signal, ...os.Signal)` plus `stopNotify func(chan<- os.Signal)` (`signal.Notify` and `signal.Stop`), so tests can inject signals without signalling the test process. `runConfig` keeps 011's fields (`Bwrap`, `Argv`, `Files`, `Spec`, `Color`), because `hostrun.go` builds it by field name and 013 doesn't change that file. All masen output from `run` goes to `env.stderr`.
+  2. `runWith`, in this order. Every step that fails prints one line `masen: <error>` and returns 125, after closing everything opened so far, including `cfg.Files`:
+     1. `host, sbx := control.Pair()`.
+     2. `relay := term.Start(env.stdin, env.stdout, env.stderr)`. Right after: `defer relay.Restore()` and a deferred `recover` that calls `relay.Restore()` and re-panics.
+     3. `l := control.NewListener(host)`.
+     4. `p := proxy.New(cfg.Spec.Allow, env.resolver)`; `go func() { serveErr <- p.Serve(l) }()`.
+     5. `notify(sigs, SIGINT, SIGTERM, SIGHUP, SIGQUIT)`, before starting `bwrap`, so a signal can't kill masen between the start and the forwarding. `defer stopNotify(sigs)`.
+     6. `cmd := exec.Cmd{Path: cfg.Bwrap, Args: append([]string{"bwrap"}, cfg.Argv...), Stdin/Stdout/Stderr: relay.Stdin()/Stdout()/Stderr(), ExtraFiles: append([]*os.File{sbx}, cfg.Files...), SysProcAttr: &syscall.SysProcAttr{Setpgid: true}}`; `cmd.Start()`. Then close `sbx` and every file in `cfg.Files`, whether or not the start succeeded.
+     7. A goroutine forwards each signal from `sigs` with `l.SendSignal`, until the run ends. A send error is ignored (the sandbox may be gone).
+     8. `cmd.Wait()`. Then wait for `l.Done()`, at most 2 seconds; after that, `started` is whether `l.Started()` is closed (non-blocking check, now safe). bubblewrap's own error output reaches the user unchanged, because its stderr is the sandbox's stderr (the pseudo-terminal or the host's stderr); masen doesn't capture it.
+     9. `relay.Stop()` (flushes the program's output, discards late terminal replies, restores the terminal).
+     10. `p.Close()`; wait for the `Serve` goroutine and treat `http.ErrServerClosed` as success; `l.Close()`.
+     11. Build the refusal list with `toSummary(p.Refused(), l.Refused())` (see step 3) and `summary.PrintRefusals(env.stderr, list, others, cfg.Color)`.
+     12. Exit code: not `started` prints `masen: the sandbox setup failed (bubblewrap exited with <status> before the program started)` and returns 125. Otherwise `bwrap`'s exit status: the code if it exited, 128+N if it was killed by signal N.
+  3. Pure helpers in `run.go`, with unit tests in `run_test.go`: `exitCode(state *os.ProcessState, started bool) int` and `toSummary(list []proxy.Refusal, others, refusedFDs int) ([]summary.Refusal, int)` (field-by-field mapping, the descriptor count as one entry or in `others`, as decided). Also a unit test that `runWith` with an empty or missing `cfg.Bwrap` returns 125 and closes `cfg.Files` (the check `TestRealRunStub` made), with `stdin`, `stdout` and `stderr` set to pipes or files, never the developer's terminal.
+  4. `run_integration_test.go` (tag `integration`): a fake `bwrap`. `TestMain` checks an environment variable (for example `MASEN_FAKE_BWRAP=<mode>`); when set, the test binary acts as `bwrap`: it opens fd 3 with `control.NewSandboxFD`, then, depending on the mode, exits 1 without `started`, or sends `started` and exits with a given code, or reads fd 4 and up and prints their contents, or waits for a signal with `RecvSignal` and exits 128+N, or sends a connection through `SendConn` and makes a refused proxy request. `cfg.Bwrap` is `os.Args[0]` and the mode is passed in `cfg.Argv` or the environment. Cover: 125 on setup failure with the fake's stderr shown, exit codes 0, 1 and 42 after `started`, the data descriptor order, signal forwarding through an injected `notify`, and a refusal printed after the run. Run with `-count=20` or more.
+  5. `internal/connect/relay_integration_test.go` (tag `integration`, package `connect`; importing `control`, `proxy`, `sandboxinit` and `spec` in the test only): `control.Pair`, `control.NewListener` and `proxy.New` on the host end; `control.NewSandbox` and `sandboxinit.Relay` on a loopback listener on a free port on the other end; `connect`'s unexported `run(args, stdin, stdout, stderr, relayAddr)` as the client. Cover the allowed `CONNECT` to a loopback test server allowed by IP literal, a `403` refusal recorded in `Refused()`, and `Close()` ending an open tunnel. Wait for every asynchronous effect with a deadline; never sample a channel or counter right after the event that triggers it (see *Decisions*).
+  6. `internal/sandboxinit/controlfd_test.go`: `if controlFD != bwrap.ControlFD { t.Fatal(...) }`.
+  7. Remove `TestRealRunStub` from `internal/hostrun/hostrun_test.go`. Nothing else in that file changes.
+  8. `e2e/harness_test.go` (tag `e2e`, package `e2e`): `TestMain` builds `./cmd/masen` with `CGO_ENABLED=0 -trimpath` into `os.MkdirTemp` and checks `bwrap` on `PATH` and a trivial `bwrap --unshare-all --ro-bind / / true` (a clear failure message naming the AppArmor sysctl when it fails). Helpers: `newEnv(t)` (temporary `HOME` with `~/.config/masen` at 0700, a project folder below `HOME`), `writeProfile`, `run(t, env, args...) result` (exit code, stdout, stderr, with a timeout), `listing(dir)` and a before/after comparison, `needOverlay(t)` (parses `bwrap --version`, skips below 0.11.0 with a message), and `withPTY(t, ...)` opening a pseudo-terminal with `x/sys/unix` for stdin, stdout and stderr.
+  9. `e2e/smoke_test.go`: `true` (0), `false` (1), a missing program (127), a forced setup failure (125; for example a `bwrap` wrapper script earlier on `PATH`, outside the project and every `rw` mount, that runs the real `bwrap` with an extra invalid option so bubblewrap itself fails, with its error output on stderr; record what was used), and `true` under a pseudo-terminal (0). Each run also checks that the project folder listing is unchanged.
+  10. `.github/workflows/ci.yml`: add the `e2e` job as in *Integrations* in `docs/ARCHITECTURE.md`, with the same `uses:` versions as `check`.
+  11. Run Lint, Vulnerabilities, Unit, Integration (and `go test -count=20 -tags integration ./internal/hostrun/`), End-to-end and Cross-build locally, and record the local `overlay` result (none in the smoke tests is expected) in `DONE.md`.
+
+### P6
 
 #### 012-user-docs
 - **Status:** to do
-- **Depends on:** 011-hostrun-cli
+- **Depends on:** 013-hostrun-run
 - **Touches:** README.md
 - **Goal:** User documentation as required by *Runtime and deployment* in `docs/ARCHITECTURE.md`.
 - **Acceptance criteria:**
@@ -118,8 +74,6 @@
     - the threat model and known limitations, including terminal escape sequences and the advice to disable OSC 52
   - Statements match the implemented behaviour on `main` at the time of writing.
 - **Tests:** Lint (no code change expected).
-
-### P6
 
 #### 014-e2e-filesystem
 - **Status:** to do
@@ -181,16 +135,27 @@
   - The same rule as in 014 applies to component bugs.
 - **Tests:** Lint, End-to-end.
 
+#### 021-ci-actions-node24
+- **Status:** to do
+- **Depends on:** 013-hostrun-run
+- **Touches:** .github/workflows/ci.yml
+- **Goal:** Move the CI workflow off the deprecated Node.js 20 runtime: GitHub Actions warns that `actions/checkout@v4` and `actions/setup-go@v5` run on Node.js 20.
+- **Acceptance criteria:**
+  - Every `uses:` in both jobs (`check` and 013's `e2e`) names a major version of `actions/checkout` and `actions/setup-go` that runs on Node.js 24. The Developer checks the versions in the actions' release notes and records them in `DONE.md` (expected: `actions/checkout@v5` or newer, `actions/setup-go@v6` or newer).
+  - `go-version: stable` and every step's command stay unchanged.
+  - The first CI run after the merge passes and shows no Node.js 20 deprecation warning. The Developer can't see that run before the merge, so `DONE.md` says it is to be checked by the user, like 018's Race step.
+- **Tests:** Lint (the workflow itself is checked by the CI run after the push).
+
 ## Decisions
-- **`go.mod` and `go.sum` are written once, by 001.** All three allowed modules are pinned up front, so no later feature edits these shared files. Later features must not run `go mod tidy` or change module versions. If one has to, it records this under *Deviations*. Because nothing imported them yet, 001 left the three `require` lines marked `// indirect`. The Planner checked on 2026-12-05, on 001's branch, that a package importing all three builds and vets without any change to `go.mod` or `go.sum` (`go.sum` already has the full module hashes), and that `go mod tidy` then only removes the `// indirect` comments. That cosmetic cleanup is done once, by 011-hostrun-cli in P4, when all three are imported. On 2026-12-07 the Planner ran `go mod tidy -diff` on `main` (d5d9f99): it removes only the three comments and doesn't touch `go.sum`. 020-profile-ipv6-zone, also in P4, doesn't touch `go.mod`.
+- **`go.mod` and `go.sum` are written once, by 001.** All three allowed modules are pinned up front, so no later feature edits these shared files. Later features must not run `go mod tidy` or change module versions. If one has to, it records this under *Deviations*. Because nothing imported them yet, 001 left the three `require` lines marked `// indirect`. The Planner checked on 2026-12-05, on 001's branch, that a package importing all three builds and vets without any change to `go.mod` or `go.sum` (`go.sum` already has the full module hashes), and that `go mod tidy` then only removes the `// indirect` comments. That cosmetic cleanup was done once, by 011-hostrun-cli: verified on `main` (0981c49), its `go.mod` change removes only the three comments, with no version, `go` line or `go.sum` change (011's `DONE.md` calls it "golang.org/x/term added", which is inaccurate: the module was already required). No later feature changes `go.mod` or `go.sum`.
 - **Go version: `go 1.24.0` floor in `go.mod`, current stable Go for building and CI** (now in `docs/ARCHITECTURE.md`, *Tech stack*). The floor matches Debian 13's Go. So the modules are pinned to the newest versions that still declare `go 1.24.0` (x/sys v0.41.0, x/term v0.40.0, yaml v3.0.6; checked on 2026-12-05), because the latest x/sys and x/term need Go 1.26. CI uses `go-version: stable`, not the floor: the latest `govulncheck` (x/vuln v1.10.0) needs Go 1.26, and it reports standard-library vulnerabilities of the Go it runs with. Locally, developers use go1.27.4. Nothing in CI checks the floor itself; the pinned module versions keep it honest. The floor is raised only under the architecture's *Vulnerability findings* rule (a called vulnerable symbol).
 - **`spec` and `profile` don't import each other.** Each declares its own plain data types, and `hostrun` maps profile data to `spec` input. This keeps both dependency lists exactly as in `docs/ARCHITECTURE.md` and lets them be built in parallel.
 - **Stub role packages in 001.** `cmd/masen` is written once, and 006, 010 and 011 replace their stubs without touching it.
-- **`hostrun` is split** into 011 (CLI, checks, dry-run) and 013 (the real run). 011 puts the run entry point (`runConfig` and the stub `run`) alone in `internal/hostrun/run.go`. 013 replaces that file and adds new files, and doesn't change 011's other files.
+- **`hostrun` is split** into 011 (CLI, checks, dry-run) and 013 (the real run). 011 put the run entry point (`runConfig` and the stub `run`, which returns 125 with "not implemented") alone in `internal/hostrun/run.go`. 013 replaces that file and adds new files. Its only change to 011's other files is removing `TestRealRunStub` from `hostrun_test.go`, which tests the stub's behaviour; 013 keeps its descriptor check in its own tests.
 - **`--dry-run` prints the `bwrap` command line to stderr**, after the summary, like all other masen output, so the program's stdout stays untouched in every mode. The architecture doesn't name the stream; this is the plan's choice for 011.
-- **`hostrun` uses `x/term` for one terminal check.** 011 decides colour with `summary.UseColor`, which needs to know whether stderr is a terminal. `internal/term` doesn't export such a check, so 011 calls `golang.org/x/term.IsTerminal` (a module already required). The architecture's dependency list for `hostrun` doesn't name `x/term`; this was reported to the user as an update for the Architect.
+- **`hostrun` uses `x/term` for one terminal check.** 011 decides colour with `summary.UseColor`, which needs to know whether stderr is a terminal. `internal/term` doesn't export such a check, so 011 calls `golang.org/x/term.IsTerminal` (a module already required). The architecture's dependency list for `hostrun` doesn't name `x/term`; this was reported to the user as an update for the Architect, and again after 011 was verified (011's follow-up).
 - **End-to-end tests come after the components**, split by topic into separate files (014 to 017). Each relies on the harness from 013 and adds its own helpers in its own file.
-- **Ids are numbered by creation, not by priority.** 012-user-docs and 013-hostrun-run are both P5; 018-ci-race and 019-profile-ipv6-brackets, added after the architecture update in 7a2fd96, were P3; 020-profile-ipv6-zone, added from 019's follow-up, is P4 next to 011.
+- **Ids are numbered by creation, not by priority.** 018-ci-race and 019-profile-ipv6-brackets, added after the architecture update in 7a2fd96, were P3; 020-profile-ipv6-zone, added from 019's follow-up, was P4 next to 011; 021-ci-actions-node24 is P6 next to 012 and the end-to-end features.
 - **How later features read `spec.Mount` (from 002's implementation).** The consumers of `spec.Mount` are 008-bwrap (arguments), 007-summary (display) and 011-hostrun-cli (`rw` paths for its checks). An earlier developer note named "plans 005 and 006" here; that was a numbering mistake, since 005-term and 006-connect don't use `spec`. The fields and conventions they must handle:
   - `/tmp`, `/run`, `/dev` and `/proc` are not in `Spec.Mounts`. 008 emits them before all other mounts; 007 lists them as fixed.
   - The default home is a mount with `Dest == Spec.Home`, origin default and mode `hide`. It stands for a writable empty tmpfs, not a read-only hidden folder: 008 emits `--tmpfs` and never a `--remount-ro` for it, as the architecture now states. An entry at `$HOME` replaces it as usual (`Replaced`).
@@ -202,11 +167,14 @@
 - **Refusal records are declared twice.** `proxy.Refusal` (009) and `summary.Refusal` (007) are separate types, so `summary` doesn't import `proxy` and both can be built in parallel. 013 maps one to the other.
 - **GO-2026-5024 in `golang.org/x/sys` v0.41.0 is accepted, not bumped.** `govulncheck` exits 0 on `main` (2026-12-06, and again on 2026-12-07 at d5d9f99 after the P3 merges): masen's code doesn't call the vulnerable symbols, and the finding is reported only for a required module. The fix is in x/sys v0.44.0, which declares `go 1.25.0`, above the `go 1.24.0` floor. Under the architecture's *Vulnerability findings* rule (7a2fd96), a module-only finding is accepted and recorded here; the module is bumped when a fixed version fits the floor or the floor is raised for another reason. 003's follow-up asked to assign the bump to 011; that is declined, and no feature changes module versions. If `govulncheck` ever reports a called symbol (non-zero exit), the Planner adds a fix feature that bumps the module or Go version, even above the floor, and the Architect records the new floor.
 - **Race scope in CI only, by 018-ci-race.** `go test -race` fails on the arm64 development machine before any test runs (ThreadSanitizer: unsupported VMA range), so the architecture's Race scope runs only in the CI `check` job (amd64). 004-control and 005-term were verified without it (004's counter race was found with `-count=30`). 018 adds the CI step in P3, alone in touching `.github/workflows/ci.yml` in that priority; 013 edits the same file later, in P5. Developers of concurrent code (009, 010, 013) run their integration tests locally with a high `-count`, and the Race result is checked on the CI run after each merge. A race reported in a closed package becomes a fix feature, not a change inside 018.
-- **018's Race step is unverified until the first CI run after the push.** 018 is closed as done for what can be checked locally: the `Race` step is in the `check` job with the exact command, between `Integration` and `Cross-build`, and the workflow parses. Its result has never been seen: the arm64 development machine can't run the race detector, and `main` (d5d9f99) wasn't pushed when P3 was verified. 009 and 010 were verified locally with integration tests at `-count=20` to `-count=100` instead. On the first CI run after the push, the user checks the `Race` step. Any race it reports in `control`, `term`, `connect`, `spec`, `profile`, `proxy`, `sandboxinit` or another merged package becomes a fix feature in the next priority, planned by the Planner from the CI output.
+- **018's Race step is verified green on GitHub.** The first real run, on 4965644 (all P1 to P3 features), passed every step including `Race` (GitHub Actions run 47786826465). The P4 merges (dbc6fc8, efd72aa) and the test fix 0981c49 aren't pushed yet, so `Race` hasn't run on `hostrun` or the changed `sandboxinit` test. After the next push, the user checks the `Race` step again. Any race it reports becomes a fix feature in the next priority, planned by the Planner from the CI output.
 - **The 1 MiB profile size limit** from 003 is now part of `docs/ARCHITECTURE.md` (profile refusals and the Unit scope). 012 documents it.
 - **Bare IPv6 allow entries are refused by `profile`, by 019.** 003 accepted `::1` without brackets while 002 refused it. The architecture now requires `profile` and `spec` to apply the same rule, so the error names the profile's path. `profile` is closed, so the change is a new small feature, 019-profile-ipv6-brackets, in P3; 011 depends on it and tests the exit code.
 - **IPv6 zones in allow entries are refused, and `profile` changes to match `spec`, by 020.** 019 found that `profile` accepts `[fe80::1%eth0]` while `spec.ParseAllow` refuses it. `spec` is right: the proxy compares and dials canonical addresses, a zone has no meaning for it, and `fe80::/10` is filtered anyway. So `profile` changes, in the small feature 020-profile-ipv6-zone. 011 doesn't depend on it: until 020 is merged, such an entry is still refused, by `spec`, only without the profile's path.
 
+- **012-user-docs moves to P6, after 013.** The README must match the behaviour on `main`, and the run itself (exit codes, the pseudo-terminal, signals, the refused-request list) exists only once 013 is merged. 012 now depends on 013 instead of 011. P5 has only 013, because every other open feature depends on it.
+- **Node.js 20 deprecation in CI is a separate chore, 021, in P6.** GitHub Actions warns that `actions/checkout@v4` and `actions/setup-go@v5` run on the deprecated Node.js 20. The fix touches only `.github/workflows/ci.yml`, which 013 also edits in P5 (the `e2e` job), so 021 comes after 013 and updates both jobs at once. No other P6 feature touches the workflow.
+- **Asynchronous state in tests: wait, don't sample.** Two flaky tests had the same cause: a value set by another goroutine was read right after the event that triggers it. 004's `TestConnectionCap` read the refused counter before it was incremented (fixed by counting before closing, dd93b86), and 010's `TestStartedSentBeforeLookup` sampled `Started()` with `select ... default` right after the program exited (fixed in 0981c49 by waiting up to 5 seconds; before, it failed about 1 in 4 full `-count=20` integration runs under parallel load; afterwards 5 such loops passed). Rules for Developers of concurrent code and its tests: wait for a positive condition with a deadline instead of sampling it; check a negative condition (something did not happen) only after a synchronisation point that guarantees it would have happened, such as the listener's `Done()`; in production code, update counters and state before the action the other side observes (closing, answering). The same race applies to 013's production code: `run` reads `Started()` only after `Done()`. Run integration tests with `-count=20` or more under a full `./...` run, not only the one package.
 ## Closed features
 - 001-project-skeleton: done (merged in c18696d)
 - 002-spec: done (merged in b05836d)
@@ -217,6 +185,8 @@
 - 007-summary: done (merged in 10677fa)
 - 008-bwrap: done (merged in be1f178)
 - 009-proxy: done (merged in 764746b)
-- 010-sandboxinit: done (merged in bce6c36)
-- 018-ci-race: done (merged in d5d9f99; the Race step's result is unverified until the first CI run after the push, see *Decisions*)
+- 010-sandboxinit: done (merged in bce6c36; flaky `TestStartedSentBeforeLookup` fixed on `main` in 0981c49, see *Decisions*)
+- 011-hostrun-cli: done (merged in dbc6fc8; the `run` stub in `internal/hostrun/run.go` is replaced by 013)
+- 018-ci-race: done (merged in d5d9f99; Race step verified green on GitHub in run 47786826465 for 4965644, see *Decisions*)
 - 019-profile-ipv6-brackets: done (merged in 9d526df; zone follow-up in 020-profile-ipv6-zone)
+- 020-profile-ipv6-zone: done (merged in efd72aa)
