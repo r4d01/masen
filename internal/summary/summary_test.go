@@ -185,3 +185,58 @@ func TestRefusals(t *testing.T) {
 		t.Fatal("others only not printed")
 	}
 }
+
+func devSpec(block bool) spec.Spec {
+	s := defaults()
+	s.Mounts = append(s.Mounts, spec.Mount{Dest: "/dev/ttyACM0", Source: "/dev/ttyACM0", Mode: spec.ModeDev, Origin: spec.OriginProfile, Device: true})
+	if block {
+		s.Mounts = append(s.Mounts, spec.Mount{Dest: "/dev/sdb", Source: "/dev/sdb", Mode: spec.ModeDev, Origin: spec.OriginCLI, Device: true, Block: true})
+	}
+	return s
+}
+
+func TestPrintDev(t *testing.T) {
+	const note = "dev: a mode does not limit a device; the program can read and write it as far as your permissions allow"
+	const blockNote = "a block device exposes the whole disk or partition"
+
+	out := render(Info{Spec: devSpec(false)}, false)
+	if !strings.Contains(out, "/dev/ttyACM0  dev  profile  character device") {
+		t.Errorf("character line missing:\n%s", out)
+	}
+	if strings.Contains(out, "block device") {
+		t.Error("block device named without one")
+	}
+	if strings.Contains(out, blockNote) {
+		t.Error("block note without a block device")
+	}
+	if strings.Count(out, note) != 1 {
+		t.Errorf("note count:\n%s", out)
+	}
+	if strings.Index(out, "fixed private") > strings.Index(out, note) || strings.Index(out, note) > strings.Index(out, "Network:") {
+		t.Error("note must sit between the mounts and Network")
+	}
+
+	out = render(Info{Spec: devSpec(true)}, false)
+	if !strings.Contains(out, "/dev/sdb  dev  command line  block device") {
+		t.Errorf("block line missing:\n%s", out)
+	}
+	if strings.Count(out, note) != 1 || strings.Count(out, blockNote) != 1 {
+		t.Errorf("notes:\n%s", out)
+	}
+
+	if out := render(Info{Spec: defaults()}, false); strings.Contains(out, "dev:") || strings.Contains(out, "device") {
+		t.Errorf("dev note without dev entries:\n%s", out)
+	}
+}
+
+func TestPrintDevColor(t *testing.T) {
+	on := render(Info{Spec: devSpec(true)}, true)
+	for _, w := range []string{"\x1b[1;33mdev\x1b[0m", "\x1b[1;33mcharacter device\x1b[0m", "\x1b[1;33mblock device\x1b[0m"} {
+		if !strings.Contains(on, w) {
+			t.Errorf("missing %q", w)
+		}
+	}
+	if off := render(Info{Spec: devSpec(true)}, false); strings.Contains(off, "\x1b") {
+		t.Error("escape codes with colour off")
+	}
+}
