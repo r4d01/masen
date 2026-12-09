@@ -8,8 +8,10 @@
 // it; every other descriptor above 3 is marked close-on-exec too, so the
 // program gets only 0, 1 and 2.
 //
-// Terminal: when one of stdin, stdout or stderr is a terminal, init makes it
-// the controlling terminal (TIOCSCTTY) and starts the program as the
+// Terminal: when one of stdin, stdout or stderr is a terminal, init starts a
+// session of its own (bubblewrap's --new-session leaves init inside bubblewrap's
+// session, not leading it), makes the terminal that session's controlling
+// terminal (TIOCSCTTY) and starts the program as the
 // foreground process group of that terminal. Otherwise the program only gets
 // its own process group.
 //
@@ -110,17 +112,27 @@ func cloexecAbove(n int) error {
 	return nil
 }
 
-// takeTerminal makes fd the controlling terminal. When init isn't a session
-// leader the ioctl fails; that is fine if fd already is the controlling
-// terminal of the session.
+// takeTerminal makes fd the controlling terminal of init's own session.
+// Under bubblewrap's --new-session init is not the session leader (bubblewrap
+// calls setsid itself, then forks), and TIOCSCTTY needs a session leader. So
+// init starts a session of its own first; the session has no controlling
+// terminal until TIOCSCTTY gives it fd, so the host's terminal never comes in.
+// A failure of either step is a setup failure.
 func takeTerminal(fd int) error {
-	err := unix.IoctlSetInt(fd, unix.TIOCSCTTY, 0)
-	if err == nil {
+	if err := becomeLeader(); err != nil {
+		return err
+	}
+	return unix.IoctlSetInt(fd, unix.TIOCSCTTY, 0)
+}
+
+// becomeLeader makes the process a session leader. It does nothing when it
+// already is one (setsid then fails with EPERM, because the process leads its
+// group).
+func becomeLeader() error {
+	if sid, err := unix.Getsid(0); err == nil && sid == os.Getpid() {
 		return nil
 	}
-	if _, err2 := unix.IoctlGetInt(fd, unix.TIOCGPGRP); err2 == nil {
-		return nil
-	}
+	_, err := unix.Setsid()
 	return err
 }
 

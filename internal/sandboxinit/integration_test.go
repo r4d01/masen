@@ -312,12 +312,15 @@ func TestRelay(t *testing.T) {
 	}
 }
 
-func TestControllingTerminal(t *testing.T) {
+// openPTY returns a pseudo-terminal slave; the master is drained until the
+// test ends.
+func openPTY(t *testing.T) *os.File {
+	t.Helper()
 	master, err := os.OpenFile("/dev/ptmx", os.O_RDWR|unix.O_NOCTTY, 0)
 	if err != nil {
 		t.Skip("no /dev/ptmx:", err)
 	}
-	defer master.Close()
+	t.Cleanup(func() { master.Close() })
 	if err := unix.IoctlSetPointerInt(int(master.Fd()), unix.TIOCSPTLCK, 0); err != nil {
 		t.Skip(err)
 	}
@@ -329,16 +332,84 @@ func TestControllingTerminal(t *testing.T) {
 	if err != nil {
 		t.Skip(err)
 	}
-	defer slave.Close()
-	// The program must see a terminal and be in the foreground process group.
+	t.Cleanup(func() { slave.Close() })
+	go io.Copy(io.Discard, master)
+	return slave
+}
+
+// The program must see a terminal, be able to open it as /dev/tty, and be its
+// own process group and the foreground one.
+const checkTerminal = `test -t 0 || exit 3; set -- $(cat /proc/$$/stat); test "$5" = "$8" || exit 4; test "$5" = "$$" || exit 5; : </dev/tty || exit 6`
+
+const checkTerminalMsg = "exit = %d, want 0 (3 no terminal, 4 background, 5 not own group, 6 no /dev/tty)"
+
+// init already leads a session whose controlling terminal is the slave.
+func TestControllingTerminal(t *testing.T) {
+	slave := openPTY(t)
 	p := startInitWith(t, freeAddr(t), func(c *exec.Cmd) {
 		c.Stdin, c.Stdout = slave, slave
 		c.SysProcAttr = &syscall.SysProcAttr{Setsid: true, Setctty: true, Ctty: 0}
-	}, "sh", "-c",
-		`test -t 0 || exit 3; set -- $(cat /proc/$$/stat); test "$5" = "$8" || exit 4; test "$5" = "$$" || exit 5`)
-	go io.Copy(io.Discard, master)
+	}, "sh", "-c", checkTerminal)
 	if c := p.wait(); c != 0 {
-		t.Fatalf("exit = %d, want 0 (3 no terminal, 4 background, 5 not own group)", c)
+		t.Fatalf(checkTerminalMsg, c)
+	}
+}
+
+// wrapInSession runs init the way bubblewrap does: inside a session that
+// another process leads and that has no controlling terminal, so init isn't
+// the session leader.
+func wrapInSession(c *exec.Cmd) {
+	c.Args = append([]string{"sh", "-c", `exec 4<&0; "$0" "$@" <&4 4<&- & wait $!`, c.Path}, c.Args[1:]...)
+	c.Path = "/bin/sh"
+	c.SysProcAttr = &syscall.SysProcAttr{Setsid: true}
+}
+
+func TestControllingTerminalNotSessionLeader(t *testing.T) {
+	slave := openPTY(t)
+	p := startInitWith(t, freeAddr(t), func(c *exec.Cmd) {
+		c.Stdin, c.Stdout, c.Stderr = slave, slave, slave
+		wrapInSession(c)
+	}, "sh", "-c", checkTerminal)
+	if c := p.wait(); c != 0 {
+		t.Fatalf(checkTerminalMsg, c)
+	}
+}
+
+// Only stdout is a terminal.
+func TestControllingTerminalStdoutOnly(t *testing.T) {
+	slave := openPTY(t)
+	p := startInitWith(t, freeAddr(t), func(c *exec.Cmd) {
+		c.Stdout = slave
+		wrapInSession(c)
+	}, "sh", "-c", `test -t 1 || exit 3; set -- $(cat /proc/$$/stat); test "$5" = "$8" || exit 4`)
+	if c := p.wait(); c != 0 {
+		t.Fatalf("exit = %d, want 0", c)
+	}
+}
+
+// A real setup failure still fails: the terminal is already the controlling
+// terminal of another session, so init can't take it. init exits 125 without
+// sending started.
+func TestControllingTerminalTaken(t *testing.T) {
+	slave := openPTY(t)
+	holder := exec.Command("sleep", "60")
+	holder.Stdin = slave
+	holder.SysProcAttr = &syscall.SysProcAttr{Setsid: true, Setctty: true, Ctty: 0}
+	if err := holder.Start(); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { holder.Process.Kill(); holder.Wait() })
+	p := startInitWith(t, freeAddr(t), func(c *exec.Cmd) {
+		c.Stdin, c.Stdout, c.Stderr = slave, slave, slave
+		wrapInSession(c)
+	}, "true")
+	if c := p.wait(); c != 125 {
+		t.Fatalf("exit = %d, want 125", c)
+	}
+	select {
+	case <-p.l.Started():
+		t.Fatal("started was sent")
+	default:
 	}
 }
 
