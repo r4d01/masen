@@ -3,9 +3,6 @@
 // checks bubblewrap's version and setuid bit. It imports only the standard
 // library and internal/spec.
 //
-// The architecture writes Args(spec). Here Args also takes the current
-// folder and the program to run, because Spec holds neither.
-//
 // Descriptor 3 is reserved for the control channel, which the caller passes
 // as ExtraFiles[0]. The data descriptors returned by Args follow it: file i
 // becomes descriptor 4+i in bubblewrap, so the caller passes them as

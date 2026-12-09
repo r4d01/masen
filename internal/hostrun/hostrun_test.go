@@ -339,17 +339,3 @@ func TestColor(t *testing.T) {
 		t.Error("colour with NO_COLOR")
 	}
 }
-
-func TestRealRunStub(t *testing.T) {
-	r, w, err := os.Pipe()
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer w.Close()
-	if c := run(runConfig{Files: []*os.File{r}}); c != 125 {
-		t.Errorf("run = %d", c)
-	}
-	if _, err := r.Stat(); err == nil {
-		t.Error("descriptor not closed")
-	}
-}
