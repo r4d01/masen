@@ -89,15 +89,7 @@ func Build(in Input) (Spec, error) {
 	var mounts []Mount
 	allLinks := make([][]link, len(entries))
 	for i, e := range entries {
-		links, err := walk(f, e.dest)
-		if err != nil {
-			return Spec{}, fmt.Errorf("mount %q: %v", e.Path, err)
-		}
-		src, err := f.EvalSymlinks(e.dest)
-		if err != nil {
-			return Spec{}, fmt.Errorf("mount %q: %v", e.Path, err)
-		}
-		fi, err := f.Lstat(src)
+		src, fi, links, err := resolve(f, e.dest)
 		if err != nil {
 			return Spec{}, fmt.Errorf("mount %q: %v", e.Path, err)
 		}
@@ -111,7 +103,7 @@ func Build(in Input) (Spec, error) {
 		})
 	}
 	for i, e := range entries {
-		if err := checkLinks(fmt.Sprintf("mount %q", e.Path), allLinks[i], roots); err != nil {
+		if err := checkLinks(fmt.Sprintf("mount %q", e.Path), e.dest, allLinks[i], roots); err != nil {
 			return Spec{}, err
 		}
 	}
