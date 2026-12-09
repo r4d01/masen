@@ -14,6 +14,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"regexp"
 	"strings"
 	"sync"
 	"testing"
@@ -267,8 +268,15 @@ func TestNetSSHProxyCommand(t *testing.T) {
 	e := newEnv(t)
 	netProfile(t, e, addr)
 
-	// Debian and Ubuntu: ssh in the sandbox refuses the host's ssh_config.d files
-	// ("Bad owner or permissions", root appears as nobody), so ssh fails at once.
+	// Debian and Ubuntu: the host file includes root-owned ssh_config.d files, which
+	// ssh in the sandbox refuses ("Bad owner or permissions", root appears as
+	// nobody). masen drops the Include lines, so ssh works.
+	if host, _ := os.ReadFile("/etc/ssh/ssh_config"); regexp.MustCompile(`(?im)^[ \t]*include[ \t=]`).Match(host) {
+		r := netRun(t, e, nil, "cat /etc/ssh/ssh_config")
+		if r.Code != 0 || !strings.Contains(r.Stdout, "# masen: dropped: ") {
+			t.Errorf("no dropped Include in the generated ssh_config: exit %d\nstdout: %s\nstderr: %s", r.Code, r.Stdout, r.Stderr)
+		}
+	}
 	r := netRun(t, e, nil, "ssh -G 127.0.0.1")
 	if r.Code != 0 || !strings.Contains(r.Stdout, "proxycommand /run/masen/masen __connect %h %p") {
 		t.Errorf("ssh -G: exit %d, no ProxyCommand line\nstdout: %s\nstderr: %s", r.Code, r.Stdout, r.Stderr)

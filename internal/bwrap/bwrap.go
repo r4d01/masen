@@ -27,8 +27,8 @@ const (
 	firstDataFD = 4
 )
 
-// sshConfigHead is the start of the generated ssh_config; the host's own
-// file follows it.
+// sshConfigHead is the start of the generated ssh_config; the host's file
+// follows it, with its Include lines dropped.
 const sshConfigHead = "Host *\n  ProxyCommand " + spec.MasenDest + " __connect %h %p\n\n"
 
 // Args returns the bubblewrap arguments (without the "bwrap" word) and the

@@ -179,7 +179,7 @@ func TestGeneratedSSHConfig(t *testing.T) {
 	dir := t.TempDir()
 	host := filepath.Join(dir, "ssh_config")
 	big := strings.Repeat("# filler line\n", 20000) // larger than the pipe buffer
-	os.WriteFile(host, []byte(big), 0o644)
+	os.WriteFile(host, []byte("Include /etc/ssh/ssh_config.d/*.conf\n"+big), 0o644)
 	s := spec.Spec{Mounts: []spec.Mount{{Dest: "/etc/ssh/ssh_config", Source: host, Mode: spec.ModeRO, Generated: true}}}
 	argv, files := args(t, s)
 	if !has(argv, "--ro-bind-data", "4", "/etc/ssh/ssh_config") {
@@ -189,6 +189,9 @@ func TestGeneratedSSHConfig(t *testing.T) {
 	head := "Host *\n  ProxyCommand /run/masen/masen __connect %h %p\n"
 	if !strings.HasPrefix(string(b), head) || !strings.HasSuffix(string(b), big) {
 		t.Fatalf("content starts %q, len %d", b[:80], len(b))
+	}
+	if !strings.Contains(string(b), "\n# masen: dropped: Include /etc/ssh/ssh_config.d/*.conf\n") {
+		t.Errorf("Include line not dropped: %q", b[:200])
 	}
 }
 
