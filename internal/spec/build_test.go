@@ -63,7 +63,43 @@ func (f *fixture) input() Input {
 func (f *fixture) build(profile, cli []MountEntry) (Spec, error) {
 	in := f.input()
 	in.Profile, in.CLI = profile, cli
-	return Build(in)
+	s, err := Build(in)
+	if err == nil {
+		checkSelfBinds(f.t, s)
+	}
+	return s, err
+}
+
+// checkSelfBinds checks the self-bind invariant: each self-bind's nearest
+// enclosing non-self-bind folder mount is rw or overlay, the self-bind has its
+// mode, and its source is the parent's source plus the relative path.
+func checkSelfBinds(t *testing.T, s Spec) {
+	t.Helper()
+	for _, m := range s.Mounts {
+		if !m.SelfBind {
+			continue
+		}
+		var p *Mount
+		for i := range s.Mounts {
+			c := &s.Mounts[i]
+			if !c.SelfBind && c.Dir && inside(m.Dest, c.Dest) && (p == nil || depth(c.Dest) > depth(p.Dest)) {
+				p = c
+			}
+		}
+		if p == nil {
+			t.Errorf("self-bind %s has no parent", m.Dest)
+			continue
+		}
+		if !p.Mode.writable() {
+			t.Errorf("self-bind %s under %s parent %s", m.Dest, p.Mode, p.Dest)
+		}
+		if m.Mode != p.Mode {
+			t.Errorf("self-bind %s mode %s, parent %s has %s", m.Dest, m.Mode, p.Dest, p.Mode)
+		}
+		if want := p.Source + strings.TrimPrefix(m.Dest, p.Dest); m.Source != want {
+			t.Errorf("self-bind %s source %s, want %s", m.Dest, m.Source, want)
+		}
+	}
 }
 
 func me(p string, m Mode) MountEntry { return MountEntry{Path: p, Mode: m} }
@@ -435,6 +471,7 @@ func TestReplacedDefaults(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	checkSelfBinds(t, s)
 	if m := mustFind(t, s, "/home/u"); m.Mode != ModeRW {
 		t.Errorf("%+v", m)
 	}
@@ -480,9 +517,14 @@ func TestRenameProtection(t *testing.T) {
 		t.Errorf("binds = %v", b)
 	}
 	// An existing mount in between is not bound twice; only gaps are.
-	s, _ = f.build([]MountEntry{me("a", ModeRO), me("a/b/c", ModeHide)}, nil)
+	s, _ = f.build([]MountEntry{me("a", ModeRW), me("a/b/c", ModeHide)}, nil)
 	if b := binds(s); !same(b, []string{"/home/u/proj/a/b"}) {
 		t.Errorf("binds = %v", b)
+	}
+	// A restrictive parent gets no self-bind: it would undo the parent.
+	s, _ = f.build([]MountEntry{me("a", ModeRO), me("a/b/c", ModeHide)}, nil)
+	if b := binds(s); len(b) != 0 {
+		t.Errorf("a: ro: binds = %v", b)
 	}
 	// rw and overlay parents.
 	for _, m := range []Mode{ModeRW, ModeOverlay} {
@@ -504,6 +546,42 @@ func TestRenameProtection(t *testing.T) {
 	s, _ = f.build([]MountEntry{me(".", ModeRO), me("a/b/c", ModeHide)}, nil)
 	if b := binds(s); len(b) != 0 {
 		t.Errorf("binds = %v", b)
+	}
+	// The nearest enclosing mount decides, whatever its mode.
+	f.dirs("/home/u/proj/a/b/c/d/e", "/home/u/proj/a/b/secret")
+	for name, c := range map[string]struct {
+		entries []MountEntry
+		want    []string
+		mode    Mode
+	}{
+		"ro parent, hide child":     {[]MountEntry{me("a", ModeRO), me("a/b/secret", ModeHide)}, nil, ""},
+		"hide parent, hide child":   {[]MountEntry{me("a", ModeHide), me("a/b/secret", ModeHide)}, nil, ""},
+		"rw parent, hide child":     {[]MountEntry{me("a", ModeRW), me("a/b/c", ModeHide)}, []string{"/home/u/proj/a/b"}, ModeRW},
+		"overlay parent, ro child":  {[]MountEntry{me("a", ModeOverlay), me("a/b/c", ModeRO)}, []string{"/home/u/proj/a/b"}, ModeOverlay},
+		"rw, ro, hide":              {[]MountEntry{me("a", ModeRO), me("a/b", ModeRW), me("a/b/c/d/e", ModeHide)}, []string{"/home/u/proj/a/b/c", "/home/u/proj/a/b/c/d"}, ModeRW},
+		"rw, hide, ro (explicit)":   {[]MountEntry{me("a", ModeHide), me("a/b", ModeRO), me("a/b/c/d", ModeRO)}, nil, ""},
+		"ro, rw, hide":              {[]MountEntry{me("a", ModeRO), me("a/b", ModeRW), me("a/b/c/d", ModeHide)}, []string{"/home/u/proj/a/b/c"}, ModeRW},
+		"ro current folder":         {[]MountEntry{me(".", ModeRO), me("a/b/c", ModeHide)}, nil, ""},
+		"hide, ro explicit, nested": {[]MountEntry{me("a", ModeHide), me("a/b", ModeRO), me("a/b/c/d/e", ModeHide)}, nil, ""},
+	} {
+		s, err := f.build(c.entries, nil)
+		if err != nil {
+			t.Fatalf("%s: %v", name, err)
+		}
+		b := binds(s)
+		if !same(b, c.want) {
+			t.Errorf("%s: binds = %v, want %v", name, b, c.want)
+		}
+		for _, d := range b {
+			if mustFind(t, s, d).Mode != c.mode {
+				t.Errorf("%s: %s mode", name, d)
+			}
+		}
+	}
+	// The default empty home (hide) gets none.
+	s, _ = f.build(nil, nil)
+	if b := binds(s); len(b) != 0 {
+		t.Errorf("default: binds = %v", b)
 	}
 	// Self-binds sort before the mounts they protect.
 	s, _ = f.build([]MountEntry{me("a/b/c", ModeHide)}, nil)
@@ -575,6 +653,7 @@ func TestBuildInputErrors(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	checkSelfBinds(t, s)
 	if len(s.Allow) != 2 || len(s.Unset) != 1 {
 		t.Errorf("%+v", s)
 	}
@@ -594,6 +673,7 @@ func TestRealFS(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	checkSelfBinds(t, s)
 	if m := mustFind(t, s, filepath.Join(dir, "lnk")); m.Source != filepath.Join(dir, "real") {
 		t.Errorf("%+v", m)
 	}
