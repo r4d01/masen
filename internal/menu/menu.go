@@ -1,0 +1,158 @@
+// Package menu shows the checkbox menu that --edit offers for a new profile.
+//
+// It knows nothing about profiles: it shows rows and returns the selected
+// indexes. The name of a row, used in the final line "masen: starting from
+// Claude, Codex", is its first word (strings.Fields(row)[0]), so a caller's
+// row "Claude   Claude Code (unverified)" is reported as "Claude".
+//
+// Run owns the terminal while it runs: it sets raw mode and always restores
+// it, also on an error or a panic. Only SIGKILL can leave the terminal raw.
+package menu
+
+import (
+	"errors"
+	"io"
+	"os"
+	"sync"
+
+	"golang.org/x/sys/unix"
+	"golang.org/x/term"
+)
+
+// Result is the outcome of Run.
+type Result struct {
+	Selected  []int     // selected rows, in row order
+	Cancelled bool      // Esc, Ctrl-C, Ctrl-\, Ctrl-D or end of input
+	Signal    os.Signal // a value received on the signals channel
+}
+
+const escTimeoutMS = 100
+
+// Run shows the menu on out and reads keys from in. Both are normally the
+// terminal. A value on signals ends the menu with Result.Signal set. The
+// terminal is restored before Run returns. An error means the terminal
+// failed; end of input is not an error but a cancel.
+func Run(in, out *os.File, title string, rows []string, color bool, signals <-chan os.Signal) (res Result, err error) {
+	infd := int(in.Fd())
+	saved, err := term.MakeRaw(infd)
+	if err != nil {
+		return Result{}, err
+	}
+	defer func() {
+		// Keys typed ahead must not reach the editor as commands.
+		_ = unix.IoctlSetInt(infd, unix.TCFLSH, unix.TCIFLUSH)
+		_ = term.Restore(infd, saved)
+	}()
+
+	var p [2]int
+	if err := unix.Pipe2(p[:], unix.O_CLOEXEC); err != nil {
+		return Result{}, err
+	}
+	got := make(chan os.Signal, 1)
+	done := make(chan struct{})
+	var wg sync.WaitGroup
+	wg.Add(1)
+	go func() {
+		defer wg.Done()
+		select {
+		case s, ok := <-signals:
+			if !ok {
+				return
+			}
+			got <- s
+			_, _ = unix.Write(p[1], []byte{1})
+		case <-done:
+		}
+	}()
+	defer func() {
+		close(done)
+		wg.Wait()
+		_ = unix.Close(p[0])
+		_ = unix.Close(p[1])
+	}()
+
+	st := newState(len(rows))
+	width := func() int {
+		if w, _, err := term.GetSize(int(out.Fd())); err == nil && w > 0 {
+			return w
+		}
+		return 80
+	}
+	if _, err := out.WriteString(frame(title, rows, st, width(), color, true)); err != nil {
+		return Result{}, err
+	}
+	finish := func(final string) error {
+		s := erase(len(rows))
+		if final != "" {
+			s += cut(final, width()) + "\x1b[K\r\n"
+		}
+		_, err := out.WriteString(s)
+		return err
+	}
+
+	var dec Decoder
+	fds := []unix.PollFd{{Fd: int32(infd), Events: unix.POLLIN}, {Fd: int32(p[0]), Events: unix.POLLIN}}
+	buf := make([]byte, 32)
+	for {
+		timeout := -1
+		if dec.Pending() {
+			timeout = escTimeoutMS
+		}
+		fds[0].Revents, fds[1].Revents = 0, 0
+		n, err := unix.Poll(fds, timeout)
+		if err == unix.EINTR {
+			continue
+		}
+		if err != nil {
+			return Result{}, err
+		}
+
+		var keys []Key
+		eof := false
+		switch {
+		case fds[1].Revents != 0:
+			s := <-got
+			return Result{Signal: s}, finish("")
+		case n == 0:
+			if k, ok := dec.Timeout(); ok {
+				keys = append(keys, k)
+			}
+		case fds[0].Revents&(unix.POLLIN|unix.POLLHUP|unix.POLLERR) != 0:
+			m, err := unix.Read(infd, buf)
+			switch {
+			case err == unix.EINTR || err == unix.EAGAIN:
+			case err == unix.EIO || (err == nil && m == 0):
+				// The other end of a pseudo-terminal closed, or end of file.
+				eof = true
+			case err != nil:
+				return Result{}, errors.New("read: " + err.Error())
+			}
+			for _, b := range buf[:max(m, 0)] {
+				if k, ok := dec.Feed(b); ok {
+					keys = append(keys, k)
+				}
+			}
+		case fds[0].Revents&unix.POLLNVAL != 0:
+			return Result{}, io.ErrClosedPipe
+		}
+
+		for _, k := range keys {
+			switch k {
+			case KeyEnter:
+				sel := st.indexes()
+				return Result{Selected: sel}, finish(finalLine(rows, sel))
+			case KeyEsc, KeyCancel:
+				return Result{Cancelled: true}, finish("")
+			}
+			st.apply(k)
+			if _, err := out.WriteString(frame(title, rows, st, width(), color, false)); err != nil {
+				return Result{}, err
+			}
+		}
+		if eof {
+			// The terminal is gone, so a failed erase is expected.
+			_ = finish("")
+			return Result{Cancelled: true}, nil
+		}
+	}
+}
