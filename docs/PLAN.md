@@ -2,21 +2,158 @@
 
 ## Open features
 
-From the architecture update in 9751309 (five review fixes and `masen --edit`) and the vision updates in ba84ac8 and b00bfd3 (README *Usage* section, NAT64 note). Which features can run at the same time, and why the order is as it is, is under *Review fixes and `--edit`: order and parallel work* in *Decisions*. P1 (027 to 031), P2 (032 to 034), P3 (035) and P4 (036, 037, 039) are merged, verified and closed (see *P1 verified on `main`* to *P4 verified on `main`* in *Decisions*). The only open feature is 038 in P5, which waits for the user's manual run. Priority labels are kept as they were planned, so the open features start at P5. The next plan id is 040.
+From the architecture update in ccc8661 (starting-profile menu, built-in starters, `overlay` type check, `dev` mount mode) and the vision updates in dd41f37 and 0b2c03e. All earlier priorities (P1 to P4, plan ids 027 to 039 except 038) are merged, verified and closed (see *P1 verified on `main`* to *P4 verified on `main`* in *Decisions*). Priority labels continue from the earlier plan, so the open features start at P5. Which features can run at the same time, and why the order is as it is, is under *Starters, menu and devices: order and parallel work* in *Decisions*. The next plan id is 049.
 
 ### P5
 
+#### 040-menu
+- **Status:** to do
+- **Depends on:** none
+- **Touches:** internal/menu/ (new package: decode.go, draw.go, menu.go, decode_test.go, draw_test.go, menu_integration_test.go)
+- **Goal:** The checkbox menu that `--edit` shows for a new profile: a pure key decoder, pure drawing, and `Run`, which owns the terminal in raw mode and always restores it.
+- **Acceptance criteria:**
+  - The interfaces are as in the architecture (*`internal/menu`*): `Run(in, out *os.File, title string, rows []string, color bool, signals <-chan os.Signal) (Result, error)`, `Result` with `Selected []int` (row order), `Cancelled bool` and `Signal os.Signal`, and `Decoder` with `Feed(b byte) (Key, bool)` and `Timeout() (Key, bool)` plus the `Key` constants. The package imports only the standard library, `x/term` and `x/sys/unix`; `go.mod` and `go.sum` are unchanged.
+  - The decoder implements every row of the architecture's key table, including the lone-Esc rule (`ESC` then `Timeout` is Esc; `ESC ESC` gives Esc and keeps the second `ESC` pending) and `ESC [`/`ESC O` sequences read to their final byte (`0x40`–`0x7e`) and ignored. It has no clock and no I/O.
+  - The drawing matches the architecture's example: the title line, the hint line, one line per row with `>` on the cursor row and `[x]`/`[ ]`; reverse video (`ESC[7m`) on the cursor row only when colour is on; every line cut to width − 1 columns (width from `x/term.GetSize` on `out` before each redraw, 80 if it fails); one write per redraw, using only `\r`, `ESC[nA` and `ESC[K`. Up on the first row and Down on the last row stay put.
+  - At the end the menu lines are erased and replaced by `masen: starting from <names>` (names of the selected rows, comma-separated) or `masen: starting from the empty template`; on cancel and on a signal nothing replaces them. The name of a row is its first word (`strings.Fields(row)[0]`), so the caller's row text `Claude   Claude Code (unverified)` is reported as `Claude` (see *Decisions*); this is stated in the package documentation.
+  - `Run` sets raw mode with `x/term.MakeRaw` on `in` and, in a `defer`, discards pending input (`TCIFLUSH`) and then restores the saved state, so the terminal is restored on return, on error and on a panic.
+  - Only `Run`'s own loop reads `in`: it waits with `unix.Poll` on `in` and the read end of a private pipe (both `O_CLOEXEC`); a goroutine waits on `signals` and writes one byte to the pipe. While an `ESC` is pending the poll has a 100 ms timeout. The pipe is closed and the goroutine has ended before `Run` returns, on every path.
+  - End of input (`read` returns 0, or `POLLHUP`) cancels. A failure to set raw mode, a poll error or a read error other than end of input returns an error, with the terminal restored.
+- **Tests:** Lint, Unit, Integration (run locally with `go test -tags integration -count=20 ./...`), Race (in CI).
+- **Plan:**
+  1. `decode.go`: `Key` constants (`KeyUp`, `KeyDown`, `KeySpace`, `KeyEnter`, `KeyEsc`, `KeyCancel`, plus whatever the state machine needs internally) and `Decoder`, a small state machine (`ground`, `esc`, `csi/ss3`). `Feed` returns `(key, true)` when a key is complete and `(0, false)` otherwise; `Timeout` in state `esc` returns `KeyEsc` and goes back to ground, in any other state it returns `(0, false)`. Add `Pending() bool` (unexported is fine) so `Run` knows when to poll with the 100 ms timeout.
+  2. `draw.go`: a pure `state` (cursor, selected set) with `apply(Key)`, `frame(title string, rows []string, st state, width int, color bool, first bool) string` (moves up over the previous frame unless `first`), `cut(line string, width int) string` (by runes; width 1 gives empty lines without panicking), and `finalLine(rows []string, selected []int) string`. No terminal access.
+  3. `menu.go`: `Run`. Order: `MakeRaw` (error → return it), `defer` flush and restore, create the pipe and the signal goroutine with a `done` channel, defer closing `done`, waiting for the goroutine and closing the pipe. Draw the first frame. Loop: `unix.Poll` (retry on `EINTR`), on the pipe readable read the byte and return `Result{Signal: s}`; on `in` readable read up to 32 bytes and feed them one at a time; on a poll timeout call `Timeout`. Apply keys, redraw after each, return on Enter (`Selected` in row order), Esc or a cancel key (`Cancelled`). Erase the menu and write the final line before returning (nothing for cancel or a signal).
+  4. Unit tests (`decode_test.go`, `draw_test.go`): every row of the key table and the cases the Unit scope names (`ESC O A`, `ESC [ 1 ; 5 A`, `ESC [ 2 ~`, byte-by-byte arrows, `ESC` `Timeout` `[` `A`, `ESC ESC`); Space toggling, the stops at both ends, cuts at width 10 and 1, reverse video only with colour, the final line for no, one and two selections.
+  5. Integration test (`menu_integration_test.go`, `//go:build integration`): open a pseudo-terminal with `x/sys/unix` (`/dev/ptmx`, `TIOCSPTLCK`, `TIOCGPTN`, a few lines of its own), run `Run` on the slave in a goroutine, write keys to the master and read the drawing from it, waiting for expected output with a deadline, never a sleep. Cover every case the Integration scope lists for `menu.Run`, including the 20 ms split `ESC` / `[A`, the hang-up by closing the master, and a signal sent on the channel. After each case: the slave's termios equal those from before `Run`, `TIOCINQ` is 0 after input written after Enter, and one more byte written to the master is read from the slave by the test (no goroutine of `Run` left reading).
+
+#### 041-profile-starters
+- **Status:** to do
+- **Depends on:** none (the README examples it must equal are on `main` since 034 and 037)
+- **Touches:** internal/profile/starter.go (new), internal/profile/starter_test.go (new), internal/profile/template.go, internal/profile/template_test.go
+- **Goal:** The built-in starting profiles `Claude` and `Codex` as Go data, and `StarterText`, which renders and merges the picked ones into the editor's first text; the template gets the `dev` mode lines.
+- **Acceptance criteria:**
+  - `Starter` (`Name`, `Title`, `Verified`, `Mounts` with `Path`, `Mode`, `Comment`, `Adapt`; `Allow` with `Value`, `Comment`; `Env` with `Value`, `Comment`, `Commented`), `Starters() []Starter` (`Claude` first, then `Codex`) and `StarterText(name, physicalCwd string, picked []string) []byte`, as in the architecture (*Starting profiles*). `Verified` is false for both.
+  - Content: the entries of the README's *Running coding agents* examples, same paths, modes, hosts and `env` names, same order; the install paths (`~/.local/share/claude`, `~/.local/bin/claude`, `~/.nvm/versions/node/v24.0.0`) have `Adapt` set and comments ending in `adapt`; every path starts with `~/`, no `dev` mode, no secret values. Every line has a comment.
+  - `StarterText` writes the four parts of the architecture in order: the header line(s) shared with `Template` (one code path for `# masen profile NAME` and `# masen profile for <folder>` with the hash line and `strconv.Quote` for control characters); the lines naming the picked starters, `UNVERIFIED: ...` naming each unverified one, the `--dry-run` advice and the "adapt" lines (only when a picked line is `Adapt`); the short explanation of the five modes; one `mounts:`, one `allow:` and one `env:` with one block per picked starter, opened by `# <Name> (<Title>)`, in `picked` order. A path or value already listed by an earlier picked starter (same mode, for mounts) is written as a comment `(listed under <Name>)`; a key with no active entry is written `#env:` (and likewise for the others). An empty `picked`, an unknown name, or two starters giving one path different modes panic.
+  - The template body (`Template`) describes the five modes including `dev` and has the commented example `#  /dev/ttyACM0: dev`, as in the architecture's template text. Its header code is the shared code above.
+  - Unit tests cover every *starting profiles* item of the Unit scope (all non-empty combinations for a named and a default profile, a folder path with a newline, `Parse` plus `spec.Check`, the ordered union, every pair of starters without conflicting modes, `~/` paths, no `dev`, comments, `adapt`, the header, the commented-out key, the panics), and the *starters match the README* test exactly as the architecture describes it (first ```` ```yaml ```` block after the line starting with `**Claude Code.**` and after the line starting with `**Codex.**`; a missing marker or block fails naming the README section). The template tests check the five modes and the `dev` example; the existing template tests still pass.
+- **Tests:** Lint, Unit.
+- **Plan:**
+  1. template.go: move the header into an unexported `header(name, physicalCwd string) string` used by `Template` and `StarterText`. Replace the modes paragraph and the `mounts` example of `templateBody` with the architecture's text (five modes, `dev (device nodes only, e.g. /dev/ttyACM0; the device grants whatever it allows, whatever the mode)`, `#  /dev/ttyACM0: dev`). The `dev` text is only a comment; `profile.Parse` accepts `dev` once 042 is merged.
+  2. starter.go: the types, the two starters with the README's entries and the comments from the architecture's example (full sentences are fine; only the decoded content must equal the README), `Starters()` returning a copy, and an unexported `render(starters []Starter, name, physicalCwd string) []byte` that does the merging; `StarterText` looks up `picked` in `Starters()` (panic on unknown or empty) and calls `render`. Align the trailing comments with spaces as in the example; exact alignment isn't tested.
+  3. starter_test.go: the combination tests over `Starters()` with a small subset enumerator; renderer tests with synthetic starters passed to `render` for what the real data doesn't exercise (a shared path and value written as `(listed under ...)`, a key with only commented entries, the conflicting-mode panic); the README test reading `../../README.md`, decoding each block with `Parse` and comparing `Mounts` (order and mode), `Allow` and `Env` with the decoded single-starter text.
+  4. Run `go test ./internal/profile/` and the Lint scope; nothing outside `internal/profile` changes.
+
+#### 042-spec-dev-overlay
+- **Status:** to do
+- **Depends on:** none
+- **Touches:** internal/spec/types.go, internal/spec/paths.go, internal/spec/build.go, internal/spec/check.go (doc comment only), internal/spec/devnodes.go (new), internal/spec/build_test.go, internal/spec/check_test.go, internal/spec/devnodes_test.go (new), internal/profile/profile.go, internal/profile/profile_test.go, internal/hostrun/flags.go, internal/hostrun/flags_test.go, e2e/filesystem_test.go (the `/dev/null` case of `TestFSAllowedMountPaths` only)
+- **Goal:** The `dev` mode in `spec` and in profile validation, `spec.DevNodes` and their refusal, the device rules in `Build`, and the refusal of `overlay` on anything but a regular file or a folder.
+- **Acceptance criteria:**
+  - `spec.ModeDev` (`"dev"`); `ParseMode`, `profile.ValidMode` and the `--mount` suffix accept it (`/dev/ttyACM0:dev`), and their error messages and the `--mount` usage line list the five modes. `Mount` gets `Device` and `Block`.
+  - `spec.DevNodes` is one exported list of the architecture's nodes, each with a flag for the entries whose subtree is refused too (`/dev/pts`, `/dev/shm`, `/dev/fd`). `refusedReason` reads only this list for `/dev` nodes, so `Build` and `Check` refuse them, cleaned spellings included (`/dev/./null`); `/dev/kvm`, `/dev/ttyACM0` and `/dev/ptsx` are not refused.
+  - In `Build`, after every path exists and the symlink check has passed, and before anything is opened, the type of each user entry is taken from the `Lstat` of its resolved source: `dev` on a non-device is refused with the architecture's messages (a folder gets the one-entry-per-device fix, a file or socket or FIFO "use ro, rw, overlay or hide"); `hide`, `ro`, `overlay` or `rw` on a device (character or block) is refused with the fix naming `:dev`; then `overlay` on anything but a regular file or a folder (FIFO, socket) is refused naming the path, its type and "use ro, rw or hide". A device gets `Device`, a block device also `Block`. The device rule comes before the `overlay` rule. Only `Lstat` is used, so nothing is opened, also for `--dry-run`.
+  - `spec.Check` accepts `dev` on any path it can't refuse by name (`~/x: dev`, a missing `/dev/ttyACM0: dev`) and refuses `/dev/null: dev`.
+  - Unit tests cover the Unit scope's `dev` mode, `overlay` and `DevNodes` items for `spec`, `profile` and the `--mount` suffix: the device through a symlink in a temporary folder outside the current folder (`t.TempDir()/dev0` → `/dev/null`), the block device case that skips with a message when none of the listed devices exists, the symlink to a device inside the current folder refused by the symlink check, a FIFO `overlay` case in a goroutine with a 5-second limit, a `dev` entry under an `rw` parent getting self-binds of the folders above it and none for the node (the existing invariant check covers it).
+  - `TestFSAllowedMountPaths`' `/dev/null` case, which mounts `/dev/null: ro` and now hits the `DevNodes` refusal, is changed to expect that refusal (exit 125 before any sandbox starts, naming the path); the End-to-end scope passes.
+  - `bwrap` and `summary` are not changed: until 044 is merged, a `dev` entry stops at `bwrap`'s existing "unknown mode" error (exit 125). The README is not changed (048 documents all of it).
+- **Tests:** Lint, Unit, Integration, End-to-end.
+- **Plan:**
+  1. types.go: `ModeDev`, `ParseMode` and its message (`use hide, ro, overlay, rw or dev`), the comment "The five mount modes", `Device` and `Block` on `Mount`. `writable()` stays `rw`/`overlay` only.
+  2. devnodes.go: `type DevNode struct { Path string; Subtree bool }` and `var DevNodes = []DevNode{...}` (or a function returning a copy, if the Developer prefers it not mutable; the e2e test in 047 only reads it), with a comment that the list mirrors bubblewrap's `--dev` and is checked by an end-to-end test. paths.go: `refusedReason` returns "the sandbox's own /dev node" (wording free, naming the reason) for an exact match or, with `Subtree`, a path below it.
+  3. build.go: keep the `fs.FileInfo` of each resolved source from the step-2 loop; after the `checkLinks` loop add a loop with a helper `checkType(e userEntry, fi fs.FileInfo) error` that applies the device rules and then the `overlay` rule, and sets `Device`/`Block` on the mount. Describe the type in messages as "a folder", "a regular file", "a socket", "a FIFO", "a character device", "a block device".
+  4. check.go: only the doc comment's "Not checked" list gains the device rules and the `overlay` type rule.
+  5. profile.go: `ValidMode` accepts `dev`; the doc comments and the error text list the five modes (`... is not one of hide, ro, overlay, rw, dev`). flags.go: the `--mount` usage line lists `dev`.
+  6. Tests: the Unit scope items in build_test.go, check_test.go and devnodes_test.go (every `DevNodes` entry refused from the profile, from `--mount` and in `Check`, and the allowed neighbours); for the real-device cases use the real file system (an empty-root `rootFS` with a temporary current folder) or whatever the existing fixture allows, as long as no test mounts or opens a device. profile_test.go: `dev` accepted. flags_test.go: `/dev/ttyACM0:dev` parsed as mode `dev`.
+  7. e2e/filesystem_test.go: change the `dev-null` subtest as above; run the full End-to-end scope locally.
+
+### P6
+
+#### 043-hostrun-edit-starters
+- **Status:** to do
+- **Depends on:** 040-menu, 041-profile-starters, 042-spec-dev-overlay
+- **Touches:** internal/hostrun/edit.go, internal/hostrun/edit_test.go, internal/hostrun/edit_integration_test.go
+- **Goal:** `--edit` of a new profile offers the starting-profile menu on a terminal, starts from the merged starter text, and asks `save it unchanged? [y/N]` when that text comes back unchanged.
+- **Acceptance criteria:**
+  - Signals are caught (`notify`) right after `ReadForEdit` succeeds, before the menu and before the editing folder exists, and stay caught until masen exits; the cleanup of the editing folder still runs before `stopNotify` (039's order).
+  - Step 3 of the architecture: only for `Exists` false; the menu only when `isTerminal(stdin)` and `isTerminal(stderr)`; rows from `profile.Starters()` in order (`Name`, `Title`, and ` (unverified)` when not `Verified`), the escaped profile path in the title line `masen: new profile <path>`, the colour decision, and the signal channel. Results: rows selected → `StarterText` and the text is remembered as starter text; nothing selected or no terminal → `Template`; cancelled → `masen: cancelled; <path> not changed`, 125; a signal → `masen: received SIG…; <path> not changed`, 125; an error → `masen: <error>; <path> not changed`, 125. Nothing is created in the first three non-saving outcomes.
+  - Step 6: unchanged starter text asks `save it unchanged? [y/N] ` on stderr, the line read like `edit again?` (goroutine raced against the signals); `y`/`yes` continues to the checks and the save; anything else or end of input prints `masen: no changes, <path> not saved`, exit 0, nothing created; a signal exits 125. The comparison is with the text written into the copy, also after an `edit again?` reopen. Template and existing-profile text never ask.
+  - `editEnv` gains `isTerminal func(*os.File) bool` and `menu func(...) (menu.Result, error)`; `edit` wires `x/term.IsTerminal` and `menu.Run`.
+  - Integration tests cover every item of the Integration scope's *`--edit` with the starting text* and *`--edit` with `dev` entries*; all existing `--edit` tests pass unchanged (their stdin isn't a terminal).
+- **Tests:** Lint, Unit, Integration (`-count=20` locally), Race (in CI), End-to-end (the existing `TestEdit*` must still pass).
+
+#### 044-bwrap-dev
+- **Status:** to do
+- **Depends on:** 042-spec-dev-overlay
+- **Touches:** internal/bwrap/bwrap.go, internal/bwrap/args_test.go
+- **Goal:** `bwrap` emits `--dev-bind SRC DEST` for `dev` mounts.
+- **Acceptance criteria:**
+  - A mount with mode `dev` becomes `--dev-bind <resolved source> <dest>`, in path order with the other mounts, never followed by `--remount-ro`.
+  - A `dev` entry below a hidden or read-only folder leaves that folder's arguments unchanged; a self-bind with mode `dev` stays an error.
+  - Unit tests cover the Unit scope's *`bwrap` arguments for `dev`*.
+- **Tests:** Lint, Unit.
+
+#### 045-summary-dev
+- **Status:** to do
+- **Depends on:** 042-spec-dev-overlay
+- **Touches:** internal/summary/summary.go, internal/summary/summary_test.go
+- **Goal:** The summary shows `dev` entries highlighted with their device type, and the note about devices.
+- **Acceptance criteria:**
+  - A `dev` entry's mode is highlighted like `rw` and sockets, and its line names `character device` or `block device`.
+  - When any `dev` entry is shown, one note follows the mounts: `dev: a mode does not limit a device; the program can read and write it as far as your permissions allow`, plus `a block device exposes the whole disk or partition` only when one is a block device.
+  - No colour with colour off; unit tests cover the Unit scope's *summary for `dev`*.
+- **Tests:** Lint, Unit.
+
+### P7
+
+#### 046-e2e-edit-starters
+- **Status:** to do
+- **Depends on:** 043-hostrun-edit-starters
+- **Touches:** e2e/starters_test.go (new; identifiers prefixed `start`)
+- **Goal:** End-to-end test of the starting-profile menu with the built binary on a real pseudo-terminal.
+- **Acceptance criteria:**
+  - The End-to-end scope's *`--edit` of a new profile on a real terminal* item: Space and Enter pick `Claude`, the editor script sees the `Claude` starter text, `y` at `save it unchanged?` saves, and `masen --dry-run true` afterwards shows the `Claude` hosts (the starter's mount paths created in the temporary home first); Esc exits 125 with nothing created in the home or temporary folders and the termios unchanged.
+  - Waiting is done on the master's output with a deadline, never a sleep. No change to the harness or to other test files.
+- **Tests:** Lint, End-to-end.
+
+#### 047-e2e-devices
+- **Status:** to do
+- **Depends on:** 042-spec-dev-overlay, 044-bwrap-dev, 045-summary-dev
+- **Touches:** e2e/devices_test.go (new; identifiers prefixed `device`)
+- **Goal:** End-to-end tests of the `dev` mode, the device refusals, the `overlay` FIFO refusal, and the check that `spec.DevNodes` covers everything bubblewrap's `--dev` creates.
+- **Acceptance criteria:**
+  - The End-to-end scope's items *devices*, *device refusals*, *`overlay` on a FIFO* (with and without `--dry-run`, within the harness's time limit) and *the `/dev` list stays complete* (with and without a pseudo-terminal, importing `internal/spec`), with the skips the scope names.
+  - If the `/dev` list test finds a node missing from `spec.DevNodes`, the test stays failing and the Developer reports it in `DONE.md`; the fix to `internal/spec` is a separate feature, not part of 047.
+  - No change to the harness or to other test files.
+- **Tests:** Lint, End-to-end.
+
+#### 048-readme-starters-devices
+- **Status:** to do
+- **Depends on:** 041-profile-starters, 042-spec-dev-overlay, 043-hostrun-edit-starters, 044-bwrap-dev, 045-summary-dev
+- **Touches:** README.md
+- **Goal:** Document the starting-profile menu, the built-in starters, the `overlay` type refusal and the `dev` mode, as the architecture's *User documentation* list requires.
+- **Acceptance criteria:**
+  - *Editing profiles* describes the menu (keys, shown only when stdin and stderr are terminals, otherwise the empty template, the merged text, the unverified and "adapt" marks, `save it unchanged? [y/N]`, cancel with exit 125, the signal behaviour during the menu, and `reset` if a `SIGKILL` left the terminal raw), with the texts as implemented by 043.
+  - *Running coding agents* says that the built-in `Claude` and `Codex` starting profiles hold the same entries as the examples. The `**Claude Code.**` and `**Codex.**` markers and the first ```` ```yaml ```` block after each stay, and their decoded content stays equal to the starters (041's README test passes).
+  - The `overlay` refusal for anything but regular files and folders, and the devices text with every point the architecture lists (including the full `spec.DevNodes` list and how the summary shows `dev` entries).
+  - Every list of modes, the quoted mode error (`... is not one of hide, ro, overlay, rw, dev`), the `--mount` usage text if quoted, and the *Exit codes* 125 row (a cancelled menu) match `main`.
+- **Tests:** Lint, Unit (the starters-match-README test).
+
+### P8
+
 #### 038-readme-agent-examples-verified
 - **Status:** to do (waits for the user's manual run of the examples from 034, see *Decisions*)
-- **Depends on:** 034-readme-usage-agents, 037-readme-edit (both done; same file), and the user's results
-- **Touches:** README.md
-- **Goal:** Record the result of the user's manual run of the `claude` and `codex` examples in the README, and correct the examples from it.
+- **Depends on:** 034-readme-usage-agents, 037-readme-edit (both done; same file), 041-profile-starters (same content), 048-readme-starters-devices (same file), and the user's results
+- **Touches:** README.md, internal/profile/starter.go, internal/profile/starter_test.go (only if a corrected entry needs a test change)
+- **Goal:** Record the result of the user's manual run of the `claude` and `codex` examples in the README, and correct the examples and the built-in starters from it.
 - **Acceptance criteria:**
   - For each agent, the README states the date, the agent's version and what was checked (start, one model request, a token refresh if it happened, a refused host listed after the run), and what didn't work.
   - The examples are corrected from the results (extra files such as `~/.claude.json`, `overlay` or `rw` for credentials and settings, login flow, Codex's own sandbox setting). Parts still unverified stay marked as such.
+  - The starters in starter.go get the same corrections, so 041's README test passes. `Verified` stays false (see *Decisions*).
   - The two claims 034's Developer inferred are confirmed or corrected (see *Decisions*): that with `overlay` on the credentials file a refresh is lost and may force a new login on the host, and how a single bind-mounted credentials file behaves when the agent rewrites it by rename. The Codex example's Node.js path (`~/.nvm/versions/node/v24.0.0`) stays an example the user adapts, unless the run shows a better way to write it.
   - If a result needs a change to masen's code or to the architecture, the feature isn't started: the Planner sends it to the Architect first.
-- **Tests:** Lint.
+- **Tests:** Lint, Unit.
 
 ## Decisions
 - **`go.mod` and `go.sum` are written once, by 001.** All three allowed modules are pinned up front, so no later feature edits these shared files. Later features must not run `go mod tidy` or change module versions. If one has to, it records this under *Deviations*. Because nothing imported them yet, 001 left the three `require` lines marked `// indirect`. The Planner checked on 2026-12-05, on 001's branch, that a package importing all three builds and vets without any change to `go.mod` or `go.sum` (`go.sum` already has the full module hashes), and that `go mod tidy` then only removes the `// indirect` comments. That cosmetic cleanup was done once, by 011-hostrun-cli: verified on `main` (0981c49), its `go.mod` change removes only the three comments, with no version, `go` line or `go.sum` change (011's `DONE.md` calls it "golang.org/x/term added", which is inaccurate: the module was already required). No later feature changes `go.mod` or `go.sum`.
@@ -101,7 +238,21 @@ From the architecture update in 9751309 (five review fixes and `masen --edit`) a
 - **036's follow-up is resolved by the Planner, no feature.** Its Developer didn't check `TestEditNamedProfileFromHome` and `TestEditInSandboxReadOnlyProfileFolder` against a wrong expectation. The Planner did, in a scratch copy of 77f780a (no change to the repository): with the expected path changed to `named2.yaml` the first fails, and with the outer profile's `~/.config/masen: ro` mount removed the second fails (`inner=0`, `saved` printed). Both tests are sensitive.
 - **037's follow-up is confirmed with the real binary, no feature.** Its Developer didn't run the signal statements against the binary. The Planner built masen from 77f780a and ran it in a temporary `HOME` and `TMPDIR`, in its own session (`setsid`): with an editor that writes invalid text and stdin a FIFO kept open, `SIGINT`, `SIGQUIT`, `SIGTERM` and `SIGHUP` sent at the `edit again? [y/N]` prompt each print `masen: received SIG…; <path> not changed`, exit 125, and leave no profile and an empty `TMPDIR`. With an editor that traps `INT` and `QUIT` and then writes valid text, `SIGINT` and `SIGQUIT` sent to the whole process group (as the terminal does for Ctrl-C and Ctrl-\) reach the editor and not masen, which then prints `saved <path>` and exits 0. This simulates the terminal with a process-group signal; a real terminal wasn't used. The README's *Signals* paragraph is accurate.
 - **039's untested panic path is accepted.** Forcing a panic inside `editWith` would need a test hook in production code. Both defers are in the same function and run in the same order on a panic, so the order that the tests check also covers it.
-- **The plan is ready for the next feature from the vision.** A new idea (using an existing profile from a path or URL, and example profiles shipped in the repository) is with the product manager. It is not planned here: it needs the vision and then the architecture to change first. When the architecture describes it, the Planner adds it starting at plan id 040, after checking how it relates to 038 (both may touch README.md and the agent examples).
+- **The idea of using a profile from a path or URL, and shipped example profiles, was resolved by the vision.** The vision (dd41f37) rejected `--use PATH|URL` and a base layer and chose built-in starting profiles chosen in a menu on `--edit`; the architecture (ccc8661) describes them, and 040, 041, 043, 046 and 048 implement them. Its overlap with 038 (README.md and the agent examples) is handled by the decision *038 now also changes the starters*.
+- **Starters, menu and devices: order and parallel work (from ccc8661, dd41f37 and 0b2c03e).** Which features may run at the same time follows from the files they touch:
+  - **P5, all three in parallel:** 040 (new package `internal/menu`), 041 (new starter.go and starter_test.go, plus template.go and template_test.go) and 042 (`internal/spec`, profile.go and profile_test.go, hostrun's flags.go and flags_test.go, one case in e2e/filesystem_test.go). 041 and 042 are both in `internal/profile` but share no file, as 027 and 031 shared `internal/spec` in the earlier P1; 041 must not edit profile.go, and 042 must not edit template.go.
+  - **P6, all three in parallel:** 043 (`hostrun` edit files) needs 040 and 041, and 042 for its `dev` integration cases; 044 (`bwrap`) and 045 (`summary`) need 042's `ModeDev`, `Device` and `Block`. They share no file.
+  - **P7, all three in parallel:** 046 (new e2e file) needs 043; 047 (new e2e file) needs 042, 044 and 045; 048 (README) documents behaviour that exists on `main` only after P6. 046 and 047 follow the end-to-end rule from P7 of the earlier plan: no harness change, own prefixes.
+  - **P8:** 038, because it touches README.md (048) and starter.go (041), and waits for the user's manual run anyway.
+- **The `overlay` type rule is in 042, with the `dev` mode, not its own feature.** Both are new checks in the same new loop of `Build` (step 2, after the symlink check), and the architecture orders them (the device rule first, so a device always gets the `:dev` fix). A separate `overlay` feature would have to run alone in `internal/spec/build.go` in P5 and push the whole `dev` chain (spec, then `bwrap` and `summary`, then end to end) one priority later. The `overlay` fix still ships in P5, the first round.
+- **The `dev` mode is split by package, so `main` is briefly incomplete between P5 and P6.** After 042, `spec` and `profile` accept `dev`, but `bwrap` doesn't emit it until 044, so a `dev` entry stops with `bwrap`'s "mount ...: unknown mode" error and exit 125, also for `--dry-run`. This fails safe: nothing is mounted. 041 puts the `dev` lines into the template in P5 too (template.go is 041's in P5). The README describes none of the new behaviour until 048 (P7), and its quoted mode error (`... is not one of hide, ro, overlay, rw`) is outdated from 042 until 048. So the user should release only after P7 is merged and verified.
+- **043 is one feature for the menu wiring and `save it unchanged?`.** Both are in edit.go and its integration test file, and the prompt is reached only through starter text, which only the menu produces. Splitting them would serialise two features on the same files for no parallel gain.
+- **043 has the `--edit` integration cases for `dev` entries.** They live in edit_integration_test.go (043's file in P6) and need 042's `dev` acceptance and `DevNodes` refusal, which are on `main` by P6. 047 doesn't touch that file.
+- **The real `menu.Run` on a pseudo-terminal is tested in 040 (package `menu`) and end to end in 046.** The architecture's remark that "one test also runs the real menu on a pseudo-terminal" is met by these two; 043's hostrun integration tests use the injected `menu` and `isTerminal`, as the Integration scope lists.
+- **The menu's final line names a row by its first word.** The architecture fixes `Run`'s signature (`rows []string`), shows rows such as `Claude   Claude Code (unverified)`, and wants the final line `masen: starting from Claude, Codex`, but doesn't say how `menu`, which knows nothing about profiles, gets the names. The plan's choice for 040: the name is the row text's first word (`strings.Fields(row)[0]`), documented in the package. Starter names are single words (`profile.Starters()`), so this holds for every row `hostrun` builds. Reported to the user as a wording gap for the Architect.
+- **042 changes one existing end-to-end case.** `TestFSAllowedMountPaths` mounts `/dev/null: ro` and expects it to work; with `spec.DevNodes`, `/dev/null` is refused as a destination. The architecture's End-to-end scope no longer lists it as allowed, so 042 changes that case to expect the refusal, in the same feature that adds the refusal, so the End-to-end scope stays green on `main`.
+- **038 now also changes the starters.** 041's unit test makes the README examples and the built-in starters equal, so any correction 038 makes to the examples must be made in starter.go in the same feature, or the Unit scope fails on `main`. 038 therefore depends on 041 and on 048 (same file, README.md) and moves to P8. It keeps `Verified` false: the architecture says a starter becomes verified "through a later feature, after the user's manual run is recorded in the README (038)", so the Planner adds that feature once 038 is closed and the recorded result says which starters work. If the user's run comes earlier, 038 can't move up past 048 (both touch README.md); the user may ask to reorder P7 and P8 instead.
+- **No change to `go.mod`, `go.sum`, CI or `cmd/masen`.** `menu` uses `x/term` and `x/sys/unix`, which are already required; the Race scope's command already covers every package, `menu` included; the `e2e` job's commands are unchanged, and the device tests skip what the runner lacks.
 
 ## Closed features
 - 001-project-skeleton: done (merged in c18696d)
