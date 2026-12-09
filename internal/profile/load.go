@@ -65,7 +65,7 @@ func load(home, name, physicalCwd string, uid int) (Result, error) {
 		return res, fmt.Errorf("%s: %w", path, err)
 	}
 	if len(data) > maxSize {
-		return res, fmt.Errorf("%s: the profile is larger than %d bytes", path, maxSize)
+		return res, &Refusal{path, fmt.Sprintf("the profile is larger than %d bytes", maxSize), "shorten the profile to 1 MiB or less"}
 	}
 	p, err := decode(bytes.NewReader(data))
 	if err != nil {

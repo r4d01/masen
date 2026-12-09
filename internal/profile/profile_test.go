@@ -289,9 +289,23 @@ func TestDecodeErrors(t *testing.T) {
 
 func TestTooLarge(t *testing.T) {
 	home, dir := setup(t)
-	write(t, filepath.Join(dir, "a.yaml"), "allow:\n"+strings.Repeat("  - a.com\n", 200000), 0o600)
-	if _, err := Load(home, "a", "/x"); err == nil {
-		t.Error("oversized profile accepted")
+	path := filepath.Join(dir, "a.yaml")
+	write(t, path, "# "+strings.Repeat("x", maxSize-2), 0o600)
+	if _, err := Load(home, "a", "/x"); err != nil {
+		t.Errorf("profile of exactly 1 MiB refused: %v", err)
+	}
+	write(t, path, "# "+strings.Repeat("x", maxSize-1), 0o600)
+	_, err := Load(home, "a", "/x")
+	var r *Refusal
+	if !errors.As(err, &r) {
+		t.Fatalf("want *Refusal, got %v", err)
+	}
+	if r.Path != path || r.Problem != "the profile is larger than 1048576 bytes" || r.Fix != "shorten the profile to 1 MiB or less" {
+		t.Errorf("refusal = %+v", *r)
+	}
+	want := path + ": the profile is larger than 1048576 bytes. Fix: shorten the profile to 1 MiB or less"
+	if err.Error() != want {
+		t.Errorf("message %q, want %q", err, want)
 	}
 }
 
