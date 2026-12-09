@@ -21,7 +21,7 @@ The sandbox has its own user, PID, IPC, UTS, cgroup and network namespaces.
 How this serves the vision's goals:
 - Filesystem and network isolation come from bubblewrap plus the proxy.
 - The configuration stays on the host, and the summary on every run shows everything that is granted.
-- The design is small enough to audit: about seven internal packages and four third-party modules.
+- The design is small enough to audit: ten small internal packages and three third-party modules.
 
 ## Tech stack
 | Area | Choice | Reason |
@@ -72,14 +72,16 @@ All code lives in one Go module. `cmd/masen` is the only `main` package, and eve
     - sets up `term` when a terminal is attached
     - starts `bwrap` with the extra file descriptors, in its own process group (`Setpgid`), so signals from the host terminal reach masen only and masen decides what to forward
     - forwards `SIGINT`, `SIGTERM`, `SIGHUP` and `SIGQUIT` over the control channel
-    - waits for `bwrap`, lets `term` flush and restore the terminal, prints the list of refused requests, and exits
+    - waits for `bwrap`, then for the control listener's `Done()` (bounded), and only then reads `Started()` (see `control`)
+    - closes the proxy, lets `term` flush and restore the terminal, prints the list of refused requests, and exits
+  - **Colour:** decides once whether to colour output, with `summary.UseColor`, from whether stderr is a terminal (`x/term`) and `NO_COLOR`.
   - **Exit codes:**
     - the program's own exit code
     - 128+N if the program was killed by signal N
     - 126 if the program can't be executed, 127 if it isn't found (reported by `__init`)
     - 125 for masen's own errors and usage errors, such as a bad profile, a missing path, an unsafe current folder or a missing `bwrap`
     - 125 also when the sandbox setup fails. masen tells setup failures apart from the program's exit codes by the `started` message from `__init` (see `control`). If `bwrap` exits before `started` arrives, the run failed during setup, whatever `bwrap`'s exit code was, and masen shows `bwrap`'s error output.
-- **Interfaces:** the CLI `masen [--profile NAME] [--mount PATH[:mode]]... [--dry-run] <binary> [args...]`.
+- **Interfaces:** the CLI `masen [--profile NAME] [--mount PATH[:mode]]... [--dry-run] <binary> [args...]`; in Go, `Main(args []string) int`.
 - **`--mount PATH[:mode]`:**
   - **Repeatable.** Each value adds one mount on top of the profile's mounts, for this run only.
   - **Parsing:** if the text after the last `:` is a valid mode (`hide`, `ro`, `overlay`, `rw`), it is the mode. Otherwise the whole value is the path and the mode is `ro`, so paths containing `:` still work. `~` and relative paths are resolved like profile entries.
@@ -93,7 +95,8 @@ All code lives in one Go module. `cmd/masen` is the only `main` package, and eve
     - rename protection
 
     Without a profile, `--mount` adds to the defaults.
-- **Depends on:** `profile`, `spec`, `bwrap`, `summary`, `proxy`, `control`, `term`.
+- **Mapping between packages:** `hostrun` is the only package that connects the others. It maps the profile's data into `spec.Input`, and the proxy's refusal records (plus the control listener's count of refused descriptors) into `summary.Refusal`, so `spec` doesn't import `profile` and `summary` doesn't import `proxy`.
+- **Depends on:** `profile`, `spec`, `bwrap`, `summary`, `proxy`, `control`, `term`, `x/term`.
 
 ### `internal/profile` (locating, checking and decoding profiles)
 - **Responsibility:**
@@ -121,7 +124,12 @@ All code lives in one Go module. `cmd/masen` is the only `main` package, and eve
     - "replace the symlink with a regular file"
     - "remove the extra hardlink"
     - "mount ~/.config ro or overlay instead of rw"
-  - **Decoding:** exactly one YAML document, strict decoding, and validation of every value.
+  - **Decoding:** exactly one YAML document, strict decoding, and validation of every value. The `mounts` mapping keeps the file's order.
+- **Interfaces:**
+  - `Load(home, name, physicalCwd string) (Result, error)`: `name` is the `--profile` value or empty for the default project profile. `Result` holds the `Profile` (`Mounts`, `Allow`, `Env`), the profile path (or the expected path) and `Found`, which is false only for a missing default profile.
+  - `PhysicalCwd() (string, error)`, `Dir(home)`, `Path(home, name)`, `DefaultName(physicalCwd)`, `ValidMode(mode)`
+  - `CheckOverlap(home, cwd string, rwPaths []string) error`, called by `hostrun` after `spec` has resolved the mounts
+  - refusals are `*Refusal` errors with `Path`, `Problem` and `Fix`
 - **Profile schema:**
   ```yaml
   mounts:                 # path -> mode; mode is hide | ro | overlay | rw (default ro if empty)
@@ -201,8 +209,12 @@ All code lives in one Go module. `cmd/masen` is the only `main` package, and eve
   - Names are matched exactly and case-insensitively, with a trailing dot removed. There are no wildcards.
   - An IP literal matches only that address.
   - IPv6 literals must be written in brackets, with or without a port: `[::1]` or `[::1]:8080`. A bare IPv6 address such as `::1` is refused, because text like `::1:80` can't be told apart from an address with a port. `profile` validation and `spec` apply this same rule, so the error comes from the profile check with the profile's path.
-- **Interfaces:** `Build(profile, cliMounts, cwd, env) (Spec, error)`. Profile and `--mount` entries are merged into one list before resolution, and each mount records its origin (profile or command line) for the summary.
-- **Depends on:** nothing outside the standard library.
+- **Interfaces:**
+  - `Build(in Input) (Spec, error)`. `Input` holds the profile's mounts (in file order), the `--mount` entries, the profile's `allow` and `env` lists, the physical current folder, the host environment and the host path of the masen executable. Profile and `--mount` entries are merged into one list before resolution, and each mount records its origin (default, profile or command line) for the summary.
+  - `Spec` holds `Home`, the ordered `Mounts` (each with destination, resolved source, mode, origin and flags for folder, recreated symlink, socket, replaced default, self-bind, built-in hide and generated content), the sorted `Env` with each variable's source, the `Unset` profile names, and the parsed `Allow` list.
+  - `ParseMode`, `ParseAllow`, and `AllowList.Match(host, port)`, which `proxy` uses for its checks.
+  - `MasenDest` (`/run/masen/masen`).
+- **Depends on:** nothing outside the standard library. In particular, it doesn't import `profile`; `hostrun` maps the profile's data into `Input`.
 
 ### `internal/bwrap` (bubblewrap arguments)
 - **Responsibility:** turns a `Spec` into a `bwrap` argument list and the extra file descriptors it needs. It also checks `bwrap --version` and whether the binary is setuid.
@@ -221,10 +233,13 @@ All code lives in one Go module. `cmd/masen` is the only `main` package, and eve
   Rename-protection self-binds follow their parent's mode: `--bind SRC DEST` under the current folder or an `rw` parent, and `--overlay-src SRC --tmp-overlay DEST` under an `overlay` parent. A self-bind under an `overlay` parent is never a host `--bind`, because that would make the host folder writable from the sandbox. Self-binds under an `overlay` parent count as `overlay` use for the bubblewrap version and kernel checks.
 - **Read-only remounts:** every `--remount-ro`, used for hidden folders, is emitted after all mounts and ordered deepest first. That way, nested mount points can still be created inside a hidden folder before it becomes read-only.
 - **Command:** `/run/masen/masen __init -- <binary> [args...]`.
+- **Descriptors in the sandbox:** fd 3 is the control channel (`ControlFD`, passed by `hostrun` as `ExtraFiles[0]`). The data descriptors returned by `Args` follow it: file `i` becomes fd `4+i`, so `hostrun` passes them as `ExtraFiles[1:]` in order. `sandboxinit` declares the same number 3 itself, because it doesn't import `bwrap`; a test in `hostrun` checks that the two agree.
 - **Interfaces:**
-  - `Args(spec) (argv []string, files []*os.File, err)`
+  - `Args(s spec.Spec, cwd string, program []string) (argv []string, files []*os.File, err error)`: `argv` is without the `bwrap` word. The caller closes `files` after starting `bwrap`; on error no file stays open.
   - `Shell(argv) string`, which prints a shell-quoted command for `--dry-run`, with `<fd N>` placeholders for data descriptors
-  - `CheckVersion(needOverlay bool) error`
+  - `Lookup() (string, error)`: the resolved path of `bwrap` on `PATH`, used for the run and for the refused-executable check
+  - `NeedsOverlay(s spec.Spec) bool`: whether any mount, self-binds included, is a folder overlay
+  - `CheckVersion(path string, needOverlay bool) error`: when overlay is needed, checks that the `bwrap` at `path` is 0.11.0 or newer and not setuid, and that the kernel is 5.11 or newer; otherwise it does nothing and executes nothing
 - **Depends on:** `spec`.
 
 ### `internal/summary` (warning and summary)
@@ -236,7 +251,13 @@ All code lives in one Go module. `cmd/masen` is the only `main` package, and eve
     - the passed environment variable names, with names matching `*TOKEN*`, `*SECRET*`, `*PASSWORD*`, `*KEY*` or `*CREDENTIAL*` (case-insensitive) highlighted
   - After the run, prints the requests the proxy refused, with counts.
   - **Sandbox-originated strings:** strings that come from the sandbox, such as host names and ports in refused requests, are printed escaped. Control characters, escape sequences and non-printable bytes are shown as `\xNN` or `\u{...}`, so the sandbox can't send escape sequences to the host terminal. Paths and names from the profile are escaped the same way.
-  - All output goes to stderr. ANSI colour is used only when stderr is a terminal and `NO_COLOR` is unset or empty; the escape codes are written by hand, with no colour library.
+  - All output goes to stderr. ANSI colour is used only when stderr is a terminal and `NO_COLOR` is unset or empty; the escape codes are written by hand, with no colour library. The caller checks the terminal, so `summary` has no terminal code.
+- **Interfaces:**
+  - `Warning`, the warning text
+  - `Print(w io.Writer, info Info, color bool)`: the warning and the summary. `Info` holds the profile path, whether it was found, and the `Spec`.
+  - `PrintRefusals(w io.Writer, list []Refusal, others int, color bool)`: at most 100 entries, then the count of the rest; prints nothing when both are empty. `summary.Refusal` (`Method`, `Host`, `Port`, `Reason`, `Count`) is its own type, which `hostrun` fills from the proxy's records.
+  - `UseColor(isTerminal bool, noColor string) bool`
+  - `Escape(s string) string`
 - **Depends on:** `spec`.
 
 ### `internal/control` (host and sandbox channel)
@@ -252,11 +273,20 @@ All code lives in one Go module. `cmd/masen` is the only `main` package, and eve
   - It receives with `MSG_CMSG_CLOEXEC`.
   - It closes the channel on `MSG_CTRUNC`, on any message carrying anything other than exactly one file descriptor, and on unknown or malformed messages.
   - It checks every received descriptor with `fstat` (it must be a socket) and with `SO_DOMAIN` = `AF_UNIX` and `SO_TYPE` = `SOCK_STREAM`. A descriptor that fails is closed and counted as a refusal.
-  - It allows at most 256 proxy connections at the same time and refuses further ones until some close.
+  - It allows at most 256 proxy connections at the same time (`MaxConns`) and refuses further ones until some close.
+  - Refused descriptors and connections over the cap are counted, and the count is added to the refusal list after the run.
+- **Wire format:** each message is exactly one packet. Byte 0 is the type: a new connection (1 byte, exactly one descriptor), `started` (1 byte, no descriptor), or a signal (5 bytes: the type and the signal number as 4 bytes big-endian, no descriptor). A wrong length, an unknown type, a type sent in the wrong direction or a wrong number of descriptors is malformed.
 - **Hardening of `__init`:** it sets `PR_SET_DUMPABLE` to 0, so the program, which runs as the same user, can't attach to it with `ptrace` or read its memory. A process that took over `__init` anyway would gain only what the relay already offers.
 - **Interfaces:**
-  - a `net.Listener` on the host side that yields the received connections
-  - `SendConn` and `SendSignal` / `RecvSignal`
+  - `Pair() (host, sandbox *os.File, err error)`: both ends start close-on-exec. The sandbox end becomes inheritable when passed through `exec.Cmd.ExtraFiles`.
+  - `SetCloexec(fd int) error`
+  - Host side: `NewListener(f *os.File) (*Listener, error)` takes ownership of the host end. `*Listener` is a `net.Listener` (`Accept`, `Close`, `Addr`) that yields the received connections, plus:
+    - `SendSignal(sig)`
+    - `Started() <-chan struct{}`, closed when `started` arrives
+    - `Done() <-chan struct{}`, closed when the channel has closed for any reason
+    - `Refused() int`, the refused-descriptor count
+  - Sandbox side: `NewSandbox(f *os.File)` and `NewSandboxFD(fd int)` return a `*Sandbox` with `SendConn() (net.Conn, error)`, `SendStarted()`, `RecvSignal()` and `Close()`.
+  - **Ordering contract:** the listener closes `Started()` from its own reading goroutine, so it can lag `bwrap`'s exit. A caller that needs to know whether `started` arrived reads `Started()` only after `Done()` has closed, never right after `bwrap` exits.
 - **Depends on:** `x/sys/unix`.
 
 ### `internal/proxy` (host-side filtering proxy)
@@ -292,8 +322,13 @@ All code lives in one Go module. `cmd/masen` is the only `main` package, and eve
     | `64:ff9b::/96`, `64:ff9b:1::/48` | NAT64: the embedded IPv4 address is checked |
     | `2002::/16` | 6to4: the embedded IPv4 address is checked |
   - **Refusals:** any other method or scheme, or a refused host, address or port, gets `403` with a one-line plain-text reason. The refusal is recorded for the summary after the run, with at most 100 distinct entries plus a count of the rest. Nothing is printed during the run, so an agent TUI isn't garbled.
-- **Interfaces:** `New(allowlist, resolver) *Proxy`, `Serve(net.Listener)`, `Refused() []Refusal`. The resolver is an interface so that tests can inject one.
-- **Depends on:** `control`, `spec` (allowlist types).
+  - **Upstream failures:** a name that fails to resolve, a dial that fails, or a failed upstream request gets `502` with a one-line reason. These are not refusals and are not recorded, because the request was permitted.
+- **Interfaces:**
+  - `New(allow spec.AllowList, r Resolver) *Proxy`. `Resolver` has `LookupNetIP(ctx, network, host)`; `*net.Resolver` satisfies it, and tests inject their own.
+  - `Serve(l net.Listener) error` serves until `Close`, then returns `http.ErrServerClosed`, which is not an error.
+  - `Close() error` stops serving and also closes open `CONNECT` tunnels.
+  - `Refused() (list []Refusal, others int)`: at most 100 distinct refusals (`Method`, `Host`, `Port`, `Reason`, `Count`) and the number beyond them. Read it after `Close`.
+- **Depends on:** `spec` (allowlist types). It takes any `net.Listener`; `hostrun` passes the `control` listener, so `proxy` doesn't import `control`.
 
 ### `internal/term` (pseudo-terminal relay, host side)
 - **Responsibility:** no host terminal file descriptor ever enters the sandbox.
@@ -305,11 +340,16 @@ All code lives in one Go module. `cmd/masen` is the only `main` package, and eve
     - It then restores the terminal state.
     - This drops answers the host terminal sent to escape-sequence queries from the sandbox, and anything typed ahead, so none of it reaches the host shell as input.
   - The terminal state is restored on every exit path, including panics and fatal signals.
+- **Interfaces:**
+  - `Start(stdin, stdout, stderr *os.File) (*Relay, error)`: never reads `os.Stdin` and friends itself. If none of them is a terminal, the relay does nothing and hands the originals back.
+  - `Stdin()`, `Stdout()`, `Stderr()`: the descriptors to give the sandbox
+  - `Stop()`: after the program has exited; stops copying, waits, flushes and restores
+  - `Restore()`: idempotent, safe from any goroutine, including a signal handler
 - **Depends on:** `x/term`, `x/sys/unix`.
 
 ### `internal/sandboxinit` (`__init`, inside the sandbox)
 - **Responsibility:**
-  - Sets `FD_CLOEXEC` on the control descriptor and `PR_SET_DUMPABLE` to 0.
+  - Sets `FD_CLOEXEC` on the control descriptor (fd 3) and on every inherited descriptor above it, so the program gets only 0, 1 and 2, and sets `PR_SET_DUMPABLE` to 0.
   - If it was given a pseudo-terminal slave, makes it the controlling terminal (`TIOCSCTTY`). bubblewrap's `--new-session` already gave it a new session.
   - Listens on `127.0.0.1:3128` and hands each accepted connection to the host through `control`.
   - Finds `<binary>` on the sandbox's `PATH` and starts it in its own process group, as the terminal's foreground group when there is a terminal.
@@ -317,6 +357,9 @@ All code lives in one Go module. `cmd/masen` is the only `main` package, and eve
   - Delivers signals received from the host.
   - Exits with the program's exit code: 128+N for signal N, 127 if not found, 126 if not executable.
   - If the control channel closes, kills the program.
+- **Interfaces:**
+  - `Main(args []string) int`
+  - `Relay(l net.Listener, sb *control.Sandbox) error`: accepts connections on `l` and hands each one to the host through `sb.SendConn`, copying both ways with half-close. It returns nil when `l` is closed. Exported so integration tests can run the relay on any loopback port without bubblewrap.
 - **Depends on:** `control`, `x/sys/unix`.
 
 ### `internal/connect` (`__connect`, inside the sandbox)
@@ -333,6 +376,7 @@ All code lives in one Go module. `cmd/masen` is the only `main` package, and eve
   - Without either, ssh asks for confirmation through the pseudo-terminal (`StrictHostKeyChecking ask`). The answer is stored in the in-memory home and lost after the run.
   - Without a terminal, the connection fails, which is safe.
   - The user documentation must explain this.
+- **Interfaces:** `Main(args []string) int`, where `args` is the full `os.Args` (`args[2]` the host, `args[3]` the port).
 - **Depends on:** the standard library only.
 
 ## Data
@@ -411,6 +455,12 @@ All code lives in one Go module. `cmd/masen` is the only `main` package, and eve
 
 Integration and end-to-end tests live in files with the build tags `integration` and `e2e`. End-to-end tests live in the top-level `e2e/` package.
 
+**Asynchronous state: wait, don't sample.** Values set by another goroutine (channels such as `Started()`, counters such as `Refused()`) lag the event that triggers them. Two flaky tests had this cause (004's `TestConnectionCap`, 010's `TestStartedSentBeforeLookup`). The rules, for tests and production code alike:
+- Wait for a positive condition with a deadline instead of reading it once.
+- Check a negative condition (something did not happen) only after a synchronisation point that guarantees it would have happened, such as the listener's `Done()`.
+- In production code, update counters and state before the action the other side observes (closing, answering).
+- Run the integration tests of concurrent packages locally with `-count=20` or more as part of a full `go test -tags integration -count=20 ./...` run, not only the one package, since the flakiness showed up only under parallel load.
+
 **Vulnerability findings.** `govulncheck` fails (non-zero exit) only when masen's code reaches a vulnerable symbol. Then the fix is mandatory: bump the module or the Go version, even if that raises the `go 1.24.0` floor, and record the new floor here. A finding reported only for a required module, with no vulnerable symbol called, exits 0; it is accepted and recorded with the Planner's decisions, and the module is bumped when a fixed version fits the floor or the floor is raised for another reason. Example: GO-2026-5024 in `golang.org/x/sys` v0.41.0 (fixed in v0.44.0, which needs `go 1.25.0`) is not called and is accepted.
 
 ## Key decisions
@@ -442,6 +492,8 @@ Integration and end-to-end tests live in files with the build tags `integration`
 | Keep the `go 1.24.0` floor and accept module-only vulnerability findings that masen doesn't call | Raising the floor to 1.25 for x/sys v0.44.0 | Debian 13 ships Go 1.24, and the vision expects masen to build there. govulncheck shows the vulnerable code isn't reached. A called finding always wins over the floor. |
 | A race-detector scope in CI only | No race checks; race checks locally | ThreadSanitizer doesn't run on the arm64 development machine, but works on the amd64 CI runner. The concurrent packages need it most. |
 | Profiles larger than 1 MiB are refused | No limit | Added in 003-profile. Real profiles are a few hundred bytes; the limit keeps a huge file, for example one written by mistake, from exhausting memory. |
+| Resolver, dial and upstream failures answer `502` and aren't recorded as refusals | Recording every non-`200` answer in the after-run list | Found in 009-proxy. The list shows what the sandbox was denied; a permitted request that failed upstream wasn't denied, and the `502` body tells the client why. |
+| Packages are connected only through `hostrun`: `spec` takes its own `Input` type instead of a `profile.Profile`, `summary` has its own `Refusal` type instead of `proxy.Refusal`, and `proxy` takes any `net.Listener` instead of importing `control` | Direct imports between the component packages | Found while planning P2 to P4. Components can be built and tested in parallel, and each package's dependency list stays short for the audit. The cost is a few field-by-field mappings in `hostrun`. |
 | End-to-end tests also run in CI, with `overlay` tests skipped on older bubblewrap | End-to-end tests locally only | From the devil's advocate review, accepted by the user. Isolation regressions are caught on every push. Relaxing the AppArmor sysctl affects only the throwaway CI runner. |
 
 ## Assumptions and open questions
