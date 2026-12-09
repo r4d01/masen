@@ -7,10 +7,14 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"reflect"
 	"strings"
 	"syscall"
 	"testing"
 	"time"
+
+	"github.com/r4d01/masen/internal/menu"
+	"github.com/r4d01/masen/internal/profile"
 )
 
 const (
@@ -31,6 +35,40 @@ type editFixture struct {
 	// masen-edit- entries in TMPDIR at its last call.
 	stopCalls  int
 	leftAtStop []string
+
+	// The injected isTerminal and menu. By default no file is a terminal and
+	// a call of the menu fails the test.
+	stdinTTY, stderrTTY bool
+	menuFn              func(title string, rows []string, color bool, signals <-chan os.Signal) (menu.Result, error)
+	menuCalls           int
+	menuTitle           string
+	menuRows            []string
+	menuColor           bool
+	menuSignals         <-chan os.Signal
+	menuNotified        bool // notify had been called when the menu ran
+}
+
+// envFor builds the editEnv with the fixture's terminal and menu stand-ins.
+func (f *editFixture) envFor(stdin, stdout, stderr *os.File, notify func(chan<- os.Signal, ...os.Signal)) editEnv {
+	return editEnv{
+		stdin: stdin, stdout: stdout, stderr: stderr,
+		getenv: os.Getenv, lookPath: lookPathOrFail,
+		notify:     notify,
+		stopNotify: f.editStopNotify,
+		isTerminal: func(x *os.File) bool {
+			return x == stdin && f.stdinTTY || x == stderr && f.stderrTTY
+		},
+		menu: func(_, _ *os.File, title string, rows []string, color bool, signals <-chan os.Signal) (menu.Result, error) {
+			f.menuCalls++
+			if f.menuFn == nil {
+				f.t.Error("the menu was called")
+				return menu.Result{}, nil
+			}
+			f.menuTitle, f.menuRows, f.menuColor, f.menuSignals = title, rows, color, signals
+			f.menuNotified = f.sigch != nil
+			return f.menuFn(title, rows, color, signals)
+		},
+	}
 }
 
 func newEditFixture(t *testing.T) *editFixture {
@@ -109,16 +147,11 @@ func (f *editFixture) profileText() (string, bool) {
 // notify records the channel so tests can send signals into it.
 func (f *editFixture) run(stdin, stderr *os.File, name string) int {
 	f.sigReady = make(chan struct{})
-	return editWith(editConfig{Home: f.home, Name: name}, editEnv{
-		stdin: stdin, stdout: nil, stderr: stderr,
-		getenv:   os.Getenv,
-		lookPath: lookPathOrFail,
-		notify: func(c chan<- os.Signal, _ ...os.Signal) {
+	return editWith(editConfig{Home: f.home, Name: name, Cwd: f.home}, f.envFor(stdin, nil, stderr,
+		func(c chan<- os.Signal, _ ...os.Signal) {
 			f.sigch = c
 			close(f.sigReady)
-		},
-		stopNotify: f.editStopNotify,
-	})
+		}))
 }
 
 // editStopNotify records what is in TMPDIR when signals stop being caught.
@@ -159,12 +192,8 @@ func (f *editFixture) simple(name, answers string) (int, string) {
 		f.t.Fatal(err)
 	}
 	defer devnull.Close()
-	code := editWith(editConfig{Home: f.home, Name: name, Cwd: f.home}, editEnv{
-		stdin: in, stdout: devnull, stderr: errf,
-		getenv: os.Getenv, lookPath: lookPathOrFail,
-		notify:     func(chan<- os.Signal, ...os.Signal) {},
-		stopNotify: f.editStopNotify,
-	})
+	code := editWith(editConfig{Home: f.home, Name: name, Cwd: f.home}, f.envFor(in, devnull, errf,
+		func(c chan<- os.Signal, _ ...os.Signal) { f.sigch = c }))
 	b, _ := os.ReadFile(errf.Name())
 	return code, string(b)
 }
@@ -654,4 +683,307 @@ exec sleep 30`))
 		t.Fatal("editWith did not return after SIGTERM")
 	}
 	f.editWantStopOrder(false)
+}
+
+// --- starting text and the menu ---
+
+const claudeRow = "Claude"
+
+// starterEditor records the copy's content into f.rec+".copy" and leaves it.
+func (f *editFixture) starterEditor() {
+	f.use(f.editor(`cp "$f" '` + f.rec + `.copy'`))
+}
+
+func (f *editFixture) recordedCopy() string {
+	b, _ := os.ReadFile(f.rec + ".copy")
+	return string(b)
+}
+
+func (f *editFixture) pick(res menu.Result, err error) {
+	f.menuFn = func(string, []string, bool, <-chan os.Signal) (menu.Result, error) { return res, err }
+}
+
+func (f *editFixture) wantNothingCreated(existing bool) {
+	f.t.Helper()
+	if n := f.tmpEntries(); len(n) != 0 {
+		f.t.Errorf("TMPDIR not empty: %v", n)
+	}
+	if !existing {
+		if _, err := os.Stat(filepath.Join(f.home, ".config")); err == nil {
+			f.t.Error("the home folder got a .config")
+		}
+	}
+}
+
+func claudeIndex(t *testing.T) int {
+	for i, s := range profile.Starters() {
+		if s.Name == "Claude" {
+			return i
+		}
+	}
+	t.Fatal("no Claude starter")
+	return -1
+}
+
+func TestEditTemplateWithoutBothTerminals(t *testing.T) {
+	for _, tc := range []struct{ in, err bool }{{false, false}, {true, false}, {false, true}} {
+		f := newEditFixture(t)
+		f.stdinTTY, f.stderrTTY = tc.in, tc.err
+		f.starterEditor()
+		code, msg := f.simple("p", "")
+		wantCode(t, code, 0, msg)
+		if f.menuCalls != 0 {
+			t.Errorf("%+v: menu called", tc)
+		}
+		if got, want := f.recordedCopy(), string(profile.Template("p", f.home)); got != want {
+			t.Errorf("%+v: copy is not the template", tc)
+		}
+		wantIn(t, msg, "no changes, "+f.profilePath+" not saved")
+		f.wantNothingCreated(false)
+	}
+}
+
+func TestEditMenuClaudeStartsFromStarterText(t *testing.T) {
+	f := newEditFixture(t)
+	f.stdinTTY, f.stderrTTY = true, true
+	f.pick(menu.Result{Selected: []int{claudeIndex(t)}}, nil)
+	f.starterEditor()
+	code, msg := f.simple("p", "y\n")
+	wantCode(t, code, 0, msg)
+	if got, want := f.recordedCopy(), string(profile.StarterText("p", f.home, []string{"Claude"})); got != want {
+		t.Errorf("copy = %q, want %q", got, want)
+	}
+	wantIn(t, msg, "save it unchanged? [y/N] ", "saved "+f.profilePath)
+	if got, _ := f.profileText(); got != f.recordedCopy() {
+		t.Errorf("profile = %q", got)
+	}
+	fi, err := os.Stat(f.profilePath)
+	if err != nil || fi.Mode().Perm() != 0o600 {
+		t.Errorf("profile mode: %v %v", fi, err)
+	}
+	f.wantNothingCreatedTmp()
+	// The menu was given the rows, the title, the colour decision and the
+	// fixture's channel, after notify.
+	if f.menuTitle != "masen: new profile "+f.profilePath {
+		t.Errorf("title = %q", f.menuTitle)
+	}
+	rows := starterRows(profile.Starters())
+	if strings.Join(f.menuRows, "\n") != strings.Join(rows, "\n") {
+		t.Errorf("rows = %q", f.menuRows)
+	}
+	if !f.menuNotified {
+		t.Error("notify had not been called before the menu")
+	}
+	if reflect.ValueOf(f.menuSignals).Pointer() != reflect.ValueOf(f.sigch).Pointer() {
+		t.Error("the menu got another channel than notify")
+	}
+}
+
+func (f *editFixture) wantNothingCreatedTmp() {
+	f.t.Helper()
+	if n := f.tmpEntries(); len(n) != 0 {
+		f.t.Errorf("TMPDIR not empty: %v", n)
+	}
+}
+
+func TestEditMenuColor(t *testing.T) {
+	for _, noColor := range []string{"", "1"} {
+		f := newEditFixture(t)
+		t.Setenv("NO_COLOR", noColor)
+		f.stdinTTY, f.stderrTTY = true, true
+		f.pick(menu.Result{}, nil)
+		f.starterEditor()
+		f.simple("p", "")
+		if f.menuColor != (noColor == "") {
+			t.Errorf("NO_COLOR=%q: color = %v", noColor, f.menuColor)
+		}
+	}
+}
+
+func TestEditMenuNothingSelectedGivesTemplate(t *testing.T) {
+	f := newEditFixture(t)
+	f.stdinTTY, f.stderrTTY = true, true
+	f.pick(menu.Result{}, nil)
+	f.starterEditor()
+	code, msg := f.simple("p", "y\n")
+	wantCode(t, code, 0, msg)
+	if f.menuCalls != 1 {
+		t.Errorf("menu calls = %d", f.menuCalls)
+	}
+	if got, want := f.recordedCopy(), string(profile.Template("p", f.home)); got != want {
+		t.Error("copy is not the template")
+	}
+	if strings.Contains(msg, "save it unchanged?") {
+		t.Errorf("asked for the template: %s", msg)
+	}
+	wantIn(t, msg, "no changes, "+f.profilePath+" not saved")
+	f.wantNothingCreated(false)
+}
+
+func TestEditMenuCancelled(t *testing.T) {
+	f := newEditFixture(t)
+	f.stdinTTY, f.stderrTTY = true, true
+	f.pick(menu.Result{Cancelled: true}, nil)
+	f.starterEditor()
+	code, msg := f.simple("p", "")
+	wantCode(t, code, 125, msg)
+	wantIn(t, msg, "masen: cancelled; "+f.profilePath+" not changed")
+	if len(f.calls()) != 0 {
+		t.Error("the editor ran")
+	}
+	f.wantNothingCreated(false)
+}
+
+func TestEditMenuSignalResult(t *testing.T) {
+	f := newEditFixture(t)
+	f.stdinTTY, f.stderrTTY = true, true
+	f.pick(menu.Result{Signal: syscall.SIGTERM}, nil)
+	f.starterEditor()
+	code, msg := f.simple("p", "")
+	wantCode(t, code, 125, msg)
+	wantIn(t, msg, "masen: received SIGTERM; "+f.profilePath+" not changed")
+	f.wantNothingCreated(false)
+	if f.stopCalls != 1 {
+		t.Errorf("stopNotify calls = %d", f.stopCalls)
+	}
+}
+
+func TestEditMenuError(t *testing.T) {
+	f := newEditFixture(t)
+	f.stdinTTY, f.stderrTTY = true, true
+	f.pick(menu.Result{}, os.ErrInvalid)
+	f.starterEditor()
+	code, msg := f.simple("p", "")
+	wantCode(t, code, 125, msg)
+	wantIn(t, msg, "masen: "+os.ErrInvalid.Error()+"; "+f.profilePath+" not changed")
+	f.wantNothingCreated(false)
+}
+
+func TestEditExistingNeverCallsMenu(t *testing.T) {
+	f := newEditFixture(t)
+	f.stdinTTY, f.stderrTTY = true, true
+	f.existing(goodText)
+	f.starterEditor()
+	code, msg := f.simple("p", "y\n")
+	wantCode(t, code, 0, msg)
+	if f.menuCalls != 0 {
+		t.Error("menu called")
+	}
+	if strings.Contains(msg, "save it unchanged?") {
+		t.Errorf("asked for an existing profile: %s", msg)
+	}
+	wantIn(t, msg, "no changes, "+f.profilePath+" not saved")
+}
+
+func TestEditSaveUnchangedAnswers(t *testing.T) {
+	for _, tc := range []struct {
+		answers string
+		saved   bool
+	}{{"y\n", true}, {"YES\n", true}, {"n\n", false}, {"\n", false}, {"", false}, {"maybe\n", false}} {
+		f := newEditFixture(t)
+		f.stdinTTY, f.stderrTTY = true, true
+		f.pick(menu.Result{Selected: []int{claudeIndex(t)}}, nil)
+		f.starterEditor()
+		code, msg := f.simple("p", tc.answers)
+		wantCode(t, code, 0, msg)
+		wantIn(t, msg, "save it unchanged? [y/N] ")
+		_, ok := f.profileText()
+		if ok != tc.saved {
+			t.Errorf("%q: saved = %v", tc.answers, ok)
+		}
+		if tc.saved {
+			wantIn(t, msg, "saved "+f.profilePath)
+		} else {
+			wantIn(t, msg, "no changes, "+f.profilePath+" not saved")
+			f.wantNothingCreated(false)
+		}
+		f.wantNothingCreatedTmp()
+	}
+}
+
+func TestEditSignalAtSaveUnchangedPrompt(t *testing.T) {
+	f := newEditFixture(t)
+	f.stdinTTY, f.stderrTTY = true, false
+	f.pick(menu.Result{Selected: []int{claudeIndex(t)}}, nil)
+	f.starterEditor()
+	inR, inW, _ := os.Pipe()
+	errR, errW, _ := os.Pipe()
+	defer inR.Close()
+	defer inW.Close()
+	defer errR.Close()
+	// Both must be terminals for the menu; the stand-in answers for the
+	// pipes.
+	f.stderrTTY = true
+	codeCh := make(chan int, 1)
+	go func() { codeCh <- f.run(inR, errW, "p") }()
+	var seen strings.Builder
+	buf := make([]byte, 4096)
+	for !strings.Contains(seen.String(), "save it unchanged? [y/N] ") {
+		errR.SetReadDeadline(time.Now().Add(10 * time.Second))
+		n, err := errR.Read(buf)
+		seen.Write(buf[:n])
+		if err != nil {
+			t.Fatalf("no prompt: %v\n%s", err, seen.String())
+		}
+	}
+	<-f.sigReady
+	f.sigch <- syscall.SIGINT
+	select {
+	case code := <-codeCh:
+		errW.Close()
+		rest, _ := io.ReadAll(errR)
+		seen.Write(rest)
+		wantCode(t, code, 125, seen.String())
+	case <-time.After(5 * time.Second):
+		t.Fatal("editWith did not return at the prompt")
+	}
+	wantIn(t, seen.String(), "masen: received SIGINT; "+f.profilePath+" not changed")
+	f.wantNothingCreated(false)
+}
+
+func TestEditInvalidStarterThenRestoredAsksAgain(t *testing.T) {
+	f := newEditFixture(t)
+	f.stdinTTY, f.stderrTTY = true, true
+	f.pick(menu.Result{Selected: []int{claudeIndex(t)}}, nil)
+	starter := string(profile.StarterText("p", f.home, []string{"Claude"}))
+	// First run: break the text. Second run: put the starting text back.
+	f.use(f.editor(`if [ -e '` + f.rec + `.seen' ]; then cat > "$f" <<'EOF'
+` + starter + `EOF
+else
+  : > '` + f.rec + `.seen'
+  printf 'bogus: 1\n' > "$f"
+fi`))
+	code, msg := f.simple("p", "y\ny\n")
+	wantCode(t, code, 0, msg)
+	if n := strings.Count(msg, "edit again? [y/N] "); n != 1 {
+		t.Errorf("edit again asked %d times: %s", n, msg)
+	}
+	wantIn(t, msg, "save it unchanged? [y/N] ", "saved "+f.profilePath)
+	if got, _ := f.profileText(); got != starter {
+		t.Errorf("profile = %q", got)
+	}
+}
+
+// --- dev entries ---
+
+func TestEditDevEntriesSaved(t *testing.T) {
+	f := newEditFixture(t)
+	f.use(f.editor(`printf 'mounts:\n  /dev/ttyACM0: dev\n  ~/x: dev\n' > "$f"`))
+	code, msg := f.simple("p", "")
+	wantCode(t, code, 0, msg)
+	wantIn(t, msg, "saved "+f.profilePath)
+	if got, _ := f.profileText(); !strings.Contains(got, "/dev/ttyACM0: dev") {
+		t.Errorf("profile = %q", got)
+	}
+}
+
+func TestEditDevOnSandboxNodeRefused(t *testing.T) {
+	f := newEditFixture(t)
+	f.use(f.editor(`printf 'mounts:\n  /dev/null: dev\n' > "$f"`))
+	code, msg := f.simple("p", "n\n")
+	wantCode(t, code, 125, msg)
+	wantIn(t, msg, "/dev/null", "edit again? [y/N] ")
+	if _, ok := f.profileText(); ok {
+		t.Error("profile saved")
+	}
 }

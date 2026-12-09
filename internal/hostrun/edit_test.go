@@ -2,6 +2,7 @@ package hostrun
 
 import (
 	"reflect"
+	"strings"
 	"testing"
 
 	"github.com/r4d01/masen/internal/profile"
@@ -38,5 +39,34 @@ func TestSpecMounts(t *testing.T) {
 	}
 	if specMounts(nil) != nil {
 		t.Error("nil mounts not nil")
+	}
+}
+
+func TestStarterRows(t *testing.T) {
+	starters := []profile.Starter{
+		{Name: "Alpha", Title: "First tool", Verified: true},
+		{Name: "Beta", Title: "Second tool"},
+	}
+	rows := starterRows(starters)
+	if len(rows) != 2 {
+		t.Fatalf("rows = %q", rows)
+	}
+	for i, r := range rows {
+		if f := strings.Fields(r); f[0] != starters[i].Name {
+			t.Errorf("row %d: first word %q, want %q", i, f[0], starters[i].Name)
+		}
+	}
+	if strings.Contains(rows[0], "unverified") {
+		t.Errorf("verified row marked: %q", rows[0])
+	}
+	if !strings.HasSuffix(rows[1], " (unverified)") || !strings.Contains(rows[1], "Second tool") {
+		t.Errorf("row = %q", rows[1])
+	}
+	// The real list keeps its order.
+	real := profile.Starters()
+	for i, r := range starterRows(real) {
+		if !strings.HasPrefix(r, real[i].Name+" ") {
+			t.Errorf("row %d = %q", i, r)
+		}
 	}
 }

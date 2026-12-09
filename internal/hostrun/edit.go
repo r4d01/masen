@@ -13,7 +13,9 @@ import (
 	"syscall"
 
 	"golang.org/x/sys/unix"
+	"golang.org/x/term"
 
+	"github.com/r4d01/masen/internal/menu"
 	"github.com/r4d01/masen/internal/profile"
 	"github.com/r4d01/masen/internal/spec"
 	"github.com/r4d01/masen/internal/summary"
@@ -37,6 +39,8 @@ type editEnv struct {
 	lookPath              func(string) (string, error)
 	notify                func(chan<- os.Signal, ...os.Signal)
 	stopNotify            func(chan<- os.Signal)
+	isTerminal            func(*os.File) bool
+	menu                  func(in, out *os.File, title string, rows []string, color bool, signals <-chan os.Signal) (menu.Result, error)
 }
 
 // edit runs masen --edit and returns masen's exit code.
@@ -47,7 +51,22 @@ func edit(cfg editConfig) int {
 		lookPath:   exec.LookPath,
 		notify:     signal.Notify,
 		stopNotify: signal.Stop,
+		isTerminal: func(f *os.File) bool { return term.IsTerminal(int(f.Fd())) },
+		menu:       menu.Run,
 	})
+}
+
+// starterRows builds the menu rows: the starter's name first (the menu takes
+// the first word as the name), then its title, and a mark when unverified.
+func starterRows(starters []profile.Starter) []string {
+	rows := make([]string, len(starters))
+	for i, s := range starters {
+		rows[i] = s.Name + "  " + s.Title
+		if !s.Verified {
+			rows[i] += " (unverified)"
+		}
+	}
+	return rows
 }
 
 // editorCommand returns the editor command line (without the file) and where
@@ -86,9 +105,44 @@ func editWith(cfg editConfig, env editEnv) (code int) {
 		say("%s", esc(err.Error()))
 		return 125
 	}
+	// Caught from here until masen exits; never restored, never ignored.
+	sigs := make(chan os.Signal, 8)
+	env.notify(sigs, syscall.SIGINT, syscall.SIGQUIT, syscall.SIGTERM, syscall.SIGHUP)
+	defer env.stopNotify(sigs)
+
+	abort := func(sig os.Signal) int {
+		say("received %s; %s not changed", signalName(sig), esc(orig.Path))
+		return 125
+	}
+
+	// Step 3: the first text of a new profile.
 	initial := orig.Data
+	fromStarters := false
 	if !orig.Exists {
 		initial = profile.Template(cfg.Name, cfg.Cwd)
+		if env.isTerminal(env.stdin) && env.isTerminal(env.stderr) {
+			title := "masen: new profile " + esc(orig.Path)
+			color := summary.UseColor(true, env.getenv("NO_COLOR"))
+			starters := profile.Starters()
+			res, err := env.menu(env.stdin, env.stderr, title, starterRows(starters), color, sigs)
+			switch {
+			case err != nil:
+				say("%s; %s not changed", esc(err.Error()), esc(orig.Path))
+				return 125
+			case res.Signal != nil:
+				return abort(res.Signal)
+			case res.Cancelled:
+				say("cancelled; %s not changed", esc(orig.Path))
+				return 125
+			case len(res.Selected) > 0:
+				names := make([]string, len(res.Selected))
+				for i, idx := range res.Selected {
+					names[i] = starters[idx].Name
+				}
+				initial = profile.StarterText(cfg.Name, cfg.Cwd, names)
+				fromStarters = true
+			}
+		}
 	}
 
 	dir, err := os.MkdirTemp("", "masen-edit-")
@@ -98,10 +152,6 @@ func editWith(cfg editConfig, env editEnv) (code int) {
 	}
 	keep := false
 
-	// Caught from here until masen exits; never restored, never ignored.
-	sigs := make(chan os.Signal, 8)
-	env.notify(sigs, syscall.SIGINT, syscall.SIGQUIT, syscall.SIGTERM, syscall.SIGHUP)
-	defer env.stopNotify(sigs)
 	// Registered after stopNotify, so it runs first: the signals stay caught
 	// until the folder is gone. Nothing between MkdirTemp and here can return
 	// or panic; keep it that way, or the folder leaks.
@@ -117,16 +167,26 @@ func editWith(cfg editConfig, env editEnv) (code int) {
 		return 125
 	}
 
-	abort := func(sig os.Signal) int {
-		say("received %s; %s not changed", signalName(sig), esc(orig.Path))
-		return 125
-	}
 	pending := func() (os.Signal, bool) {
 		select {
 		case s := <-sigs:
 			return s, true
 		default:
 			return nil, false
+		}
+	}
+
+	// ask prints a prompt and reads one line, racing it against the signals.
+	ask := func(prompt string) (yes bool, sig os.Signal) {
+		fmt.Fprint(env.stderr, prompt)
+		line := make(chan string, 1)
+		go func() { line <- readLine(env.stdin) }()
+		select {
+		case s := <-sigs:
+			return false, s
+		case l := <-line:
+			a := strings.TrimSpace(l)
+			return strings.EqualFold(a, "y") || strings.EqualFold(a, "yes"), nil
 		}
 	}
 
@@ -175,8 +235,18 @@ func editWith(cfg editConfig, env editEnv) (code int) {
 			return 125
 		}
 		if bytes.Equal(data, initial) {
-			say("no changes, %s not saved", esc(orig.Path))
-			return 0
+			if !fromStarters {
+				say("no changes, %s not saved", esc(orig.Path))
+				return 0
+			}
+			yes, sig := ask("save it unchanged? [y/N] ")
+			if sig != nil {
+				return abort(sig)
+			}
+			if !yes {
+				say("no changes, %s not saved", esc(orig.Path))
+				return 0
+			}
 		}
 
 		// Step 6: check the text.
@@ -189,16 +259,12 @@ func editWith(cfg editConfig, env editEnv) (code int) {
 		}
 		if err != nil {
 			say("%s: %s", esc(orig.Path), esc(err.Error()))
-			fmt.Fprint(env.stderr, "edit again? [y/N] ")
-			line := make(chan string, 1)
-			go func() { line <- readLine(env.stdin) }()
-			select {
-			case s := <-sigs:
-				return abort(s)
-			case l := <-line:
-				if a := strings.TrimSpace(l); strings.EqualFold(a, "y") || strings.EqualFold(a, "yes") {
-					continue
-				}
+			yes, sig := ask("edit again? [y/N] ")
+			if sig != nil {
+				return abort(sig)
+			}
+			if yes {
+				continue
 			}
 			fmt.Fprintf(env.stderr, "%s not changed\n", esc(orig.Path))
 			return 125
