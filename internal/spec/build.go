@@ -217,9 +217,12 @@ func defaultMounts(f fsys, home, cwd, cwdSrc, masen string) ([]Mount, error) {
 	return ms, nil
 }
 
-// selfBinds returns, for every mount nested inside a writable parent, a
+// selfBinds returns, for every mount nested inside a folder mount, a
 // self-bind of each folder between the parent and the mount, so the agent
-// can't rename them away.
+// can't rename them away. The parent is the nearest enclosing folder mount of
+// any mode, and self-binds are made only under an rw or overlay parent: a
+// writable self-bind under a ro or hide parent would undo it. It is called
+// before any self-bind exists, so a self-bind is never chosen as a parent.
 func selfBinds(mounts []Mount) []Mount {
 	have := map[string]bool{}
 	for _, m := range mounts {
@@ -230,11 +233,11 @@ func selfBinds(mounts []Mount) []Mount {
 		var w *Mount
 		for i := range mounts {
 			p := &mounts[i]
-			if p.Mode.writable() && p.Dir && inside(m.Dest, p.Dest) && (w == nil || depth(p.Dest) > depth(w.Dest)) {
+			if p.Dir && inside(m.Dest, p.Dest) && (w == nil || depth(p.Dest) > depth(w.Dest)) {
 				w = p
 			}
 		}
-		if w == nil {
+		if w == nil || !w.Mode.writable() {
 			continue
 		}
 		for d := path.Dir(m.Dest); d != w.Dest && !have[d]; d = path.Dir(d) {
