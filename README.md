@@ -453,7 +453,7 @@ When any of stdin, stdout or stderr is a terminal, masen allocates a new pseudo-
 
 **What masen does not protect:**
 
-- **Anything you mount or pass.** Mounting `$HOME`, `~/.ssh`, credentials or a socket exposes it.
+- **Anything you mount or pass.** Mounting `$HOME`, `~/.ssh`, credentials, a socket or a device (`dev`; a block device exposes the whole disk or partition) exposes it. See [Devices](#devices).
 - **Copies of hidden content.** `hide` hides the path only; copies elsewhere (git history, backups, editor swap files) stay readable.
 - **Links.** A hardlink in the current folder or a mount exposes its target's content; a mounted symlink exposes its target; a symlink the program creates in the current folder or an `rw` mount is followed by host tools after the run.
 - **Anything in the current folder** can be read, changed or deleted. Commit or back up first.
@@ -472,6 +472,7 @@ When any of stdin, stdout or stderr is a terminal, masen allocates a new pseudo-
 - Only programs that honour `HTTP_PROXY`/`HTTPS_PROXY`, or use ssh, get network. curl and git over HTTPS are verified; pip, npm, go, Node `fetch`, Claude Code and Codex are expected to work but not yet verified.
 - Agents that need credentials work only if you mount them, which makes them readable inside.
 - Toolchains, caches and everything outside the default folders are invisible until mounted.
+- Devices must exist when masen starts; a device plugged in later, or one that reappears under another name (e.g. a board re-enumerating while being flashed), is not in the sandbox. Access still needs the host permissions or group (e.g. `dialout`); masen adds none. See [Devices](#devices).
 - `git commit` needs an identity: mount `~/.gitconfig` `ro`, or pass `GIT_AUTHOR_*`/`GIT_COMMITTER_*` through `env`.
 - Profiles are not shared or versioned with the project.
 - masen does not run directly in the home folder, and not from inside the folder it sandboxes.
