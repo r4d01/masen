@@ -99,8 +99,8 @@ func TestExitCodesAfterStarted(t *testing.T) {
 		if c := runFake(t, fmt.Sprintf("exit:%d", n), runConfig{}, env); c != n {
 			t.Errorf("exit:%d gave %d", n, c)
 		}
-		if msg := readAll(t, errf); strings.Contains(msg, "setup failed") {
-			t.Errorf("exit:%d: %q", n, msg)
+		if msg := readAll(t, errf); strings.Contains(msg, "masen:") {
+			t.Errorf("exit:%d: unexpected masen output %q", n, msg)
 		}
 	}
 }

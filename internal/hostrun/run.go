@@ -157,7 +157,9 @@ func runWith(cfg runConfig, env runEnv) (code int) {
 	relay.Stop()
 
 	p.Close()
-	if err := <-serveErr; err != nil && !errors.Is(err, http.ErrServerClosed) {
+	// Serve ends with net.ErrClosed when the channel closed first (the
+	// sandbox ended) and with http.ErrServerClosed after our Close.
+	if err := <-serveErr; err != nil && !errors.Is(err, http.ErrServerClosed) && !errors.Is(err, net.ErrClosed) {
 		fmt.Fprintf(env.stderr, "masen: proxy: %s\n", summary.Escape(err.Error()))
 	}
 	l.Close()
