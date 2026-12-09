@@ -62,9 +62,12 @@ Example:
 
 ```sh
 cd ~/src/myproject
-masen --profile go --mount ~/notes:ro --dry-run go build ./...
-masen --profile go go build ./...
+masen --profile go --mount ~/notes:ro --dry-run go build ./...   # check everything, print the summary, start nothing
+masen --profile go go build ./...                                # run under the named profile ~/.config/masen/go.yaml
+masen go build ./...                                             # run under this folder's default profile
 ```
+
+Without a profile file for the current folder, the summary starts with `Profile: none, defaults (expected <path>)`, so you can see where to create it.
 
 The `--dry-run` summary looks like this (shortened):
 
@@ -95,6 +98,69 @@ bwrap --unshare-all --die-with-parent --new-session --clearenv ...
 ```
 
 `rw` mounts and sockets are highlighted, and so are environment names that look secret (`*TOKEN*`, `*SECRET*`, `*PASSWORD*`, `*KEY*`, `*CREDENTIAL*`). Read the summary every time.
+
+### Running coding agents
+
+These two examples show what a profile for Claude Code and for Codex needs. **Neither has been run under masen yet.** Each is built from facts in the agent's documentation (Claude Code) or source code (Codex) as of 2026-12-09, and each lists below what is still unknown. Treat them as a starting point, start with `--dry-run`, and read the summary before every run. Don't take them as proof that the agent works under masen.
+
+What both have in common:
+
+- The agent's installed program must be mounted, because the sandbox sees nothing else of your home folder. The paths below are examples: adapt them to where you installed the agent.
+- Both agents talk HTTPS to port 443 through the proxy variables masen sets, so a plain host name in `allow` is enough. The profiles list only the hosts a login and model requests need.
+- The credentials file is rewritten when the agent refreshes its token. Mounted `rw`, refreshes are kept, but the file is readable and writable by the agent, and by any program it runs, which can send it to every allowed host. Mounted `overlay`, the agent can read it but refreshes are lost after the run, so you may have to log in again on the host.
+- Alternative: do not mount the credentials file, and pass a token through `env` (the name goes in the profile, the value stays in your host environment). The token is then readable by the agent just the same; the summary shows its name highlighted.
+- Log in on the host first. A browser login inside the sandbox redirects to a callback on the sandbox's own loopback, which your browser can't reach. If you must log in inside, use a device-code or pasted-code flow.
+
+**Claude Code.** `~/.config/masen/claude.yaml`:
+
+```yaml
+mounts:
+  ~/.local/share/claude: ro          # the installed program
+  ~/.local/bin/claude: ro            # its launcher
+  ~/.claude/.credentials.json: rw    # or overlay: see the trade-off above
+allow:
+  - api.anthropic.com                # model requests
+  - platform.claude.com              # token exchange and refresh
+  - claude.ai                        # account authentication
+env:
+  - CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC   # optional: turns off updater, telemetry and the like
+  # - CLAUDE_CODE_OAUTH_TOKEN        # instead of the credentials file (from `claude setup-token`)
+  # - ANTHROPIC_API_KEY              # or an API key, instead of the credentials file
+```
+
+```sh
+cd ~/src/myproject
+masen --profile claude --dry-run claude
+masen --profile claude claude
+```
+
+Not verified, and therefore unknown: whether the agent needs other files, such as `~/.claude.json`; whether `overlay` is enough for the credentials and any other file; whether a login inside the sandbox works; whether every code path of the agent (MCP servers, plugin and update checks) honours the proxy variables.
+
+**Codex.** `~/.config/masen/codex.yaml`:
+
+```yaml
+mounts:
+  ~/.nvm/versions/node/v24.0.0: ro   # example: the Node.js and the npm prefix that hold codex; adapt
+  ~/.codex/auth.json: rw             # or overlay: see the trade-off above
+allow:
+  - api.openai.com                   # API key login
+  - chatgpt.com                      # model requests with a ChatGPT login
+  - auth.openai.com                  # login, token refresh and revocation
+env:
+  # - OPENAI_API_KEY                 # instead of the credentials file
+```
+
+```sh
+cd ~/src/myproject
+masen --profile codex --dry-run codex
+masen --profile codex codex
+```
+
+For a login without a browser callback, run `codex login --device-auth` on the host. Node's own `fetch` honours the proxy variables only from Node 24.0.0 (and 22.21.0).
+
+Not verified, and therefore unknown: whether the agent needs other files; whether `overlay` is enough for `auth.json`; whether a login inside the sandbox works; whether Codex's own Linux sandbox can start inside masen's (it needs namespaces or Landlock inside bubblewrap's user namespace), or has to be turned off; whether every code path (the responses WebSocket, MCP servers, web search) honours the proxy variables.
+
+After a run, look at the list of refused requests (see [Refused requests](#refused-requests)): a host the agent needs and you did not allow shows up there.
 
 ### Exit codes
 
@@ -151,7 +217,7 @@ Every refusal names the path and the fix. masen refuses a profile that:
 - has more than one hardlink (remove the extra hardlink),
 - is not owned by you (`chown $USER ~/.config/masen/NAME.yaml`),
 - is writable by group or others (`chmod go-w ~/.config/masen/NAME.yaml`),
-- is larger than 1 MiB.
+- is larger than 1 MiB (shorten it to 1 MiB or less).
 
 So mode 0644 or stricter (0600, 0640, ...) is accepted. Likewise `~/.config/masen`, `~/.config` and `$HOME` itself (those that exist) must be owned by you and not writable by group or others (`chmod go-w ~/.config/masen`, and so on). Folders above `$HOME` are not checked. With a umask of 002 you will need a one-time `chmod`.
 
@@ -207,6 +273,7 @@ The allowlist (`allow:`) is matched by host name:
 - An IP-literal entry matches only that address. IPv6 literals must be in brackets, with or without a port: `[::1]` or `[::1]:8080`. A bare `::1` is refused.
 - Names not on the list are never resolved, so the proxy cannot carry DNS tunnelling. Plain HTTP is forwarded only to the checked host, always with that host as `Host`, whatever the program sent. HTTPS and SSH go through unchanged pass-through tunnels.
 - **Internal addresses are refused:** loopback, link-local (including cloud metadata `169.254.169.254`), private, carrier-grade NAT, multicast, documentation and similar ranges, also when an allowed name resolves to one (DNS rebinding). The filter is lifted only by an IP-literal entry equal to that address. A host-name entry never lifts it, `localhost` included. To reach a service on the host's loopback, allow its address: `127.0.0.1:8080`, not `localhost:8080`.
+- **Local-use NAT64 is refused for host names:** an address in `64:ff9b:1::/48` is refused when a host-name entry resolves to it, because the local network chooses how an IPv4 address is encoded in it, so masen can't tell which one it holds. An equal IP-literal entry still allows it. The well-known prefix `64:ff9b::/96` is allowed only when the IPv4 address inside it is allowed. A NAT64 prefix that your network chose itself can't be recognised at all (see [Threat model](#threat-model-and-known-limitations)).
 - Hosts that resolve only through NSS modules (for example mDNS `.local` names) must be allowlisted as IP addresses.
 
 ### Refused requests
@@ -242,13 +309,14 @@ When any of stdin, stdout or stderr is a terminal, masen allocates a new pseudo-
 - **Terminal escape sequences.** The program's output reaches your terminal unchanged. Depending on the emulator it can write to the clipboard (OSC 52), set the window title, show misleading hyperlinks (OSC 8), trigger notifications or exploit emulator bugs. **Disable OSC 52 clipboard writes in your terminal if you can.** masen does not filter output in v1.
 - **Data sent to allowlisted hosts.** An allowed host or tunnel can carry any data out.
 - **Domain fronting.** Inside a tunnel to an allowed host the program can address another site served by the same front end; masen does not look inside tunnels.
+- **A NAT64 prefix chosen by the network.** On a network whose NAT64 uses an operator-chosen prefix, an allowed name can resolve to an address that the translator maps to an internal IPv4 address; masen recognises only the well-known prefix and refuses the local-use one. The name must still be allowlisted.
 - **Bugs in masen's own proxy and relay**, which run on the host with your rights.
 - Readable files in `/etc` outside the hidden list.
 - Kernel and bubblewrap vulnerabilities; bubblewrap is not a VM.
 
 **Known limitations:**
 
-- Only programs that honour `HTTP_PROXY`/`HTTPS_PROXY`, or use ssh, get network. curl and git over HTTPS are verified; pip, npm, go, Node `fetch` and Claude Code are expected to work but not yet verified.
+- Only programs that honour `HTTP_PROXY`/`HTTPS_PROXY`, or use ssh, get network. curl and git over HTTPS are verified; pip, npm, go, Node `fetch`, Claude Code and Codex are expected to work but not yet verified.
 - Agents that need credentials work only if you mount them, which makes them readable inside.
 - Toolchains, caches and everything outside the default folders are invisible until mounted.
 - `git commit` needs an identity: mount `~/.gitconfig` `ro`, or pass `GIT_AUTHOR_*`/`GIT_COMMITTER_*` through `env`.
