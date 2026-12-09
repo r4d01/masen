@@ -49,7 +49,7 @@ func load(home, name, physicalCwd string, uid int) (Result, error) {
 		}
 		return res, nil
 	}
-	p, err := decode(bytes.NewReader(c.data))
+	p, err := Parse(c.data)
 	if err != nil {
 		return res, fmt.Errorf("%s: %w", path, err)
 	}
@@ -63,6 +63,7 @@ type checked struct {
 	data     []byte
 	exists   bool
 	dev, ino uint64
+	mode     uint32 // permission bits of the file (fstat Mode & 0777)
 }
 
 // readChecked is the only function that opens a profile. Load uses it, and the
@@ -133,9 +134,24 @@ func readChecked(home, path string, uid int) (checked, error) {
 		return checked{}, fmt.Errorf("%s: %w", path, err)
 	}
 	if len(data) > maxSize {
-		return checked{}, &Refusal{path, fmt.Sprintf("the profile is larger than %d bytes", maxSize), "shorten the profile to 1 MiB or less"}
+		return checked{}, &Refusal{path, errTooLargeProblem, errTooLargeFix}
 	}
-	return checked{data: data, exists: true, dev: uint64(st.Dev), ino: uint64(st.Ino)}, nil
+	return checked{data: data, exists: true, dev: uint64(st.Dev), ino: uint64(st.Ino), mode: uint32(st.Mode) & 0o777}, nil
+}
+
+var (
+	errTooLargeProblem = fmt.Sprintf("the profile is larger than %d bytes", maxSize)
+	errTooLargeFix     = "shorten the profile to 1 MiB or less"
+)
+
+// Parse applies the size limit, strict decoding and validation to the text of a
+// profile. Load calls it after reading; hostrun calls it for edited text. Its
+// errors don't name the file.
+func Parse(data []byte) (Profile, error) {
+	if len(data) > maxSize {
+		return Profile{}, fmt.Errorf("%s. Fix: %s", errTooLargeProblem, errTooLargeFix)
+	}
+	return decode(bytes.NewReader(data))
 }
 
 func errSymlink(path string) error {
