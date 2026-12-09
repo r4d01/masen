@@ -2,62 +2,7 @@
 
 ## Open features
 
-### P8
-
-All three P8 features depend only on closed features, so they can run in parallel. Their *Touches* don't overlap. Rules carried over from P7 for the end-to-end files: every new top-level identifier in package `e2e` keeps its file's prefix (`net` in `network_test.go`, `ref` in `refusals_test.go`), and tests wait for a positive condition with a deadline, never with a fixed sleep. `go.mod` and `go.sum` stay unchanged.
-
-#### 024-ssh-config-include
-- **Status:** to do
-- **Depends on:** 008-bwrap, 012-user-docs, 015-e2e-network (all done)
-- **Touches:** internal/bwrap/data.go, internal/bwrap/data_test.go (new), internal/bwrap/bwrap.go (the `sshConfigHead` comment only), internal/bwrap/args_test.go, e2e/network_test.go (`TestNetSSHProxyCommand` only), README.md
-- **Goal:** Drop the host's `Include` lines from the generated `/etc/ssh/ssh_config`, as `docs/ARCHITECTURE.md` now requires (`internal/bwrap`, *Generated `ssh_config`*, and `internal/connect`, *`Include` lines are dropped*, 8a8a2a8), so ssh, scp, rsync and git over SSH work on stock Debian and Ubuntu. Today `generatedConfig` copies the host file unchanged, and ssh in the sandbox exits 255 with "Bad owner or permissions on /etc/ssh/ssh_config.d/20-systemd-ssh-proxy.conf" (found by 015; `TestNetSSHProxyCommand` fails locally and in CI run 48310344438). The README is corrected in the same feature, so it matches `main` when this merges.
-- **Acceptance criteria:**
-  - The generated file is the masen block, then the host's file line by line, with every `Include` directive replaced by `# masen: dropped: <original line>`. A line is an `Include` directive when its first word, compared case-insensitively, is `include`, followed by whitespace or `=`; leading whitespace is allowed, and lines inside `Host` or `Match` blocks count too. Every other line is passed through byte for byte.
-  - The filter streams line by line and has no line-length limit (no `bufio.Scanner` with its default 64 KiB token limit). The goroutine still stops when the reader closes early.
-  - Unit tests cover the architecture's list: the masen block first; `Include`, `include`, `INCLUDE`, leading spaces and tabs, `Include=path`, and `Include` inside a `Host` and a `Match` block, each dropped and replaced by the comment; `IncludeFoo` and a commented-out `# Include` kept unchanged; a line longer than 64 KiB passed through; a host file larger than the pipe buffer (the existing `TestGeneratedSSHConfig` keeps passing).
-  - `TestNetSSHProxyCommand` passes locally (Debian 13, whose `/etc/ssh/ssh_config` has `Include /etc/ssh/ssh_config.d/*.conf`), with no other change to it than its stale comment and the check below. When the host file has an `Include` line, the test also checks that `/etc/ssh/ssh_config` inside the sandbox contains `# masen: dropped: Include`.
-  - The CI `e2e` job is green again after the merge (checked by the user, see *Decisions*).
-  - `README.md`, section *ssh and `known_hosts`*: the generated file is described as the host's file with its `Include` lines dropped and the masen block on top, not as an unchanged copy; it says that settings from the host's drop-in files (`/etc/ssh/ssh_config.d/`) are not used in the sandbox, and that users who need one put it in a `~/.ssh/config` they mount; and that an `Include` of a root-owned file in a mounted `~/.ssh/config` makes ssh fail ("Bad owner or permissions"), because root-owned files appear as owned by `nobody` in the sandbox. Nothing else in the README changes.
-- **Tests:** Lint, Unit, Integration, End-to-end.
-- **Plan:**
-  1. In `data.go`, split the copy into a small pure function, for example `dropIncludes(w io.Writer, r io.Reader) error`, and call it from `generatedConfig` after writing `sshConfigHead`. Read with `bufio.Reader` (`ReadSlice` or `ReadBytes('\n')`), keep each line's own ending, and keep a last line without a newline as it is. Decide on a line from its start only: skip spaces and tabs, take the first word up to whitespace or `=`, and compare it with `strings.EqualFold(word, "include")`.
-  2. Fix the `sshConfigHead` comment in `bwrap.go` ("the host's own file follows it" becomes "the host's file follows it, with its `Include` lines dropped").
-  3. Unit tests in the new `data_test.go` call the pure function on table cases (the criteria's list) and check the exact output. Keep `TestGeneratedSSHConfig` in `args_test.go`; add a check there that an `Include` line in the host file comes out as the comment through the real pipe.
-  4. In `e2e/network_test.go`, replace the stale comment in `TestNetSSHProxyCommand` ("ssh in the sandbox refuses the host's ssh_config.d files ... so ssh fails at once") and add the `cat /etc/ssh/ssh_config` check, only when the host's file has an `Include` line (read it in the test).
-  5. Update the README section as in the criteria, following the architecture's wording.
-  6. Run Lint, Unit, Integration and End-to-end locally and record the results; the whole End-to-end scope must now pass with no failures.
-
-#### 025-profile-size-fix-hint
-- **Status:** to do
-- **Depends on:** 003-profile, 017-e2e-refusals (both done)
-- **Touches:** internal/profile/load.go, internal/profile/profile_test.go, e2e/refusals_test.go (the "larger than 1 MiB" case only)
-- **Goal:** The over-1-MiB profile refusal names the fix, like every other profile refusal (017's follow-up). The architecture's Unit scope requires "refusal messages naming the path and the fix", and the README says "Every refusal names the path and the fix", but `load.go` returns a plain error, `<path>: the profile is larger than 1048576 bytes`, with no `Fix:` part.
-- **Acceptance criteria:**
-  - A profile larger than 1 MiB is refused with a `*Refusal` whose `Path` is the profile's path, whose `Problem` keeps the limit in bytes (`the profile is larger than 1048576 bytes`), and whose `Fix` is `shorten the profile to 1 MiB or less`. The message therefore reads `<path>: the profile is larger than 1048576 bytes. Fix: shorten the profile to 1 MiB or less`. Exit code 125 is unchanged.
-  - A profile of exactly 1 MiB is still accepted (if it is valid YAML), and the limit check still reads at most `maxSize+1` bytes.
-  - The unit test for the size limit checks that the error is a `*Refusal` (`errors.As`) with that path, problem and fix.
-  - The end-to-end case "larger than 1 MiB" in `TestRefProfileFile` also checks that stderr contains the fix text, with `--profile` and with the default `project-<hash>.yaml`.
-  - No change to the README (its list item "is larger than 1 MiB." stays true; see *Decisions*).
-- **Tests:** Lint, Unit, End-to-end.
-- **Plan:**
-  1. In `load.go`, replace the `fmt.Errorf` for the size limit with `&Refusal{path, fmt.Sprintf("the profile is larger than %d bytes", maxSize), "shorten the profile to 1 MiB or less"}`.
-  2. Extend the existing size-limit test in `profile_test.go` (or add one) as in the criteria, including the exactly-1-MiB boundary if it isn't covered yet.
-  3. In `e2e/refusals_test.go`, add the fix text to the "larger than 1 MiB" case; keep the `ref` prefix for anything new.
-  4. Run Lint, Unit and End-to-end locally and record the results.
-
-#### 026-ci-tiocsti-report
-- **Status:** to do
-- **Depends on:** 016-e2e-process-terminal, 021-ci-actions-node24 (both done)
-- **Touches:** .github/workflows/ci.yml
-- **Goal:** Make the CI log show `dev.tty.legacy_tiocsti` and the bubblewrap version on the GitHub runner (016's follow-up). `TestProcTIOCSTIContainment` passes both when the kernel allows `TIOCSTI` and when it refuses it, and says which with `t.Logf`, which `go test` without `-v` prints only on failure. So CI run 48310344438 doesn't show the value, and neither does the bubblewrap version that decides whether the `overlay` tests run there.
-- **Acceptance criteria:**
-  - The `e2e` job has one new step, named `Kernel and bubblewrap`, after `Allow unprivileged user namespaces` and before `End-to-end`, that prints `sysctl dev.tty.legacy_tiocsti` and `bwrap --version`. The step doesn't fail the job when the sysctl doesn't exist on the runner's kernel (for example `sysctl dev.tty.legacy_tiocsti || true`).
-  - Nothing else in the file changes: the `check` job, the other steps, their names and commands, and the action versions stay as they are. The End-to-end command stays the architecture's.
-  - The first CI run after the merge shows both values in that step's log. The Developer can't see that run before the merge, so `DONE.md` says it is to be checked by the user, who brings the values to the Planner.
-- **Tests:** Lint (the workflow itself is checked by the CI run after the push).
-- **Plan:**
-  1. Add the step as in the criteria; change nothing else.
-  2. Run Lint locally and record in `DONE.md` the local values (`dev.tty.legacy_tiocsti = 1` and bubblewrap 0.12.0 on the development machine) for comparison.
+None. Every component and testing scope in `docs/ARCHITECTURE.md` is implemented and verified on `main` (see *P8 verified on `main`* under *Decisions*). New features come from a change to `docs/ARCHITECTURE.md` or from a finding after a release.
 
 ## Decisions
 - **`go.mod` and `go.sum` are written once, by 001.** All three allowed modules are pinned up front, so no later feature edits these shared files. Later features must not run `go mod tidy` or change module versions. If one has to, it records this under *Deviations*. Because nothing imported them yet, 001 left the three `require` lines marked `// indirect`. The Planner checked on 2026-12-05, on 001's branch, that a package importing all three builds and vets without any change to `go.mod` or `go.sum` (`go.sum` already has the full module hashes), and that `go mod tidy` then only removes the `// indirect` comments. That cosmetic cleanup was done once, by 011-hostrun-cli: verified on `main` (0981c49), its `go.mod` change removes only the three comments, with no version, `go` line or `go.sum` change (011's `DONE.md` calls it "golang.org/x/term added", which is inaccurate: the module was already required). No later feature changes `go.mod` or `go.sum`.
@@ -99,7 +44,9 @@ All three P8 features depend only on closed features, so they can run in paralle
 - **017's ownership refusal is not covered end to end.** `TestRefOwnership` skips both subtests (profile file and profile folder) without root, locally and in CI, because a file owned by another user can't be created unprivileged; this was the plan's expected gap. The ownership checks (file and folder) are covered by `profile`'s unit tests through an injected uid. The Planner doesn't schedule a root-only run; the gap is accepted and recorded here.
 - **014's deviations are accepted.** (1) `mv` of a folder that contains protected mount points fails, but coreutils' `mv` may first copy the folder into the writable project before giving up. The protected tree and the host's original are unchanged, and the copy contains only what the sandbox could already read, so the rename protection holds; the test checks the protected tree instead of the whole project listing. (2) Hidden `/etc` entries missing on the host are skipped silently by masen, which is what `docs/ARCHITECTURE.md` says ("entries missing on the host are skipped"); the plan's "with a log line" was the Planner's wording, not a requirement. The summary likewise lists only the entries that exist, and the README says "only those that exist".
 - **016's `PWD` deviation is not masen's.** `PWD` in the sandbox's environment comes from `sh` itself (`env -i sh -c env` prints it on the host too); no masen code sets it. The environment test expects it because the tests run their programs through `sh -c`.
-- **`dev.tty.legacy_tiocsti` and the bubblewrap version on the CI runner are still unknown.** The CI command runs `go test` without `-v`, so the test's `t.Logf` lines don't appear in passing runs. 026 adds a diagnostic step to the `e2e` job that prints both. The architecture lists the `e2e` job's steps (*Runtime and deployment*, *GitHub Actions*) and doesn't mention such a step; it changes nothing that is tested, so the plan adds it and reports the wording gap to the user for the Architect. After the first run with it, the user brings the values and the Planner records them here.
+- **`dev.tty.legacy_tiocsti` and the bubblewrap version on the CI runner, reported by 026.** The CI command runs `go test` without `-v`, so the test's `t.Logf` lines don't appear in passing runs. 026 added the diagnostic step `Kernel and bubblewrap` to the `e2e` job. The architecture lists the `e2e` job's steps (*Runtime and deployment*, *GitHub Actions*) and doesn't mention this step; it changes nothing that is tested, so the plan added it and the wording gap is reported to the user for the Architect. Values from CI run 48321324380 (8fdd5dc): `dev.tty.legacy_tiocsti = 0` and `bubblewrap 0.11.1` on the GitHub runner, against `dev.tty.legacy_tiocsti = 1` and bubblewrap 0.12.0 on the development machine. So `TestProcTIOCSTIContainment` runs its "kernel refuses `TIOCSTI`" branch in CI and its "kernel allows it" branch locally, and both branches are covered between the two. The runner's bubblewrap is at least 0.11.0, so the `overlay` tests run in CI too, not only locally.
+- **024's deviation is accepted.** Besides `Include` followed by whitespace or `=`, a bare `Include` at the end of a line or of the file is also dropped, and a `\r` before the newline counts as whitespace (so `Include /a\r\n` is dropped). OpenSSH rejects a bare `Include` (missing argument) and splits words on `\r` as on other whitespace, so dropping these lines never removes a setting ssh would have used; the unit table covers both (`no newline`, `crlf`). The architecture's wording ("followed by whitespace or `=`") is close enough that no change is needed.
+- **P8 verified on `main` (2026-12-09, at 8fdd5dc; 024 merged in 0c66588, 025 in 9409cc3, 026 in 8fdd5dc).** Run by the Planner: Lint, Unit, Integration (`-count=20`), Vulnerabilities (`govulncheck` exit 0, only the accepted module finding GO-2026-5024) and Cross-build pass. End-to-end (bubblewrap 0.12.0, `dev.tty.legacy_tiocsti = 1`): every test passes, `TestNetSSHProxyCommand` included; only `TestRefOwnership` skips both subtests (needs root, see the 017 decision). The user reports CI run 48321324380 (push of 8fdd5dc) green in both jobs (`check` with `Race`, and `e2e`), with no Node.js 20 annotation and `TestNetSSHProxyCommand` passing. So the red-`e2e` period recorded under the 015 decision is over. Criteria checked in the code: 024's filter streams with `bufio.Reader.ReadBytes` (no `Scanner`), the unit table covers the architecture's list including a 100 KiB line, the pipe test and the end-to-end test check the `# masen: dropped:` comment, and the README section has the three required statements; 025's size check returns the `*Refusal` with the agreed problem and fix, tested at exactly 1 MiB and 1 MiB + 1 and end to end; 026's diff adds only the one step. With P8 closed, the plan has no open features.
 
 ## Closed features
 - 001-project-skeleton: done (merged in c18696d)
@@ -125,3 +72,6 @@ All three P8 features depend only on closed features, so they can run in paralle
 - 017-e2e-refusals: done (merged in 80d14e4; ownership cases skip without root, see *Decisions*; size-limit fix text added by 025-profile-size-fix-hint)
 - 021-ci-actions-node24: done (merged in bed9e5a; no Node.js 20 annotation in CI run 48310344438, `check` job green)
 - 023-hostrun-control-refusal-entry: done (merged in 23ae537)
+- 024-ssh-config-include: done (merged in 0c66588; bare `Include` and `\r` deviation accepted, see *Decisions*; CI `e2e` job green in run 48321324380)
+- 025-profile-size-fix-hint: done (merged in 9409cc3; README hint "(shorten it to 1 MiB or less)" left for the next feature that touches the README)
+- 026-ci-tiocsti-report: done (merged in 8fdd5dc; runner values recorded in *Decisions*)
