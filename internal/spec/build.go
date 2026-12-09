@@ -87,6 +87,7 @@ func Build(in Input) (Spec, error) {
 	}
 	roots := []string{cwd, cwdSrc}
 	var mounts []Mount
+	infos := make([]fs.FileInfo, len(entries))
 	allLinks := make([][]link, len(entries))
 	for i, e := range entries {
 		src, fi, links, err := resolve(f, e.dest)
@@ -94,6 +95,7 @@ func Build(in Input) (Spec, error) {
 			return Spec{}, fmt.Errorf("mount %q: %v", e.Path, err)
 		}
 		allLinks[i] = links
+		infos[i] = fi
 		if e.Mode == ModeRW {
 			roots = append(roots, e.dest, src)
 		}
@@ -106,6 +108,14 @@ func Build(in Input) (Spec, error) {
 		if err := checkLinks(fmt.Sprintf("mount %q", e.Path), e.dest, allLinks[i], roots); err != nil {
 			return Spec{}, err
 		}
+	}
+
+	for i, e := range entries {
+		dev, block, err := checkType(e, infos[i])
+		if err != nil {
+			return Spec{}, err
+		}
+		mounts[i].Device, mounts[i].Block = dev, block
 	}
 
 	// 3. Defaults, replaced by entries at the same path.

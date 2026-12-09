@@ -19,6 +19,7 @@ func TestParseMount(t *testing.T) {
 		{"a:hide", "a", spec.ModeHide},
 		{"a:overlay", "a", spec.ModeOverlay},
 		{"a:ro", "a", spec.ModeRO},
+		{"/dev/ttyACM0:dev", "/dev/ttyACM0", spec.ModeDev},
 		{"a:b", "a:b", spec.ModeRO},
 		{"a:b:rw", "a:b", spec.ModeRW},
 		{"a:", "a:", spec.ModeRO},

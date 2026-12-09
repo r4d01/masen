@@ -19,8 +19,9 @@ import (
 // A relative entry is never compared with an absolute one and never checked
 // against the refused paths, because its place depends on the current folder.
 //
-// It leaves to Build: missing paths, symlinks, sockets, the profile-folder
-// overlap, the current folder and the executables. Errors use Build's wording.
+// It leaves to Build: missing paths, symlinks, sockets, the device rules (dev
+// only on a device node, and only dev on one), the overlay type rule, the
+// profile-folder overlap, the current folder and the executables. Errors use Build's wording.
 func Check(mounts []MountEntry, allow, envKeys []string, home string) error {
 	if !path.IsAbs(home) {
 		return fmt.Errorf("the home folder %q is not an absolute path", home)

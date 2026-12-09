@@ -544,11 +544,11 @@ func TestFSRefusedMountPaths(t *testing.T) {
 
 func TestFSAllowedMountPaths(t *testing.T) {
 	for _, via := range fsVia {
-		t.Run(via+"/dev-null", func(t *testing.T) {
+		t.Run(via+"/dev-null-refused", func(t *testing.T) {
 			e := newEnv(t)
 			opts := fsArgs(t, e, via, fsEntry{"/dev/null", "ro"})
 			check := fsWatch(t, e.Home)
-			fsWantOK(t, fsRunSh(t, e, opts, "test -c /dev/null && echo char-device"), "char-device\n")
+			fsWantRefused(t, fsRunSh(t, e, opts, "test -c /dev/null && echo char-device"), "/dev/null", "own /dev node")
 			check()
 		})
 		t.Run(via+"/below-tmp", func(t *testing.T) {
