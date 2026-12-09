@@ -51,7 +51,7 @@ masen --edit [--profile NAME]
 | Option | Meaning |
 |---|---|
 | `--profile NAME` | Use `~/.config/masen/NAME.yaml`. A missing named profile is an error. Without it, masen uses the profile of the current folder (see below). |
-| `--mount PATH[:MODE]` | Add a mount for this run only; repeatable. `MODE` is `hide`, `ro` (the default), `overlay` or `rw`. Same checks as profile mounts. |
+| `--mount PATH[:MODE]` | Add a mount for this run only; repeatable. `MODE` is `hide`, `ro` (the default), `overlay`, `rw` or `dev` (device nodes only). Same checks as profile mounts. |
 | `--dry-run` | Run every check and refusal exactly as for a real run, print the warning, the summary and the `bwrap` command line, and exit 0 without starting anything. |
 | `--edit` | Edit the profile in your editor; see [Editing profiles](#editing-profiles). Takes only `--profile`. |
 | `-h`, `--help` | Show usage, exit 0. |
@@ -122,7 +122,36 @@ VISUAL="code --wait" masen --edit --profile go
 masen: editor "hx" (from $EDITOR) not found: install it or set VISUAL or EDITOR
 ```
 
-**The editing copy.** You never edit the profile itself. masen writes a copy, `NAME.yaml` (mode 0600), into a private 0700 folder under `$TMPDIR` (or `/tmp`, so one of them must be writable), and removes the folder when it exits. For an existing profile the copy holds its bytes. For a new profile it holds a template that starts like this and is commented out throughout, so saving it unchanged grants nothing:
+**A new profile: the starting-profile menu.** When the profile does not exist yet and both stdin and stderr are terminals, masen first shows a menu of built-in starting profiles. Without a terminal (a pipe, a script) there is no menu and you get the empty template described below, as before. An existing profile never gets the menu.
+
+```
+masen: new profile /home/you/.config/masen/go.yaml
+Start from (arrows move, Space selects, Enter confirms, Esc cancels):
+> [ ] Claude  Claude Code (unverified)
+  [ ] Codex  Codex CLI (unverified)
+```
+
+Up and Down move, Space selects or unselects a row, and Enter confirms. Esc, Ctrl-C, Ctrl-\, Ctrl-D and the end of input cancel. The menu is replaced by one line, for example `masen: starting from Claude`; Enter with nothing selected gives the empty template (`masen: starting from the empty template`). Keys typed while the menu is open are discarded when it closes, so they do not reach the editor.
+
+The editor then opens on the merged text of the selected starters: one block per starter in each of `mounts`, `allow` and `env`, headed by the starter's name; an entry that a later starter repeats is written as a comment ending in `(listed under <first starter>)`; a header that says `UNVERIFIED` (the starters have not been tried under masen); and the note `adapt` on every line that depends on your installation (install paths, version numbers), which you must change to match your machine. For `Claude` and `Codex` together, the text starts like this:
+
+```
+# masen profile go
+#
+# Started from the built-in profiles Claude (Claude Code) and Codex (Codex CLI).
+# UNVERIFIED: Claude and Codex have not been tried under masen yet.
+# Check every line, start with --dry-run and read the summary.
+# Lines marked "adapt" depend on your installation (paths, versions):
+# change them to match your machine before the first run.
+#
+mounts:
+  # Claude (Claude Code)
+  ~/.local/share/claude: ro          # the installed program; adapt
+```
+
+The entries are those of the examples in [Running coding agents](#running-coding-agents). Cancelling prints `masen: cancelled; /home/you/.config/masen/go.yaml not changed`, exits 125 and creates nothing.
+
+**The editing copy.** You never edit the profile itself. masen writes a copy, `NAME.yaml` (mode 0600), into a private 0700 folder under `$TMPDIR` (or `/tmp`, so one of them must be writable), and removes the folder when it exits. For an existing profile the copy holds its bytes. For a new profile it holds the text from the menu, or else a template that starts like this and is commented out throughout, so saving it unchanged grants nothing:
 
 ```
 # masen profile go
@@ -144,12 +173,20 @@ If you did not change the text, nothing is written, not even for a new profile (
 masen: no changes, /home/you/.config/masen/go.yaml not saved
 ```
 
+If the text came from starting profiles and you save it unchanged, masen asks first, because the entries are unverified and may need your changes:
+
+```
+save it unchanged? [y/N]
+```
+
+`y` or `yes` saves it with the usual checks. Anything else, or the end of input, prints `masen: no changes, <path> not saved`, exits 0 and creates nothing. The empty template and an existing profile never ask.
+
 **Checks on save.** masen checks what it can without the run's folder: the profile format (one document, unknown fields, modes, `allow` entries, bare IPv6, `env` names, the 1 MiB limit), `~user` paths, two entries for the same path after expanding `~` and cleaning, mount paths masen refuses (absolute and `~` paths; see [Mounts](#mounts)), and `env` names masen sets itself. The checks that depend on the folder or the host are left to the run: missing paths, symlinks, sockets, the overlap with the profile folder, refused folders and executables. A relative path is not compared with an absolute one.
 
 If the text is invalid, masen prints the error and asks:
 
 ```
-masen: /home/you/.config/masen/go.yaml: mounts: mode "bogus" of "~/x" is not one of hide, ro, overlay, rw
+masen: /home/you/.config/masen/go.yaml: mounts: mode "bogus" of "~/x" is not one of hide, ro, overlay, rw, dev
 edit again? [y/N]
 ```
 
@@ -169,15 +206,17 @@ masen: /home/you/.config/masen/go.yaml changed while you were editing; your text
 
 Merge by hand, then remove that folder. This is the only case where the editing folder stays (and after `kill -9`).
 
-**Signals.** While the editor runs, Ctrl-C and Ctrl-\ belong to the editor. `SIGTERM` and `SIGHUP` are passed to the editor, and masen then aborts: `masen: received SIGTERM; <path> not changed`, exit 125. At the `edit again?` prompt any of the four aborts at once the same way. A save in progress is never interrupted.
+**Signals.** While the editor runs, Ctrl-C and Ctrl-\ belong to the editor. `SIGTERM` and `SIGHUP` are passed to the editor, and masen then aborts: `masen: received SIGTERM; <path> not changed`, exit 125. At the `edit again?` and `save it unchanged?` prompts any of the four aborts at once the same way. A save in progress is never interrupted. During the menu the terminal is raw, so Ctrl-C and Ctrl-\ are keys that cancel it (exit 125, see above); a signal from elsewhere (`kill`, a `SIGHUP` from a closed terminal) ends the menu with `masen: received SIGHUP; <path> not changed`, exit 125, and nothing is created. If masen is killed with `SIGKILL` during the menu, the terminal may stay in raw mode: run `reset`.
 
-**Exit codes.** 0 after a save and when there are no changes; 125 for everything else. The output of `--edit` goes to stderr, like all of masen's output.
+**Exit codes.** 0 after a save and when there are no changes (also when you decline `save it unchanged?`); 125 for everything else. The output of `--edit` goes to stderr, like all of masen's output.
 
 **Inside the sandbox.** The profile folder is not there unless you mount it, and then only `ro` or `overlay`. So `masen --edit` run inside the sandbox can't change your profiles: a save to a `ro` folder fails, and with `overlay` or no mount the profile stays in memory and is gone after the run.
 
 ### Running coding agents
 
 These two examples show what a profile for Claude Code and for Codex needs. **Neither has been run under masen yet.** Each is built from facts in the agent's documentation (Claude Code) or source code (Codex) as of 2026-12-09, and each lists below what is still unknown. Treat them as a starting point, start with `--dry-run`, and read the summary before every run. Don't take them as proof that the agent works under masen.
+
+`masen --edit` offers the same entries as built-in starting profiles, `Claude` and `Codex`, when you create a new profile (see [Editing profiles](#editing-profiles)). Both are marked unverified, like the examples.
 
 What both have in common:
 
@@ -246,7 +285,7 @@ After a run, look at the list of refused requests (see [Refused requests](#refus
 | 128+N | The program was killed by signal N. |
 | 126 | The program was found but cannot be executed. |
 | 127 | The program was not found on the sandbox's `PATH`. |
-| 125 | masen's own error: usage error, bad or unsafe profile, missing path, refused mount, unsafe current folder, replaceable executable, missing `bwrap`, or the sandbox could not be set up (bubblewrap's error output is shown). Also every `--edit` outcome except a save or no changes. |
+| 125 | masen's own error: usage error, bad or unsafe profile, missing path, refused mount, unsafe current folder, replaceable executable, missing `bwrap`, or the sandbox could not be set up (bubblewrap's error output is shown). Also every `--edit` outcome except a save or no changes, including a cancelled menu. |
 
 `masen --edit` exits 0 after a save and when there are no changes, and 125 for everything else (see [Editing profiles](#editing-profiles)).
 
@@ -269,7 +308,7 @@ A profile is one YAML file written by you under `~/.config/masen/`; create or ch
 Format:
 
 ```yaml
-mounts:                 # path -> mode; mode is hide | ro | overlay | rw (ro if empty)
+mounts:                 # path -> mode; mode is hide | ro | overlay | rw | dev (ro if empty; dev for device nodes only)
   ~/go/pkg/mod: ro
   ~/.cache/go-build: overlay
   ~/.gitconfig: ro
@@ -330,8 +369,38 @@ Other paths are visible only when mounted, at the same absolute path, from the p
 | `ro` | read-only (the default) |
 | `overlay` | writable, but changes stay in memory and are discarded at exit (needs bubblewrap 0.11.0+, Linux 5.11+) |
 | `rw` | read-write; changes reach the host |
+| `dev` | a device node, usable; for device nodes only (see [Devices](#devices)) |
+
+`overlay` works only on regular files and folders. masen refuses it for anything else, such as a FIFO, a socket or a device, before anything is opened, with the path, its type and the fix:
+
+```
+masen: mount "/home/you/pipe": overlay needs a regular file or a folder, and this is a FIFO; use ro, rw or hide
+```
 
 A nested path's mode overrides its parent's, for example `.env: hide` or `secrets/: hide` inside the read-write current folder. masen protects such nested paths against being renamed away. A mode never limits what a socket allows: even `ro`, the SSH agent still signs and the Docker socket still controls the host.
+
+### Devices
+
+A device node (a character or block device such as `/dev/ttyACM0`, `/dev/kvm` or `/dev/net/tun`) is unusable in the sandbox with every mode except `dev`, because bubblewrap mounts everything else `nodev`. `dev` is the mode for them, in a profile or on the command line:
+
+```yaml
+mounts:
+  /dev/ttyACM0: dev     # a device node; must exist when masen starts
+```
+
+```sh
+masen --mount /dev/ttyACM0:dev PROGRAM
+```
+
+- **One entry per device node.** `dev` on a folder is refused, so no single line grants every device below it: `mount "/dev/bus/usb": dev needs a device node, and this is a folder; add one entry per device, e.g. "/dev/bus/usb/NAME: dev"`. On a regular file or a socket it is refused too, with the fix "use ro, rw, overlay or hide". A symlink such as `/dev/serial/by-id/...` counts as the device it points to.
+- **Other modes are refused on a device node,** with the fix naming `dev`: `mount "/dev/ttyACM0": a character device can only be mounted with dev; write "/dev/ttyACM0: dev"`. This is the same for `hide`, `ro`, `overlay` and `rw`.
+- **Refused nodes.** The sandbox has its own `/dev`, and masen refuses mounts over its nodes: `/dev/null`, `/dev/zero`, `/dev/full`, `/dev/random`, `/dev/urandom`, `/dev/tty`, `/dev/console`, `/dev/core`, `/dev/stdin`, `/dev/stdout`, `/dev/stderr`, `/dev/ptmx`, and `/dev/fd`, `/dev/pts` and `/dev/shm` with everything below them. Other paths below `/dev` are allowed.
+- **A mode does not limit a device.** There is no read-only device: whatever the device allows, the program can do. A block device exposes the whole disk or partition.
+- **The device must exist when masen starts.** If it is re-enumerated afterwards (unplugged and plugged in again), the sandbox does not follow it.
+- **Host permissions still decide.** The user and groups of your masen process (for example `dialout` for serial ports, `kvm`) decide whether the program may open the device. masen adds no groups and changes no permissions.
+- **Devices inside a mounted folder stay unusable.** A folder mounted `ro` or `rw` that contains device nodes shows them, but they cannot be opened; mount each one with `dev`.
+- **The summary** lists a `dev` entry highlighted with its type, `character device` or `block device`, and, when any is shown, one note: `dev: a mode does not limit a device; the program can read and write it as far as your permissions allow`, plus `a block device exposes the whole disk or partition` when one is a block device.
+- Like other host-dependent checks, the `dev` rules run at the next run (and for `--dry-run`), not when `masen --edit` saves.
 
 **Default paths.** An entry at a default path replaces the default, and the summary marks it "replaces default". The default paths are `$HOME`, the current folder, `/usr`, `/etc`, `/bin`, `/sbin`, `/lib`, `/lib64`, `/lib32`, `/libx32` and the hidden `/etc` entries. For example, `$HOME: ro` shows your real home folder read-only instead of the empty one; `.: ro` or `.: overlay` keeps the program from changing the current folder on the host; `/etc/machine-id: ro` un-hides that file. The checks on the current folder stay as strict when its mode is replaced.
 
