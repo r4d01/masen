@@ -1,9 +1,8 @@
 // Package menu shows the checkbox menu that --edit offers for a new profile.
 //
 // It knows nothing about profiles: it shows rows and returns the selected
-// indexes. The name of a row, used in the final line "masen: starting from
-// Claude, Codex", is its first word (strings.Fields(row)[0]), so a caller's
-// row "Claude   Claude Code (unverified)" is reported as "Claude".
+// indexes. At the end it erases its lines and leaves the cursor at the start
+// of the first one; it writes nothing else, so the caller reports the choice.
 //
 // Run owns the terminal while it runs: it sets raw mode and always restores
 // it, also on an error or a panic. Only SIGKILL can leave the terminal raw.
@@ -81,12 +80,8 @@ func Run(in, out *os.File, title string, rows []string, color bool, signals <-ch
 	if _, err := out.WriteString(frame(title, rows, st, width(), color, true)); err != nil {
 		return Result{}, err
 	}
-	finish := func(final string) error {
-		s := erase(len(rows))
-		if final != "" {
-			s += cut(final, width()) + "\x1b[K\r\n"
-		}
-		_, err := out.WriteString(s)
+	finish := func() error {
+		_, err := out.WriteString(erase(len(rows)))
 		return err
 	}
 
@@ -112,7 +107,7 @@ func Run(in, out *os.File, title string, rows []string, color bool, signals <-ch
 		switch {
 		case fds[1].Revents != 0:
 			s := <-got
-			return Result{Signal: s}, finish("")
+			return Result{Signal: s}, finish()
 		case n == 0:
 			if k, ok := dec.Timeout(); ok {
 				keys = append(keys, k)
@@ -140,9 +135,9 @@ func Run(in, out *os.File, title string, rows []string, color bool, signals <-ch
 			switch k {
 			case KeyEnter:
 				sel := st.indexes()
-				return Result{Selected: sel}, finish(finalLine(rows, sel))
+				return Result{Selected: sel}, finish()
 			case KeyEsc, KeyCancel:
-				return Result{Cancelled: true}, finish("")
+				return Result{Cancelled: true}, finish()
 			}
 			st.apply(k)
 			if _, err := out.WriteString(frame(title, rows, st, width(), color, false)); err != nil {
@@ -151,7 +146,7 @@ func Run(in, out *os.File, title string, rows []string, color bool, signals <-ch
 		}
 		if eof {
 			// The terminal is gone, so a failed erase is expected.
-			_ = finish("")
+			_ = finish()
 			return Result{Cancelled: true}, nil
 		}
 	}

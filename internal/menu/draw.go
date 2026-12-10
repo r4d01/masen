@@ -45,17 +45,24 @@ func (s state) indexes() []int {
 	return out
 }
 
-// cut shortens line to width − 1 runes, so it never wraps.
+// cut shortens line to a prefix of whole runes no wider than width − 1
+// columns, so it never wraps. A printable ASCII character counts as 1 column
+// and every other rune as 2 (wide characters take 2; counting narrow ones as
+// 2 only cuts a little early).
 func cut(line string, width int) string {
 	max := width - 1
-	if max <= 0 {
-		return ""
+	cols := 0
+	for i, r := range line {
+		w := 2
+		if r >= 0x20 && r <= 0x7e {
+			w = 1
+		}
+		if cols+w > max {
+			return line[:i]
+		}
+		cols += w
 	}
-	r := []rune(line)
-	if len(r) <= max {
-		return line
-	}
-	return string(r[:max])
+	return line
 }
 
 // up moves to the start of the line n lines above; n is at least 2 (the title
@@ -93,19 +100,4 @@ func frame(title string, rows []string, st state, width int, color bool, first b
 func erase(nrows int) string {
 	n := nrows + 2
 	return up(n) + strings.Repeat("\x1b[K\n", n) + up(n)
-}
-
-// finalLine is the line that replaces the menu: the first word of each
-// selected row, comma-separated.
-func finalLine(rows []string, selected []int) string {
-	if len(selected) == 0 {
-		return "masen: starting from the empty template"
-	}
-	names := make([]string, len(selected))
-	for i, idx := range selected {
-		if f := strings.Fields(rows[idx]); len(f) > 0 {
-			names[i] = f[0]
-		}
-	}
-	return "masen: starting from " + strings.Join(names, ", ")
 }

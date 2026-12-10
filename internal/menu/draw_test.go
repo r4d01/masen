@@ -91,7 +91,7 @@ func TestFrameCut(t *testing.T) {
 }
 
 func TestCut(t *testing.T) {
-	if got := cut("héllo wörld", 6); got != "héllo" {
+	if got := cut("héllo wörld", 6); got != "héll" {
 		t.Errorf("got %q", got)
 	}
 	if cut("abc", 0) != "" || cut("abc", -3) != "" {
@@ -100,17 +100,26 @@ func TestCut(t *testing.T) {
 	if cut("abc", 4) != "abc" {
 		t.Error("short line changed")
 	}
-}
-
-func TestFinalLine(t *testing.T) {
-	if got := finalLine(testRows, nil); got != "masen: starting from the empty template" {
-		t.Error(got)
+	cols := func(s string) (n int) {
+		for _, r := range s {
+			if r >= 0x20 && r <= 0x7e {
+				n++
+			} else {
+				n += 2
+			}
+		}
+		return
 	}
-	if got := finalLine(testRows, []int{1}); got != "masen: starting from Codex" {
-		t.Error(got)
+	for _, line := range []string{"日本語のタイトルです", "éééééééééé", "ab日本cd語"} {
+		for _, w := range []int{1, 2, 3, 4, 10} {
+			got := cut(line, w)
+			if !strings.HasPrefix(line, got) || cols(got) > w-1 {
+				t.Errorf("cut(%q, %d) = %q (%d columns)", line, w, got, cols(got))
+			}
+		}
 	}
-	if got := finalLine(testRows, []int{0, 1}); got != "masen: starting from Claude, Codex" {
-		t.Error(got)
+	if got := cut("日本語", 6); got != "日本" {
+		t.Errorf("got %q", got)
 	}
 }
 

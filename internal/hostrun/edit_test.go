@@ -70,3 +70,23 @@ func TestStarterRows(t *testing.T) {
 		}
 	}
 }
+
+func TestStartingLine(t *testing.T) {
+	starters := []profile.Starter{{Name: "Alpha", Title: "A b c"}, {Name: "Beta"}}
+	pick := func(idx ...int) string {
+		names := make([]string, len(idx))
+		for i, j := range idx {
+			names[i] = starters[j].Name
+		}
+		return startingLine(names)
+	}
+	for got, want := range map[string]string{
+		pick():     "masen: starting from the empty template",
+		pick(0):    "masen: starting from Alpha",
+		pick(0, 1): "masen: starting from Alpha, Beta",
+	} {
+		if got != want {
+			t.Errorf("got %q, want %q", got, want)
+		}
+	}
+}
