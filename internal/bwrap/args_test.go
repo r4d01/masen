@@ -6,7 +6,9 @@ import (
 	"path/filepath"
 	"reflect"
 	"strings"
+	"syscall"
 	"testing"
+	"time"
 
 	"github.com/r4d01/masen/internal/spec"
 )
@@ -345,5 +347,66 @@ func TestSelfBindDevIsAnError(t *testing.T) {
 	s := spec.Spec{Mounts: []spec.Mount{{Dest: "/dev/x", Source: "/dev/x", Mode: spec.ModeDev, Device: true, SelfBind: true}}}
 	if _, _, err := Args(s, "/w", []string{"x"}); err == nil {
 		t.Fatal("self-bind with mode dev accepted")
+	}
+}
+
+// overlayFails runs Args on an overlay file entry within a time limit and
+// checks that it fails naming the path and returns no files.
+func overlayFails(t *testing.T, src string) {
+	t.Helper()
+	type result struct {
+		files []*os.File
+		err   error
+	}
+	ch := make(chan result, 1)
+	go func() {
+		_, files, err := Args(spec.Spec{Mounts: []spec.Mount{{Dest: "/ov", Source: src, Mode: spec.ModeOverlay}}}, "/w", []string{"x"})
+		ch <- result{files, err}
+	}()
+	select {
+	case r := <-ch:
+		if r.err == nil {
+			closeAll(r.files)
+			t.Fatal("Args succeeded")
+		}
+		if !strings.Contains(r.err.Error(), src) || !strings.Contains(r.err.Error(), "changed while being checked") {
+			t.Errorf("error = %v", r.err)
+		}
+		if r.files != nil {
+			t.Errorf("files = %v", r.files)
+		}
+	case <-time.After(5 * time.Second):
+		t.Fatal("Args blocked")
+	}
+}
+
+func TestOverlayFileSwappedForFIFO(t *testing.T) {
+	fifo := filepath.Join(t.TempDir(), "fifo")
+	if err := syscall.Mkfifo(fifo, 0o600); err != nil {
+		t.Skip(err)
+	}
+	overlayFails(t, fifo)
+}
+
+func TestOverlayFileSwappedForSymlink(t *testing.T) {
+	dir := t.TempDir()
+	target := filepath.Join(dir, "target")
+	os.WriteFile(target, []byte("secret"), 0o000)
+	link := filepath.Join(dir, "link")
+	os.Symlink(target, link)
+	overlayFails(t, link)
+}
+
+func TestOverlayFileSwappedForDevice(t *testing.T) {
+	overlayFails(t, "/dev/null")
+}
+
+func TestOverlayFileIsBlocking(t *testing.T) {
+	host := filepath.Join(t.TempDir(), "f")
+	os.WriteFile(host, []byte("x"), 0o600)
+	_, files := args(t, spec.Spec{Mounts: []spec.Mount{{Dest: "/ov", Source: host, Mode: spec.ModeOverlay}}})
+	fl, _, errno := syscall.Syscall(syscall.SYS_FCNTL, files[0].Fd(), syscall.F_GETFL, 0)
+	if errno != 0 || fl&syscall.O_NONBLOCK != 0 {
+		t.Errorf("flags = %#x, errno %v", fl, errno)
 	}
 }
