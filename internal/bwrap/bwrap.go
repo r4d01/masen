@@ -10,12 +10,14 @@
 package bwrap
 
 import (
+	"errors"
 	"fmt"
 	"os"
 	"path"
 	"sort"
 	"strconv"
 	"strings"
+	"syscall"
 
 	"github.com/r4d01/masen/internal/spec"
 )
@@ -97,7 +99,7 @@ func Args(s spec.Spec, cwd string, program []string) (argv []string, files []*os
 					a("--overlay-src", m.Source, "--tmp-overlay", m.Dest)
 					break
 				}
-				fd, e := data(os.Open(m.Source))
+				fd, e := data(openOverlayFile(m.Source))
 				if e != nil {
 					return nil, files, fmt.Errorf("mount %s: %v", m.Dest, e)
 				}
@@ -136,3 +138,32 @@ func Args(s spec.Spec, cwd string, program []string) (argv []string, files []*os
 }
 
 func depth(p string) int { return strings.Count(path.Clean(p), "/") }
+
+// openOverlayFile opens a host file for an overlay mount the way profiles are
+// opened: without following a symlink, without blocking on a FIFO and without
+// becoming the controlling terminal. A source that is not a regular file when
+// it is opened (spec checked it earlier) is refused unread. The descriptor is
+// made blocking again before it goes to bubblewrap.
+func openOverlayFile(path string) (*os.File, error) {
+	f, err := os.OpenFile(path, os.O_RDONLY|syscall.O_NOFOLLOW|syscall.O_NONBLOCK|syscall.O_NOCTTY|syscall.O_CLOEXEC, 0)
+	if err != nil {
+		if errors.Is(err, syscall.ELOOP) || errors.Is(err, syscall.ENOENT) {
+			return nil, fmt.Errorf("%s: changed while being checked", path)
+		}
+		return nil, err
+	}
+	st, err := f.Stat()
+	if err != nil {
+		f.Close()
+		return nil, err
+	}
+	if !st.Mode().IsRegular() {
+		f.Close()
+		return nil, fmt.Errorf("%s: changed while being checked", path)
+	}
+	if err := syscall.SetNonblock(int(f.Fd()), false); err != nil {
+		f.Close()
+		return nil, err
+	}
+	return f, nil
+}
