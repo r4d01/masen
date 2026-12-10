@@ -2,7 +2,106 @@
 
 ## Open features
 
-None. Every feature from the architecture update in ccc8661 and the vision updates in dd41f37 and 0b2c03e is merged, verified and closed (see *P1 verified on `main`* to *P7 verified on `main`* and *049 verified on `main`* in *Decisions*). 038 is closed as dropped, not done: the Claude Code and Codex examples and starters stay unverified (see *038 is dropped; the agent examples stay unverified*). The next plan id is 050.
+The review fixes from the architecture update in bf89d8f. Every feature before them is merged, verified and closed (see *Decisions*). The next plan id is 056.
+
+### P1
+
+All six run in parallel: they share no file (see *Review fixes from bf89d8f: order and parallel work*).
+
+#### 050-menu-decoder-control-bytes
+- **Status:** to do
+- **Depends on:** none
+- **Touches:** internal/menu/decode.go, internal/menu/decode_test.go
+- **Goal:** A control byte always counts as a key, also in the middle of an escape sequence, so Enter, Ctrl-C, Ctrl-\, Ctrl-D and Esc always confirm or cancel, and an arrow key after a stray prefix still moves (architecture, `internal/menu`, *Control bytes always count*).
+- **Acceptance criteria:**
+  - A control byte (`0x00`–`0x1f`, including `ESC`) arriving in state "after `ESC`" or inside an `ESC [` / `ESC O` sequence drops the pending sequence and is decoded again from the ground state, in the same `Feed` call.
+  - `ESC [ CR` gives Enter; `ESC [ 0x03` and `ESC O 0x03` give cancel; `ESC O CR` gives Enter; `ESC [ ESC [ A` gives Up; `ESC 0x04` gives cancel; `ESC a` (Alt plus a printable key) is still ignored as a pair.
+  - `ESC ESC` still gives Esc with the second `ESC` pending, and every existing row of the key table and every existing decoder test case keeps its result (`ESC O A`, `ESC [ 1 ; 5 A`, `ESC [ 2 ~`, byte-by-byte arrows, `ESC` `Timeout`, `ESC` `Timeout` `[` `A`).
+  - The `Feed(b byte) (Key, bool)` and `Timeout() (Key, bool)` signatures and `Pending` don't change.
+- **Tests:** Lint, Unit, Integration (`internal/menu`'s pseudo-terminal tests must still pass), Race in CI.
+- **Plan:**
+  1. In `Feed`, before the state switch: if the state isn't ground and `b < 0x20`, reset the state to ground (and `params` to false), except for `ESC` in state "after `ESC`", which keeps today's `ESC ESC` rule. Then fall through to the ground-state decoding for `b`. Keep `ESC` inside a sequence as "start a new `ESC`" (ground decoding of `0x1b`).
+  2. Add the architecture's cases to decode_test.go as table rows, each fed byte by byte with the expected keys in order.
+  3. Don't touch draw.go, menu.go or menu_integration_test.go (051 owns them).
+
+#### 051-edit-starting-line-menu-width
+- **Status:** to do
+- **Depends on:** none
+- **Touches:** internal/menu/draw.go, internal/menu/draw_test.go, internal/menu/menu.go, internal/menu/menu_integration_test.go, internal/hostrun/edit.go, internal/hostrun/edit_test.go, internal/hostrun/edit_integration_test.go
+- **Goal:** The menu prints no final line of its own; `hostrun` prints `masen: starting from …` from the starters' names. The menu cuts lines counting every non-ASCII rune as 2 columns, so a wide-character title never wraps (architecture, `internal/menu` *Redraw* and *At the end*, and step 3 *Result* under *Editing profiles*).
+- **Acceptance criteria:**
+  - At the end of `menu.Run` (any outcome: Enter, cancel, signal, end of input), the menu lines are erased and the cursor is left at the start of the first one; `Run` writes nothing else. `finalLine` and the first-word rule are removed, and the package documentation no longer mentions them.
+  - After `menu.Run` returns with Enter, `hostrun` prints one line on stderr: `masen: starting from Claude, Codex` (the `Starter.Name`s of the picked rows, in menu order, joined with `, `) or `masen: starting from the empty template` when nothing is selected. On cancel or a signal it prints only its abort message; on a menu error only its error message. The line is built from `profile.Starters()` names by index, not from the row text.
+  - `cut` counts a printable ASCII character (`0x20`–`0x7e`) as 1 column and every other rune as 2, and returns a prefix of whole runes no wider than width − 1 columns. Width 10 and width 1 still work; a title with CJK characters and one with narrow non-ASCII characters (for example `é`) are never longer than width − 1 columns by that count.
+  - Unit tests: draw_test.go covers the width cases above and that the end of the menu leaves no line of its own; edit_test.go covers `hostrun`'s `starting from` line for no, one and two selections, built from `Starter.Name`.
+  - menu_integration_test.go no longer expects the final line from `Run`; every other expectation (results, termios, `TIOCINQ` 0, no goroutine left) is unchanged.
+  - The user-visible output of `masen --edit` on a terminal is unchanged: the same `masen: starting from …` line appears where the menu was. The README (*Editing profiles*: "The menu is replaced by one line, for example `masen: starting from Claude`") stays true, so it isn't touched; the starter end-to-end tests (e2e/starters_test.go, 055's file) pass unchanged.
+- **Tests:** Lint, Unit, Integration, End-to-end (`TestStart*`), Race in CI.
+- **Plan:**
+  1. menu: in `Run`, make `finish` take no argument and write only `erase(len(rows))`; drop `finalLine` and its tests; update the package comment in menu.go. In draw.go, rewrite `cut` with the 1-or-2 column count (no width table, no new module).
+  2. hostrun: in edit.go, after a menu result with Enter, print the line to stderr through a small pure helper (for example `startingLine(names []string) string`) that edit_test.go tests directly. Keep the order of the result handling (error, signal, cancel, selection, nothing selected) as 043 built it.
+  3. Check edit_integration_test.go: if a case expects the line, keep it passing with the injected menu (the injected menu now never prints it, `hostrun` does); otherwise leave the file unchanged.
+  4. Run the End-to-end scope's `TestStart*` tests to confirm the line still appears on a real terminal.
+
+#### 052-profile-starter-commented-alternatives
+- **Status:** to do
+- **Depends on:** none
+- **Touches:** internal/profile/starter.go, internal/profile/starter_test.go
+- **Goal:** In the starter merge, only active entries count as listed: a commented alternative never hides a later starter's active entry with the same name (architecture, `internal/profile`, *Starting profiles*, `StarterText` point 4).
+- **Acceptance criteria:**
+  - When an earlier picked starter has `X` as a commented alternative and a later one has `X` active, the later block writes `X` active with its own comment, and `X` counts as listed by the later starter from then on.
+  - A commented alternative that was already shown, active or commented, is not shown again as an entry: it is written as the `(listed under <starter>)` comment line, as 041 does for repeats today (see *P5's deviations are accepted*), naming the starter that first showed it.
+  - An active entry already listed active is written as the `(listed under <starter>)` comment, as today; one key with two different texts (one path with two modes) still panics.
+  - A unit test uses a test-only starter list (calling the unexported merge with its own `[]Starter`, without changing `Starters()`) in which an earlier starter has `# - X` and a later one has `- X`, and checks that the later block has `X` active and that the decoded `env` holds `X`.
+  - The text for every combination of the real starters is byte-identical to `main`'s (they have no such overlap); every existing starter test and the starters-match-README test pass unchanged.
+- **Tests:** Lint, Unit.
+- **Plan:**
+  1. In `section`, record a key in `seen` only for active items; keep a second set for commented items already shown, so a repeated commented item becomes the `(listed under …)` line and an active item whose key is only in that second set is written active.
+  2. Add the test-only case to starter_test.go; compare the real combinations with a golden built from `main`'s output in the test, or confirm byte equality once by hand and record it in `DONE.md`.
+
+#### 053-bwrap-overlay-file-open
+- **Status:** to do
+- **Depends on:** none
+- **Touches:** internal/bwrap/bwrap.go, internal/bwrap/args_test.go
+- **Goal:** `Args` opens an `overlay` file source like a profile, so a source swapped for a FIFO, a device or a symlink after `spec`'s `Lstat` is never read, blocked on or followed (architecture, `internal/bwrap`, mode table, `overlay` row).
+- **Acceptance criteria:**
+  - The `overlay` file source (not `Dir`, not a self-bind) is opened with `O_RDONLY|O_NOFOLLOW|O_NONBLOCK|O_NOCTTY|O_CLOEXEC`; after `fstat`, anything but a regular file is closed and `Args` fails with an error naming the path as "changed while being checked". `O_NONBLOCK` is cleared on the descriptor before it is handed to bubblewrap.
+  - The open uses only the standard library (`os.OpenFile` with `syscall` flags, `File.Stat`), because `bwrap`'s dependencies in the architecture are `spec` only.
+  - Unit tests in args_test.go: a spec built (or written by hand) with an `overlay` file entry whose source is then replaced by a FIFO with no writer, by a symlink to a readable file, and by a device (a symlink in a temporary folder is a symlink, so for the device case use a path that `Lstat`s as a device, for example `/dev/null`) each makes `Args` fail naming the path, within a 5-second limit (run in a goroutine so a regression fails instead of hanging), without following the symlink (its target isn't opened: check by giving the target mode 0000 or by checking the error text), and with no file left open (the returned `files` is nil).
+  - A regular file still gives `--bind-data FD` with the file's content readable from the descriptor; every existing args test passes.
+- **Tests:** Lint, Unit, End-to-end (the existing `overlay` tests), Race in CI.
+- **Plan:**
+  1. Replace `os.Open(m.Source)` in the `ModeOverlay` file branch with a small helper in bwrap.go (`openOverlayFile(path) (*os.File, error)`) that opens with the flags, checks `Stat().Mode().IsRegular()`, clears `O_NONBLOCK` (`syscall.SetNonblock(fd, false)` through `SyscallConn().Control`, or reopen-free equivalent), and returns the error `<path>: changed while being checked` otherwise.
+  2. Add the cases to args_test.go.
+
+#### 054-summary-note-literal-test
+- **Status:** to do
+- **Depends on:** none
+- **Touches:** internal/summary/summary_test.go
+- **Goal:** The `dev` note test compares the wording with literal strings, not with the production constants, so the text the README quotes stays pinned (architecture, Unit scope, *summary for `dev`*).
+- **Acceptance criteria:**
+  - summary_test.go checks the two note texts (`dev: a mode does not limit a device; the program can read and write it as far as your permissions allow` and `a block device exposes the whole disk or partition`) as string literals in the test; it no longer refers to `devNote` or `blockNote`.
+  - Changing either constant in summary.go makes the test fail (checked once by hand and recorded in `DONE.md`).
+  - summary.go is not changed.
+- **Tests:** Lint, Unit.
+- **Plan:**
+  1. Declare the two literals in the test and use them in every place that used the constants.
+
+#### 055-e2e-output-after-copier
+- **Status:** to do
+- **Depends on:** none
+- **Touches:** e2e/harness_test.go, e2e/starters_test.go
+- **Goal:** End-to-end tests read the output a goroutine copies from a pseudo-terminal only after that copier has finished, never while it may still write (architecture, *Asynchronous state: wait, don't sample*, the new rule naming `withPTY`'s timeout path and the starter tests' `output()` right after exit).
+- **Acceptance criteria:**
+  - `withPTY`: if the copier doesn't finish within the 5 seconds after the slave is closed, the master is closed and the copier waited for before the buffer is read, so the buffer is never read while `io.Copy` still writes to it; the normal path is unchanged.
+  - Starter tests: every check of the output after masen has exited (the `saved <path>` line, the cancel line, the exit-code failure messages) reads it only after the copier has finished: the test closes its slave and waits for the copier (end of file), with a deadline. `startAwait`'s polling while masen runs stays, since `procBuf` reads under the lock the copier's writes hold.
+  - No new data race: `go test -race -tags e2e -run 'TestStart|TestProc' ./e2e/` is not required locally (arm64, see the 018 decision), but the change must make a race impossible by construction; the `DONE.md` explains how.
+  - Every end-to-end test passes, also with `-count=5` for `TestStart*` and the tests that call `withPTY`.
+  - No other e2e file changes; no new identifiers collide with other files (prefixes as in the earlier e2e rule).
+- **Tests:** Lint, End-to-end.
+- **Plan:**
+  1. harness_test.go: in `withPTY`'s timeout branch, `master.Close()` and then `<-done` before `buf.String()`.
+  2. starters_test.go: give `startTerm` the `done` channel and a `finish(t)` method that closes the slave, waits for `done` with a deadline (closing the master if it passes), and returns the output; call it after `wait` in each test before reading the output. Keep the `t.Cleanup` safe to run after `finish` (closing twice is harmless; `<-done` on a closed channel returns).
 
 ## Decisions
 - **`go.mod` and `go.sum` are written once, by 001.** All three allowed modules are pinned up front, so no later feature edits these shared files. Later features must not run `go mod tidy` or change module versions. If one has to, it records this under *Deviations*. Because nothing imported them yet, 001 left the three `require` lines marked `// indirect`. The Planner checked on 2026-12-05, on 001's branch, that a package importing all three builds and vets without any change to `go.mod` or `go.sum` (`go.sum` already has the full module hashes), and that `go mod tidy` then only removes the `// indirect` comments. That cosmetic cleanup was done once, by 011-hostrun-cli: verified on `main` (0981c49), its `go.mod` change removes only the three comments, with no version, `go` line or `go.sum` change (011's `DONE.md` calls it "golang.org/x/term added", which is inaccurate: the module was already required). No later feature changes `go.mod` or `go.sum`.
@@ -118,6 +217,13 @@ None. Every feature from the architecture update in ccc8661 and the vision updat
 - **049 verified on `main` (2026-12-10, at 9a60cbc; 049 merged in 9a60cbc).** Run by the Planner: Lint (the architecture's command), Unit (`-count=1`, the starters-match-README test included), Integration (`-count=1`), Vulnerabilities (`govulncheck` exit 0, only the accepted module finding GO-2026-5024), Cross-build and End-to-end (`-count=1 -v`, bubblewrap 0.12.0, `dev.tty.legacy_tiocsti = 1`; every test passes, only `TestRefOwnership` skips both subtests, see the 017 decision). Race was not run (arm64, see the 018 decision); the user checks the CI run for 9a60cbc. The merge changes only README.md (two lines) and its `DONE.md`. Criteria checked: the *Anything you mount or pass* bullet names a device mounted with `dev`, says a block device exposes the whole disk or partition and links to [Devices](#devices), still one bullet; the new *Known limitations* bullet follows the toolchains bullet and states device existence at start, a device plugged in later or reappearing under another name, and host permissions or group (`dialout`) with none added, linking to [Devices](#devices); both agree with the *Devices* subsection and with `docs/VISION.md` (*Threat model*, *Known limitations*, *Devices*). No deviations, no follow-ups; its "Lint was go vet and gofmt" remark is the misreading recorded under *The Developers' "Lint" remark*.
 - **038 is dropped; the agent examples stay unverified (2026-12-10).** The user decided not to wait for the manual run of the Claude Code and Codex examples. (This is the launching agent's reading of the user's "don't wait for testing"; the user confirms it by approving this text.) 038 is closed as dropped, not done and not failed: nothing was built, and no result exists to record. Nothing is claimed as verified. What stays true on `main` without any change: the README's *Running coding agents* says "Neither has been run under masen yet" and that both starters are marked unverified, the menu rows say `(unverified)`, the starter text's header says `UNVERIFIED`, `Verified` stays false for both starters, and *Known limitations* lists Claude Code and Codex as "expected to work but not yet verified". The architecture's open question *Claude Code and Codex under masen* stays open. 034's two inferred claims (an `overlay` credentials file losing a refresh, a single bind-mounted credentials file rewritten by rename) and the Node.js path placeholder stay unconfirmed; the README presents them as unknowns, not facts. When the user does the run later (the steps are in *The Claude Code and Codex examples are called working only after the user has run them by hand*), the user brings the results and the Planner adds a new feature with a new id, with 038's former criteria (date, agent version, what was checked and what failed per agent; README and starter.go corrected together so 041's test passes; a code or architecture change goes to the Architect first), and a later feature may set `Verified` for a starter that worked. No feature is planned until then. The architecture's assumption that a starter becomes verified "after the user's manual run is recorded in the README (038)" names a plan id that is now dropped; the intent is unchanged, and the id is a wording detail reported to the user for the Architect, not a blocker.
 - **Release status after 049.** Nothing in the plan blocks a release: there are no open features, every merged feature is verified, and the README matches `main` (menu, starters, `dev`, threat model). The release notes must not call the agent examples or the starters working; suggested wording: "Built-in starting profiles `Claude` and `Codex` (offered by `masen --edit` for a new profile) and the matching README examples are unverified: they are built from the agents' documentation and source as of 2026-12-09 and have not been run under masen. Adapt the marked paths and start with `--dry-run`." Before tagging, the user checks the CI run for 9a60cbc (`check` with `Race`, and `e2e`), which the Planner can't run locally. 028's missing changelog note (see *028 was merged without a `DONE.md`*) still has to come from the user if the release includes 028.
+- **The simplify commit d25dbb1 (merged in e849411) is verified on `main`, not a plan feature.** It went to `main` without a plan id and without a `DONE.md`. It says "no change in behaviour" (the starter text byte-identical, `term.OpenPTY` exported for the menu tests, shared test helpers). The Planner ran every local scope on `main` at bf89d8f (2026-12-10): Lint (the architecture's command), Unit (`-count=1`), Integration (`-count=1`), Vulnerabilities (`govulncheck` exit 0, only the accepted module finding GO-2026-5024), Cross-build and End-to-end (`-count=1 -v`, bubblewrap 0.12.0; every test passes, only `TestRefOwnership` skips, see the 017 decision). Race was not run (arm64, see the 018 decision); the user checks the CI run for e849411 or bf89d8f. bf89d8f's text about `term.OpenPTY` in the menu tests describes what d25dbb1 did, so it needs no feature.
+- **Review fixes from bf89d8f: what is already met.** The `spec` wording ("`Device` is true exactly when the mode is `dev`, so `bwrap` switches on the mode alone") is already true: `checkType` refuses every other combination, and `bwrap` switches on `m.Mode`. The menu's integration tests already use `term.OpenPTY`. Neither needs a feature. Every other change in bf89d8f is missing in the code and has a feature: 050 (control bytes in sequences), 051 (no final line from the menu, `hostrun` prints `starting from`; width count), 052 (commented alternatives in the starter merge), 053 (`overlay` file opened like a profile), 054 (literal note strings in the summary test), 055 (e2e output read after the copier finished).
+- **Review fixes from bf89d8f: order and parallel work.** All six are in P1. They share no file: 050 has decode.go and decode_test.go, 051 the rest of `internal/menu` plus `hostrun`'s edit files, 052 `profile`'s starter files, 053 `bwrap`, 054 summary_test.go, 055 two e2e files. 050 and 051 are both in `internal/menu` but share no file, as 027 and 031 shared `internal/spec`; 050 must not touch draw.go, menu.go or menu_integration_test.go.
+- **051 combines the final line and the width count.** Both change internal/menu/draw.go and draw_test.go, so as two features they would have to run one after the other. Each is small, and together they are still one Developer's work. The final-line move has to change `menu` and `hostrun` in one feature, because between two merges the `starting from` line would otherwise be missing or printed twice, and the README describes it.
+- **No README change for bf89d8f.** The README's *Editing profiles* says "The menu is replaced by one line, for example `masen: starting from Claude`", which stays true when `hostrun` prints it. Its sentence on repeated starter entries ("an entry that a later starter repeats is written as a comment ending in `(listed under <first starter>)`") stays true for the real starters, which have no commented alternative that another starter lists active. The new "changed while being checked" error for an `overlay` file swapped during the start is a race the README doesn't need to describe.
+- **052 keeps the `(listed under …)` line for repeated commented alternatives.** The architecture says a commented alternative already shown "isn't shown again". The plan reads this like the rule for mount paths in the same point ("not repeated; its line in the later block is a comment saying `(listed under Claude)`"), which 041 implemented and P5 accepted, so the existing output for the real starters doesn't change. If the Architect meant leaving the line out entirely, 052's criterion changes before it starts.
+- **053 uses the standard library, not `x/sys/unix`.** The architecture lists only `spec` under `bwrap`'s *Depends on*, and `os.OpenFile` with `syscall` flags covers the open, the `fstat` and clearing `O_NONBLOCK`. A Developer who finds that impossible records it under *Deviations* instead of adding the import silently.
 
 ## Closed features
 - 001-project-skeleton: done (merged in c18696d)
