@@ -56,8 +56,7 @@ func edit(cfg editConfig) int {
 	})
 }
 
-// starterRows builds the menu rows: the starter's name first (the menu takes
-// the first word as the name), then its title, and a mark when unverified.
+// starterRows builds the menu rows: the starter's name first, then its title, and a mark when unverified.
 func starterRows(starters []profile.Starter) []string {
 	rows := make([]string, len(starters))
 	for i, s := range starters {
@@ -67,6 +66,15 @@ func starterRows(starters []profile.Starter) []string {
 		}
 	}
 	return rows
+}
+
+// startingLine is the line that replaces the menu: the names of the picked
+// starters, or the empty template when none is picked.
+func startingLine(names []string) string {
+	if len(names) == 0 {
+		return "masen: starting from the empty template"
+	}
+	return "masen: starting from " + strings.Join(names, ", ")
 }
 
 // editorCommand returns the editor command line (without the file) and where
@@ -134,10 +142,14 @@ func editWith(cfg editConfig, env editEnv) (code int) {
 			case res.Cancelled:
 				say("cancelled; %s not changed", esc(orig.Path))
 				return 125
-			case len(res.Selected) > 0:
+			default:
 				names := make([]string, len(res.Selected))
 				for i, idx := range res.Selected {
 					names[i] = starters[idx].Name
+				}
+				fmt.Fprintln(env.stderr, startingLine(names))
+				if len(names) == 0 {
+					break
 				}
 				initial = profile.StarterText(cfg.Name, cfg.Cwd, names)
 				fromStarters = true

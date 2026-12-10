@@ -82,6 +82,27 @@ func (f *fixture) expect(want string) {
 	}
 }
 
+// expectNoFinalLine reads what Run left on the terminal and fails if it
+// contains a line of its own: the caller reports the choice.
+func (f *fixture) expectNoFinalLine() {
+	f.t.Helper()
+	buf := make([]byte, 4096)
+	for {
+		fds := []unix.PollFd{{Fd: int32(f.m.Fd()), Events: unix.POLLIN}}
+		if n, _ := unix.Poll(fds, 200); n == 0 {
+			break
+		}
+		m, err := unix.Read(int(f.m.Fd()), buf)
+		if err != nil || m == 0 {
+			break
+		}
+		f.seen = append(f.seen, buf[:m]...)
+	}
+	if bytes.Contains(f.seen, []byte("starting from")) {
+		f.t.Errorf("Run wrote a final line: %q", f.seen)
+	}
+}
+
 func (f *fixture) write(s string) {
 	f.t.Helper()
 	if _, err := f.m.WriteString(s); err != nil {
@@ -131,16 +152,15 @@ func (f *fixture) after() {
 
 func TestRunSelect(t *testing.T) {
 	tests := []struct {
-		name  string
-		keys  string
-		want  []int
-		final string
+		name string
+		keys string
+		want []int
 	}{
-		{"down space enter", "\x1b[B \r", []int{1}, "masen: starting from Codex"},
-		{"both", " \x1b[B \r", []int{0, 1}, "masen: starting from Claude, Codex"},
-		{"enter alone", "\r", nil, "masen: starting from the empty template"},
-		{"ss3 arrows and LF", "\x1bOB \x1bOA\n", []int{1}, "masen: starting from Codex"},
-		{"unknown sequences ignored", "\x1b[1;5A\x1b[2~x \r", []int{0}, "masen: starting from Claude"},
+		{"down space enter", "\x1b[B \r", []int{1}},
+		{"both", " \x1b[B \r", []int{0, 1}},
+		{"enter alone", "\r", nil},
+		{"ss3 arrows and LF", "\x1bOB \x1bOA\n", []int{1}},
+		{"unknown sequences ignored", "\x1b[1;5A\x1b[2~x \r", []int{0}},
 	}
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
@@ -151,7 +171,7 @@ func TestRunSelect(t *testing.T) {
 			if r.err != nil || r.res.Cancelled || r.res.Signal != nil || !slices.Equal(r.res.Selected, tc.want) {
 				t.Fatalf("got %+v, %v", r.res, r.err)
 			}
-			f.expect(tc.final)
+			f.expectNoFinalLine()
 			f.after()
 		})
 	}
