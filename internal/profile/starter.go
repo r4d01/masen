@@ -190,26 +190,37 @@ func (s Starter) envItems() []item {
 }
 
 // section makes one block per picked starter from its items. A line an
-// earlier starter already listed is written as a comment naming that starter;
-// the same key with another text (one path with two modes) panics.
+// earlier starter already showed is written as a comment naming that starter.
+// Only active lines count as listed: a commented alternative never hides a
+// later active line with the same key. The same key with another text (one
+// path with two modes) panics.
 func section(sel []Starter, items func(Starter) []item) []block {
 	type first struct{ by, text string }
-	seen := map[string]first{}
+	active := map[string]first{} // keys listed active
+	shown := map[string]first{}  // keys shown in any form
 	var blocks []block
 	for _, s := range sel {
 		bl := block{title: s.Name + " (" + s.Title + ")"}
 		for _, it := range items(s) {
-			if f, ok := seen[it.key]; ok {
+			f, ok := active[it.key]
+			if !ok && it.commented {
+				f, ok = shown[it.key]
+			}
+			if ok {
 				if f.text != it.text {
 					panic(fmt.Sprintf("profile starters: %s lists %q, an earlier starter %q", s.Name, it.text, f.text))
 				}
 				bl.entries = append(bl.entries, entry{"  # " + it.text, "(listed under " + f.by + ")", false})
 				continue
 			}
-			seen[it.key] = first{s.Name, it.text}
+			f = first{s.Name, it.text}
+			if _, was := shown[it.key]; !was {
+				shown[it.key] = f
+			}
 			if it.commented {
 				bl.entries = append(bl.entries, entry{"  # " + it.text, it.comment, false})
 			} else {
+				active[it.key] = f
 				bl.entries = append(bl.entries, entry{"  " + it.text, it.comment, true})
 			}
 		}

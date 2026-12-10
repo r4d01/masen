@@ -238,6 +238,36 @@ func TestRenderSharedEntries(t *testing.T) {
 	}
 }
 
+func TestRenderCommentedAlternatives(t *testing.T) {
+	a := Starter{Name: "A", Title: "Tool A", Env: []EnvLine{{"X", "alt a", true}}}
+	b := Starter{Name: "B", Title: "Tool B", Env: []EnvLine{{"X", "own b", false}}}
+	c := Starter{Name: "C", Title: "Tool C", Env: []EnvLine{{"X", "again c", false}}}
+	d := Starter{Name: "D", Title: "Tool D", Env: []EnvLine{{"X", "alt d", true}}}
+
+	text := string(render([]Starter{a, b}, "n", ""))
+	if !strings.Contains(text, "\n  # - X") || !strings.Contains(text, "\n  - X ") || !strings.Contains(text, "# own b") {
+		t.Errorf("later active X not written:\n%s", text)
+	}
+	p, err := Parse([]byte(text))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(p.Env) != 1 || p.Env[0] != "X" {
+		t.Errorf("decoded env: %v", p.Env)
+	}
+
+	// X now counts as listed by B: C and D repeat it as comments.
+	text = string(render([]Starter{a, b, c, d}, "n", ""))
+	if strings.Count(text, "(listed under B)") != 2 || strings.Count(text, "\n  - X ") != 1 {
+		t.Errorf("repeats:\n%s", text)
+	}
+	// A repeated commented alternative names the starter that showed it first.
+	text = string(render([]Starter{a, d}, "n", ""))
+	if !strings.Contains(text, "(listed under A)") || strings.Contains(text, "alt d") {
+		t.Errorf("commented repeat:\n%s", text)
+	}
+}
+
 func mustPanic(t *testing.T, what string, f func()) {
 	t.Helper()
 	defer func() {
