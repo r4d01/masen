@@ -1,6 +1,9 @@
 package menu
 
-import "testing"
+import (
+	"slices"
+	"testing"
+)
 
 type ev struct {
 	b       byte
@@ -32,18 +35,6 @@ func bytesEv(s string) []ev {
 		out = append(out, ev{b: s[i]})
 	}
 	return out
-}
-
-func eq(a, b []Key) bool {
-	if len(a) != len(b) {
-		return false
-	}
-	for i := range a {
-		if a[i] != b[i] {
-			return false
-		}
-	}
-	return true
 }
 
 func TestDecoderKeyTable(t *testing.T) {
@@ -79,7 +70,7 @@ func TestDecoderKeyTable(t *testing.T) {
 		{"two arrows", bytesEv("\x1b[B\x1b[A"), []Key{KeyDown, KeyUp}},
 	}
 	for _, tc := range tests {
-		if got := run(tc.in...); !eq(got, tc.want) {
+		if got := run(tc.in...); !slices.Equal(got, tc.want) {
 			t.Errorf("%s: got %v, want %v", tc.name, got, tc.want)
 		}
 	}

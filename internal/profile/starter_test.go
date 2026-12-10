@@ -5,8 +5,6 @@ import (
 	"regexp"
 	"strings"
 	"testing"
-
-	"github.com/r4d01/masen/internal/spec"
 )
 
 // subsets returns every non-empty subset of names, in order.
@@ -110,11 +108,7 @@ func TestStarterTextCombinations(t *testing.T) {
 			if err != nil {
 				t.Fatalf("%v %q: %v\n%s", sub, c.cwd, err, text)
 			}
-			var entries []spec.MountEntry
-			for _, m := range p.Mounts {
-				entries = append(entries, spec.MountEntry{Path: m.Path, Mode: spec.Mode(m.Mode)})
-			}
-			if err := spec.Check(entries, p.Allow, p.Env, "/home/you"); err != nil {
+			if err := specCheck(p); err != nil {
 				t.Errorf("%v: spec.Check: %v", sub, err)
 			}
 

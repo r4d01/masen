@@ -2,6 +2,7 @@ package profile
 
 import (
 	"fmt"
+	"slices"
 	"strings"
 )
 
@@ -89,17 +90,11 @@ func StarterText(name, physicalCwd string, picked []string) []byte {
 	}
 	var sel []Starter
 	for _, p := range picked {
-		found := false
-		for _, s := range Starters() {
-			if s.Name == p {
-				sel = append(sel, s)
-				found = true
-				break
-			}
-		}
-		if !found {
+		i := slices.IndexFunc(starters, func(s Starter) bool { return s.Name == p })
+		if i < 0 {
 			panic(fmt.Sprintf("profile.StarterText: unknown starter %q", p))
 		}
+		sel = append(sel, starters[i]) // render only reads it
 	}
 	return render(sel, name, physicalCwd)
 }
@@ -157,68 +152,70 @@ func render(sel []Starter, name, physicalCwd string) []byte {
 	b.WriteString("#\n")
 	b.WriteString(startersModes)
 
-	// mounts
-	seenMode := map[string]string{} // path -> mode
-	seenBy := map[string]string{}   // path or value -> starter name
+	writeKey(&b, "mounts", section(sel, Starter.mountItems))
+	writeKey(&b, "allow", section(sel, Starter.allowItems))
+	writeKey(&b, "env", section(sel, Starter.envItems))
+	return []byte(b.String())
+}
+
+// item is one line of a starter under a key: key tells which lines are the
+// same (the path of a mount, the value otherwise), text is the YAML.
+type item struct {
+	key, text, comment string
+	commented          bool
+}
+
+func (s Starter) mountItems() []item {
+	var out []item
+	for _, m := range s.Mounts {
+		out = append(out, item{key: m.Path, text: m.Path + ": " + m.Mode, comment: m.Comment})
+	}
+	return out
+}
+
+func (s Starter) allowItems() []item {
+	var out []item
+	for _, a := range s.Allow {
+		out = append(out, item{key: a.Value, text: "- " + a.Value, comment: a.Comment})
+	}
+	return out
+}
+
+func (s Starter) envItems() []item {
+	var out []item
+	for _, e := range s.Env {
+		out = append(out, item{key: e.Value, text: "- " + e.Value, comment: e.Comment, commented: e.Commented})
+	}
+	return out
+}
+
+// section makes one block per picked starter from its items. A line an
+// earlier starter already listed is written as a comment naming that starter;
+// the same key with another text (one path with two modes) panics.
+func section(sel []Starter, items func(Starter) []item) []block {
+	type first struct{ by, text string }
+	seen := map[string]first{}
 	var blocks []block
 	for _, s := range sel {
 		bl := block{title: s.Name + " (" + s.Title + ")"}
-		for _, m := range s.Mounts {
-			text := m.Path + ": " + m.Mode
-			if mode, ok := seenMode[m.Path]; ok {
-				if mode != m.Mode {
-					panic(fmt.Sprintf("profile starters: %s lists %s as %s, an earlier starter as %s", s.Name, m.Path, m.Mode, mode))
+		for _, it := range items(s) {
+			if f, ok := seen[it.key]; ok {
+				if f.text != it.text {
+					panic(fmt.Sprintf("profile starters: %s lists %q, an earlier starter %q", s.Name, it.text, f.text))
 				}
-				bl.entries = append(bl.entries, entry{"  # " + text, "(listed under " + seenBy[m.Path] + ")", false})
+				bl.entries = append(bl.entries, entry{"  # " + it.text, "(listed under " + f.by + ")", false})
 				continue
 			}
-			seenMode[m.Path], seenBy[m.Path] = m.Mode, s.Name
-			bl.entries = append(bl.entries, entry{"  " + text, m.Comment, true})
-		}
-		blocks = append(blocks, bl)
-	}
-	writeKey(&b, "mounts", blocks)
-
-	// allow
-	seenBy = map[string]string{}
-	blocks = nil
-	for _, s := range sel {
-		bl := block{title: s.Name + " (" + s.Title + ")"}
-		for _, a := range s.Allow {
-			text := "- " + a.Value
-			if by, ok := seenBy[a.Value]; ok {
-				bl.entries = append(bl.entries, entry{"  # " + text, "(listed under " + by + ")", false})
-				continue
-			}
-			seenBy[a.Value] = s.Name
-			bl.entries = append(bl.entries, entry{"  " + text, a.Comment, true})
-		}
-		blocks = append(blocks, bl)
-	}
-	writeKey(&b, "allow", blocks)
-
-	// env
-	seenBy = map[string]string{}
-	blocks = nil
-	for _, s := range sel {
-		bl := block{title: s.Name + " (" + s.Title + ")"}
-		for _, e := range s.Env {
-			text := "- " + e.Value
-			if by, ok := seenBy[e.Value]; ok {
-				bl.entries = append(bl.entries, entry{"  # " + text, "(listed under " + by + ")", false})
-				continue
-			}
-			seenBy[e.Value] = s.Name
-			if e.Commented {
-				bl.entries = append(bl.entries, entry{"  # " + text, e.Comment, false})
+			seen[it.key] = first{s.Name, it.text}
+			if it.commented {
+				bl.entries = append(bl.entries, entry{"  # " + it.text, it.comment, false})
 			} else {
-				bl.entries = append(bl.entries, entry{"  " + text, e.Comment, true})
+				bl.entries = append(bl.entries, entry{"  " + it.text, it.comment, true})
 			}
 		}
 		blocks = append(blocks, bl)
 	}
-	writeKey(&b, "env", blocks)
-	return []byte(b.String())
+	return blocks
 }
 
 // writeKey writes one top-level key with its blocks. A key with no active
@@ -251,11 +248,8 @@ func writeKey(b *strings.Builder, key string, blocks []block) {
 }
 
 func joinAnd(l []string) string {
-	switch len(l) {
-	case 1:
+	if len(l) == 1 {
 		return l[0]
-	case 2:
-		return l[0] + " and " + l[1]
 	}
 	return strings.Join(l[:len(l)-1], ", ") + " and " + l[len(l)-1]
 }

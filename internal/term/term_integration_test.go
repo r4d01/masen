@@ -16,7 +16,7 @@ import (
 // the slave is what masen would get as stdin/stdout, the master is the test.
 func fakeHost(t *testing.T) (master, slave *os.File) {
 	t.Helper()
-	m, s, err := openPTY()
+	m, s, err := OpenPTY()
 	if err != nil {
 		t.Skipf("no pseudo-terminal available: %v", err)
 	}

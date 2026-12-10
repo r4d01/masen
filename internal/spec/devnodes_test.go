@@ -11,47 +11,39 @@ import (
 
 func TestDevNodesRefused(t *testing.T) {
 	f := newFixture(t)
+	allowed := []string{"/dev/kvm", "/dev/ttyACM0", "/dev/ptsx", "/dev/bus/usb/001/004", "/dev/serial/by-id/x"}
 	for _, n := range DevNodes {
-		paths := []string{n.Path, "/dev/." + n.Path[4:], "//" + n.Path[1:]}
+		refused := []string{n.Path, "/dev/." + n.Path[4:], "//" + n.Path[1:]}
+		allowed = append(allowed, n.Path+"x")
 		if n.Subtree {
-			paths = append(paths, n.Path+"/x", n.Path+"/a/b")
+			refused = append(refused, n.Path+"/x", n.Path+"/a/b")
+		} else {
+			allowed = append(allowed, n.Path+"/x")
 		}
-		for _, p := range paths {
+		for _, p := range refused {
 			for _, mode := range []Mode{ModeRO, ModeDev} {
 				_, err := f.build(nil, []MountEntry{me(p, mode)})
 				wantErr(t, err, "refused", "own /dev node")
 				wantErr(t, Check([]MountEntry{me(p, mode)}, nil, nil, "/home/u"), "refused")
 			}
 		}
-		if !n.Subtree {
-			for _, p := range []string{n.Path + "/x", n.Path + "x"} {
-				if why := refusedReason(p); why != "" {
-					t.Errorf("%s refused: %s", p, why)
-				}
-			}
-		}
-		if n.Subtree {
-			if why := refusedReason(n.Path + "x"); why != "" {
-				t.Errorf("%sx refused: %s", n.Path, why)
-			}
-		}
 	}
-	for _, p := range []string{"/dev/kvm", "/dev/ttyACM0", "/dev/ptsx", "/dev/bus/usb/001/004", "/dev/serial/by-id/x"} {
+	for _, p := range allowed {
 		if why := refusedReason(p); why != "" {
 			t.Errorf("%s refused: %s", p, why)
 		}
 	}
 }
 
-// realBuild builds against the real file system with a temporary current
-// folder outside every path used by the entries.
-func realBuild(t *testing.T, cli ...MountEntry) (Spec, string, error) {
+// realInput is a Build input against the real file system: the home folder
+// is a temporary folder dir, and the current folder dir/proj is outside every
+// path used by the entries.
+func realInput(t *testing.T) (in Input, dir string) {
 	t.Helper()
-	dir, _ := filepath.EvalSymlinks(t.TempDir())
+	dir, _ = filepath.EvalSymlinks(t.TempDir())
 	cwd := filepath.Join(dir, "proj")
 	os.MkdirAll(cwd, 0o755)
-	s, err := Build(Input{Cwd: cwd, Env: []string{"HOME=" + dir}, Masen: "/opt/masen", CLI: cli})
-	return s, dir, err
+	return Input{Cwd: cwd, Env: []string{"HOME=" + dir}, Masen: "/opt/masen"}, dir
 }
 
 func TestDeviceModes(t *testing.T) {
@@ -59,14 +51,11 @@ func TestDeviceModes(t *testing.T) {
 		t.Skip(err)
 	}
 	// dev on a character device, through a symlink outside the current folder.
-	dir, _ := filepath.EvalSymlinks(t.TempDir())
-	cwd := filepath.Join(dir, "proj")
-	os.MkdirAll(cwd, 0o755)
-	if err := os.Symlink("/dev/null", filepath.Join(dir, "dev0")); err != nil {
+	in, dir := realInput(t)
+	link := filepath.Join(dir, "dev0")
+	if err := os.Symlink("/dev/null", link); err != nil {
 		t.Fatal(err)
 	}
-	in := Input{Cwd: cwd, Env: []string{"HOME=" + dir}, Masen: "/opt/masen"}
-	link := filepath.Join(dir, "dev0")
 	in.CLI = []MountEntry{me(link, ModeDev)}
 	s, err := Build(in)
 	if err != nil {
@@ -83,7 +72,7 @@ func TestDeviceModes(t *testing.T) {
 	}
 	// A symlink to a device inside the current folder is the symlink check's.
 	in.CLI = []MountEntry{me("devlink", ModeDev)}
-	os.Symlink("/dev/null", filepath.Join(cwd, "devlink"))
+	os.Symlink("/dev/null", filepath.Join(in.Cwd, "devlink"))
 	if _, err := Build(in); err == nil {
 		t.Error("symlink to a device inside the current folder accepted")
 	}
@@ -171,13 +160,16 @@ func TestBlockDevice(t *testing.T) {
 	if found == "" {
 		t.Skip("no block device among the listed ones")
 	}
-	s, _, err := realBuild(t, me(found, ModeDev))
+	in, _ := realInput(t)
+	in.CLI = []MountEntry{me(found, ModeDev)}
+	s, err := Build(in)
 	if err != nil {
 		t.Fatal(err)
 	}
 	if m := mustFind(t, s, found); !m.Device || !m.Block {
 		t.Errorf("%+v", m)
 	}
-	_, _, err = realBuild(t, me(found, ModeRO))
+	in.CLI = []MountEntry{me(found, ModeRO)}
+	_, err = Build(in)
 	wantErr(t, err, "a block device can only be mounted with dev")
 }

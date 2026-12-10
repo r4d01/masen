@@ -196,9 +196,6 @@ func devSpec(block bool) spec.Spec {
 }
 
 func TestPrintDev(t *testing.T) {
-	const note = "dev: a mode does not limit a device; the program can read and write it as far as your permissions allow"
-	const blockNote = "a block device exposes the whole disk or partition"
-
 	out := render(Info{Spec: devSpec(false)}, false)
 	if !strings.Contains(out, "/dev/ttyACM0  dev  profile  character device") {
 		t.Errorf("character line missing:\n%s", out)
@@ -209,10 +206,10 @@ func TestPrintDev(t *testing.T) {
 	if strings.Contains(out, blockNote) {
 		t.Error("block note without a block device")
 	}
-	if strings.Count(out, note) != 1 {
+	if strings.Count(out, devNote) != 1 {
 		t.Errorf("note count:\n%s", out)
 	}
-	if strings.Index(out, "fixed private") > strings.Index(out, note) || strings.Index(out, note) > strings.Index(out, "Network:") {
+	if strings.Index(out, "fixed private") > strings.Index(out, devNote) || strings.Index(out, devNote) > strings.Index(out, "Network:") {
 		t.Error("note must sit between the mounts and Network")
 	}
 
@@ -220,7 +217,7 @@ func TestPrintDev(t *testing.T) {
 	if !strings.Contains(out, "/dev/sdb  dev  command line  block device") {
 		t.Errorf("block line missing:\n%s", out)
 	}
-	if strings.Count(out, note) != 1 || strings.Count(out, blockNote) != 1 {
+	if strings.Count(out, devNote) != 1 || strings.Count(out, blockNote) != 1 {
 		t.Errorf("notes:\n%s", out)
 	}
 

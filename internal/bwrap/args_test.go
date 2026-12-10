@@ -297,12 +297,9 @@ func TestNeedsOverlay(t *testing.T) {
 }
 
 func TestDevBind(t *testing.T) {
-	dev := func(dest, src string) spec.Mount {
-		return spec.Mount{Dest: dest, Source: src, Mode: spec.ModeDev, Device: true}
-	}
 	s := spec.Spec{Mounts: []spec.Mount{
 		{Dest: "/a", Source: "/ha", Mode: spec.ModeRO, Dir: true},
-		dev("/dev/ttyACM0", "/dev/ttyUSB1"),
+		{Dest: "/dev/ttyACM0", Source: "/dev/ttyUSB1", Mode: spec.ModeDev, Device: true},
 		{Dest: "/z", Source: "/hz", Mode: spec.ModeRW, Dir: true},
 	}}
 	argv, _ := args(t, s)
@@ -313,10 +310,8 @@ func TestDevBind(t *testing.T) {
 	if a, z := index(argv, "--ro-bind", "/ha", "/a"), index(argv, "--bind", "/hz", "/z"); !(a < i && i < z) {
 		t.Errorf("--dev-bind not in path order: %q", argv)
 	}
-	for _, w := range argv {
-		if w == "--remount-ro" {
-			t.Errorf("unexpected --remount-ro: %q", argv)
-		}
+	if has(argv, "--remount-ro") {
+		t.Errorf("unexpected --remount-ro: %q", argv)
 	}
 }
 

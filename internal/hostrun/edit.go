@@ -235,15 +235,14 @@ func editWith(cfg editConfig, env editEnv) (code int) {
 			return 125
 		}
 		if bytes.Equal(data, initial) {
-			if !fromStarters {
-				say("no changes, %s not saved", esc(orig.Path))
-				return 0
+			save := false
+			if fromStarters {
+				var sig os.Signal
+				if save, sig = ask("save it unchanged? [y/N] "); sig != nil {
+					return abort(sig)
+				}
 			}
-			yes, sig := ask("save it unchanged? [y/N] ")
-			if sig != nil {
-				return abort(sig)
-			}
-			if !yes {
+			if !save {
 				say("no changes, %s not saved", esc(orig.Path))
 				return 0
 			}

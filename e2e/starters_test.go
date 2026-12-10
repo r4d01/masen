@@ -4,12 +4,11 @@ package e2e
 
 import (
 	"bytes"
+	"io"
 	"os"
 	"os/exec"
 	"path/filepath"
-	"strconv"
 	"strings"
-	"sync"
 	"syscall"
 	"testing"
 	"time"
@@ -25,48 +24,17 @@ import (
 type startTerm struct {
 	master *os.File
 	slave  *os.File
-
-	mu  sync.Mutex
-	buf bytes.Buffer
+	buf    procBuf
 }
 
 func startPTY(t *testing.T) *startTerm {
 	t.Helper()
-	mfd, err := unix.Open("/dev/ptmx", unix.O_RDWR|unix.O_NOCTTY|unix.O_CLOEXEC, 0)
-	if err != nil {
-		t.Fatalf("open /dev/ptmx: %v", err)
-	}
-	master := os.NewFile(uintptr(mfd), "ptmx")
-	if err := unix.IoctlSetPointerInt(mfd, unix.TIOCSPTLCK, 0); err != nil {
-		master.Close()
-		t.Fatal(err)
-	}
-	n, err := unix.IoctlGetInt(mfd, unix.TIOCGPTN)
-	if err != nil {
-		master.Close()
-		t.Fatal(err)
-	}
-	slave, err := os.OpenFile("/dev/pts/"+strconv.Itoa(n), os.O_RDWR|unix.O_NOCTTY, 0)
-	if err != nil {
-		master.Close()
-		t.Fatal(err)
-	}
+	master, slave := openPTY(t)
 	tm := &startTerm{master: master, slave: slave}
 	done := make(chan struct{})
 	go func() {
 		defer close(done)
-		b := make([]byte, 4096)
-		for {
-			n, err := master.Read(b)
-			if n > 0 {
-				tm.mu.Lock()
-				tm.buf.Write(b[:n])
-				tm.mu.Unlock()
-			}
-			if err != nil {
-				return // EIO when the slave side is gone, or the master is closed
-			}
-		}
+		io.Copy(&tm.buf, master) // ends with EIO when the slave side is gone, or the master is closed
 	}()
 	t.Cleanup(func() {
 		slave.Close()
@@ -76,11 +44,7 @@ func startPTY(t *testing.T) *startTerm {
 	return tm
 }
 
-func (tm *startTerm) output() string {
-	tm.mu.Lock()
-	defer tm.mu.Unlock()
-	return tm.buf.String()
-}
+func (tm *startTerm) output() string { return tm.buf.String() }
 
 // startAwait waits until the master's output contains text.
 func startAwait(t *testing.T, tm *startTerm, what, text string) {
