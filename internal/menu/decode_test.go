@@ -67,6 +67,15 @@ func TestDecoderKeyTable(t *testing.T) {
 		{"ESC ESC then [A keeps pending ESC", bytesEv("\x1b\x1b[A"), []Key{KeyEsc, KeyUp}},
 		{"timeout in ground", []ev{to}, nil},
 		{"timeout after CSI", append(bytesEv("\x1b["), to), nil},
+		{"ESC [ CR", bytesEv("\x1b[\r"), []Key{KeyEnter}},
+		{"ESC [ Ctrl-C", bytesEv("\x1b[\x03"), []Key{KeyCancel}},
+		{"ESC O Ctrl-C", bytesEv("\x1bO\x03"), []Key{KeyCancel}},
+		{"ESC O CR", bytesEv("\x1bO\r"), []Key{KeyEnter}},
+		{"ESC [ 1 CR", bytesEv("\x1b[1\r"), []Key{KeyEnter}},
+		{"ESC [ ESC [ A", bytesEv("\x1b[\x1b[A"), []Key{KeyUp}},
+		{"ESC Ctrl-D", bytesEv("\x1b\x04"), []Key{KeyCancel}},
+		{"ESC CR", bytesEv("\x1b\r"), []Key{KeyEnter}},
+		{"ESC a ignored as a pair", bytesEv("\x1ba"), nil},
 		{"two arrows", bytesEv("\x1b[B\x1b[A"), []Key{KeyDown, KeyUp}},
 	}
 	for _, tc := range tests {

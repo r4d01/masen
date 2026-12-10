@@ -36,7 +36,14 @@ func (d *Decoder) Pending() bool { return d.state == stEsc }
 
 // Feed gives the decoder one byte. It returns (key, true) when a key is
 // complete and (0, false) otherwise.
+//
+// A control byte (below 0x20) always counts as a key: inside a sequence, or
+// after ESC, it drops the pending sequence and is decoded from the ground
+// state. Only ESC after ESC keeps its own rule (Esc, second ESC pending).
 func (d *Decoder) Feed(b byte) (Key, bool) {
+	if d.state != stGround && b < 0x20 && !(d.state == stEsc && b == 0x1b) {
+		d.state, d.params = stGround, false
+	}
 	switch d.state {
 	case stEsc:
 		switch b {
