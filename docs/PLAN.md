@@ -2,106 +2,7 @@
 
 ## Open features
 
-The review fixes from the architecture update in bf89d8f. Every feature before them is merged, verified and closed (see *Decisions*). The next plan id is 056.
-
-### P1
-
-All six run in parallel: they share no file (see *Review fixes from bf89d8f: order and parallel work*).
-
-#### 050-menu-decoder-control-bytes
-- **Status:** to do
-- **Depends on:** none
-- **Touches:** internal/menu/decode.go, internal/menu/decode_test.go
-- **Goal:** A control byte always counts as a key, also in the middle of an escape sequence, so Enter, Ctrl-C, Ctrl-\, Ctrl-D and Esc always confirm or cancel, and an arrow key after a stray prefix still moves (architecture, `internal/menu`, *Control bytes always count*).
-- **Acceptance criteria:**
-  - A control byte (`0x00`–`0x1f`, including `ESC`) arriving in state "after `ESC`" or inside an `ESC [` / `ESC O` sequence drops the pending sequence and is decoded again from the ground state, in the same `Feed` call.
-  - `ESC [ CR` gives Enter; `ESC [ 0x03` and `ESC O 0x03` give cancel; `ESC O CR` gives Enter; `ESC [ ESC [ A` gives Up; `ESC 0x04` gives cancel; `ESC a` (Alt plus a printable key) is still ignored as a pair.
-  - `ESC ESC` still gives Esc with the second `ESC` pending, and every existing row of the key table and every existing decoder test case keeps its result (`ESC O A`, `ESC [ 1 ; 5 A`, `ESC [ 2 ~`, byte-by-byte arrows, `ESC` `Timeout`, `ESC` `Timeout` `[` `A`).
-  - The `Feed(b byte) (Key, bool)` and `Timeout() (Key, bool)` signatures and `Pending` don't change.
-- **Tests:** Lint, Unit, Integration (`internal/menu`'s pseudo-terminal tests must still pass), Race in CI.
-- **Plan:**
-  1. In `Feed`, before the state switch: if the state isn't ground and `b < 0x20`, reset the state to ground (and `params` to false), except for `ESC` in state "after `ESC`", which keeps today's `ESC ESC` rule. Then fall through to the ground-state decoding for `b`. Keep `ESC` inside a sequence as "start a new `ESC`" (ground decoding of `0x1b`).
-  2. Add the architecture's cases to decode_test.go as table rows, each fed byte by byte with the expected keys in order.
-  3. Don't touch draw.go, menu.go or menu_integration_test.go (051 owns them).
-
-#### 051-edit-starting-line-menu-width
-- **Status:** to do
-- **Depends on:** none
-- **Touches:** internal/menu/draw.go, internal/menu/draw_test.go, internal/menu/menu.go, internal/menu/menu_integration_test.go, internal/hostrun/edit.go, internal/hostrun/edit_test.go, internal/hostrun/edit_integration_test.go
-- **Goal:** The menu prints no final line of its own; `hostrun` prints `masen: starting from …` from the starters' names. The menu cuts lines counting every non-ASCII rune as 2 columns, so a wide-character title never wraps (architecture, `internal/menu` *Redraw* and *At the end*, and step 3 *Result* under *Editing profiles*).
-- **Acceptance criteria:**
-  - At the end of `menu.Run` (any outcome: Enter, cancel, signal, end of input), the menu lines are erased and the cursor is left at the start of the first one; `Run` writes nothing else. `finalLine` and the first-word rule are removed, and the package documentation no longer mentions them.
-  - After `menu.Run` returns with Enter, `hostrun` prints one line on stderr: `masen: starting from Claude, Codex` (the `Starter.Name`s of the picked rows, in menu order, joined with `, `) or `masen: starting from the empty template` when nothing is selected. On cancel or a signal it prints only its abort message; on a menu error only its error message. The line is built from `profile.Starters()` names by index, not from the row text.
-  - `cut` counts a printable ASCII character (`0x20`–`0x7e`) as 1 column and every other rune as 2, and returns a prefix of whole runes no wider than width − 1 columns. Width 10 and width 1 still work; a title with CJK characters and one with narrow non-ASCII characters (for example `é`) are never longer than width − 1 columns by that count.
-  - Unit tests: draw_test.go covers the width cases above and that the end of the menu leaves no line of its own; edit_test.go covers `hostrun`'s `starting from` line for no, one and two selections, built from `Starter.Name`.
-  - menu_integration_test.go no longer expects the final line from `Run`; every other expectation (results, termios, `TIOCINQ` 0, no goroutine left) is unchanged.
-  - The user-visible output of `masen --edit` on a terminal is unchanged: the same `masen: starting from …` line appears where the menu was. The README (*Editing profiles*: "The menu is replaced by one line, for example `masen: starting from Claude`") stays true, so it isn't touched; the starter end-to-end tests (e2e/starters_test.go, 055's file) pass unchanged.
-- **Tests:** Lint, Unit, Integration, End-to-end (`TestStart*`), Race in CI.
-- **Plan:**
-  1. menu: in `Run`, make `finish` take no argument and write only `erase(len(rows))`; drop `finalLine` and its tests; update the package comment in menu.go. In draw.go, rewrite `cut` with the 1-or-2 column count (no width table, no new module).
-  2. hostrun: in edit.go, after a menu result with Enter, print the line to stderr through a small pure helper (for example `startingLine(names []string) string`) that edit_test.go tests directly. Keep the order of the result handling (error, signal, cancel, selection, nothing selected) as 043 built it.
-  3. Check edit_integration_test.go: if a case expects the line, keep it passing with the injected menu (the injected menu now never prints it, `hostrun` does); otherwise leave the file unchanged.
-  4. Run the End-to-end scope's `TestStart*` tests to confirm the line still appears on a real terminal.
-
-#### 052-profile-starter-commented-alternatives
-- **Status:** to do
-- **Depends on:** none
-- **Touches:** internal/profile/starter.go, internal/profile/starter_test.go
-- **Goal:** In the starter merge, only active entries count as listed: a commented alternative never hides a later starter's active entry with the same name (architecture, `internal/profile`, *Starting profiles*, `StarterText` point 4).
-- **Acceptance criteria:**
-  - When an earlier picked starter has `X` as a commented alternative and a later one has `X` active, the later block writes `X` active with its own comment, and `X` counts as listed by the later starter from then on.
-  - A commented alternative that was already shown, active or commented, is not shown again as an entry: it is written as the `(listed under <starter>)` comment line, as 041 does for repeats today (see *P5's deviations are accepted*), naming the starter that first showed it.
-  - An active entry already listed active is written as the `(listed under <starter>)` comment, as today; one key with two different texts (one path with two modes) still panics.
-  - A unit test uses a test-only starter list (calling the unexported merge with its own `[]Starter`, without changing `Starters()`) in which an earlier starter has `# - X` and a later one has `- X`, and checks that the later block has `X` active and that the decoded `env` holds `X`.
-  - The text for every combination of the real starters is byte-identical to `main`'s (they have no such overlap); every existing starter test and the starters-match-README test pass unchanged.
-- **Tests:** Lint, Unit.
-- **Plan:**
-  1. In `section`, record a key in `seen` only for active items; keep a second set for commented items already shown, so a repeated commented item becomes the `(listed under …)` line and an active item whose key is only in that second set is written active.
-  2. Add the test-only case to starter_test.go; compare the real combinations with a golden built from `main`'s output in the test, or confirm byte equality once by hand and record it in `DONE.md`.
-
-#### 053-bwrap-overlay-file-open
-- **Status:** to do
-- **Depends on:** none
-- **Touches:** internal/bwrap/bwrap.go, internal/bwrap/args_test.go
-- **Goal:** `Args` opens an `overlay` file source like a profile, so a source swapped for a FIFO, a device or a symlink after `spec`'s `Lstat` is never read, blocked on or followed (architecture, `internal/bwrap`, mode table, `overlay` row).
-- **Acceptance criteria:**
-  - The `overlay` file source (not `Dir`, not a self-bind) is opened with `O_RDONLY|O_NOFOLLOW|O_NONBLOCK|O_NOCTTY|O_CLOEXEC`; after `fstat`, anything but a regular file is closed and `Args` fails with an error naming the path as "changed while being checked". `O_NONBLOCK` is cleared on the descriptor before it is handed to bubblewrap.
-  - The open uses only the standard library (`os.OpenFile` with `syscall` flags, `File.Stat`), because `bwrap`'s dependencies in the architecture are `spec` only.
-  - Unit tests in args_test.go: a spec built (or written by hand) with an `overlay` file entry whose source is then replaced by a FIFO with no writer, by a symlink to a readable file, and by a device (a symlink in a temporary folder is a symlink, so for the device case use a path that `Lstat`s as a device, for example `/dev/null`) each makes `Args` fail naming the path, within a 5-second limit (run in a goroutine so a regression fails instead of hanging), without following the symlink (its target isn't opened: check by giving the target mode 0000 or by checking the error text), and with no file left open (the returned `files` is nil).
-  - A regular file still gives `--bind-data FD` with the file's content readable from the descriptor; every existing args test passes.
-- **Tests:** Lint, Unit, End-to-end (the existing `overlay` tests), Race in CI.
-- **Plan:**
-  1. Replace `os.Open(m.Source)` in the `ModeOverlay` file branch with a small helper in bwrap.go (`openOverlayFile(path) (*os.File, error)`) that opens with the flags, checks `Stat().Mode().IsRegular()`, clears `O_NONBLOCK` (`syscall.SetNonblock(fd, false)` through `SyscallConn().Control`, or reopen-free equivalent), and returns the error `<path>: changed while being checked` otherwise.
-  2. Add the cases to args_test.go.
-
-#### 054-summary-note-literal-test
-- **Status:** to do
-- **Depends on:** none
-- **Touches:** internal/summary/summary_test.go
-- **Goal:** The `dev` note test compares the wording with literal strings, not with the production constants, so the text the README quotes stays pinned (architecture, Unit scope, *summary for `dev`*).
-- **Acceptance criteria:**
-  - summary_test.go checks the two note texts (`dev: a mode does not limit a device; the program can read and write it as far as your permissions allow` and `a block device exposes the whole disk or partition`) as string literals in the test; it no longer refers to `devNote` or `blockNote`.
-  - Changing either constant in summary.go makes the test fail (checked once by hand and recorded in `DONE.md`).
-  - summary.go is not changed.
-- **Tests:** Lint, Unit.
-- **Plan:**
-  1. Declare the two literals in the test and use them in every place that used the constants.
-
-#### 055-e2e-output-after-copier
-- **Status:** to do
-- **Depends on:** none
-- **Touches:** e2e/harness_test.go, e2e/starters_test.go
-- **Goal:** End-to-end tests read the output a goroutine copies from a pseudo-terminal only after that copier has finished, never while it may still write (architecture, *Asynchronous state: wait, don't sample*, the new rule naming `withPTY`'s timeout path and the starter tests' `output()` right after exit).
-- **Acceptance criteria:**
-  - `withPTY`: if the copier doesn't finish within the 5 seconds after the slave is closed, the master is closed and the copier waited for before the buffer is read, so the buffer is never read while `io.Copy` still writes to it; the normal path is unchanged.
-  - Starter tests: every check of the output after masen has exited (the `saved <path>` line, the cancel line, the exit-code failure messages) reads it only after the copier has finished: the test closes its slave and waits for the copier (end of file), with a deadline. `startAwait`'s polling while masen runs stays, since `procBuf` reads under the lock the copier's writes hold.
-  - No new data race: `go test -race -tags e2e -run 'TestStart|TestProc' ./e2e/` is not required locally (arm64, see the 018 decision), but the change must make a race impossible by construction; the `DONE.md` explains how.
-  - Every end-to-end test passes, also with `-count=5` for `TestStart*` and the tests that call `withPTY`.
-  - No other e2e file changes; no new identifiers collide with other files (prefixes as in the earlier e2e rule).
-- **Tests:** Lint, End-to-end.
-- **Plan:**
-  1. harness_test.go: in `withPTY`'s timeout branch, `master.Close()` and then `<-done` before `buf.String()`.
-  2. starters_test.go: give `startTerm` the `done` channel and a `finish(t)` method that closes the slave, waits for `done` with a deadline (closing the master if it passes), and returns the output; call it after `wait` in each test before reading the output. Keep the `t.Cleanup` safe to run after `finish` (closing twice is harmless; `<-done` on a closed channel returns).
+None. Every feature is merged, verified and closed (see *Decisions*). The next plan id is 056.
 
 ## Decisions
 - **`go.mod` and `go.sum` are written once, by 001.** All three allowed modules are pinned up front, so no later feature edits these shared files. Later features must not run `go mod tidy` or change module versions. If one has to, it records this under *Deviations*. Because nothing imported them yet, 001 left the three `require` lines marked `// indirect`. The Planner checked on 2026-12-05, on 001's branch, that a package importing all three builds and vets without any change to `go.mod` or `go.sum` (`go.sum` already has the full module hashes), and that `go mod tidy` then only removes the `// indirect` comments. That cosmetic cleanup was done once, by 011-hostrun-cli: verified on `main` (0981c49), its `go.mod` change removes only the three comments, with no version, `go` line or `go.sum` change (011's `DONE.md` calls it "golang.org/x/term added", which is inaccurate: the module was already required). No later feature changes `go.mod` or `go.sum`.
@@ -224,6 +125,9 @@ All six run in parallel: they share no file (see *Review fixes from bf89d8f: ord
 - **No README change for bf89d8f.** The README's *Editing profiles* says "The menu is replaced by one line, for example `masen: starting from Claude`", which stays true when `hostrun` prints it. Its sentence on repeated starter entries ("an entry that a later starter repeats is written as a comment ending in `(listed under <first starter>)`") stays true for the real starters, which have no commented alternative that another starter lists active. The new "changed while being checked" error for an `overlay` file swapped during the start is a race the README doesn't need to describe.
 - **052 keeps the `(listed under …)` line for repeated commented alternatives.** The architecture says a commented alternative already shown "isn't shown again". The plan reads this like the rule for mount paths in the same point ("not repeated; its line in the later block is a comment saying `(listed under Claude)`"), which 041 implemented and P5 accepted, so the existing output for the real starters doesn't change. If the Architect meant leaving the line out entirely, 052's criterion changes before it starts.
 - **053 uses the standard library, not `x/sys/unix`.** The architecture lists only `spec` under `bwrap`'s *Depends on*, and `os.OpenFile` with `syscall` flags covers the open, the `fstat` and clearing `O_NONBLOCK`. A Developer who finds that impossible records it under *Deviations* instead of adding the import silently.
+- **P1 (050 to 055) verified on `main` (2026-12-10, at 7396f41; 050 merged in 14d99b9, 051 in 875a05a, 052 in c678565, 053 in 358b9f6, 054 in 4389852, 055 in 7396f41).** Run by the Planner: Lint (the architecture's command), Unit (`-count=1`), Integration (`-count=1`, and `-count=10` for `internal/menu` and `internal/hostrun`), Vulnerabilities (`govulncheck` exit 0, only the accepted module finding GO-2026-5024), Cross-build and End-to-end (`-count=1 -v`, bubblewrap 0.12.0; every test passes, only `TestRefOwnership` skips both subtests, see the 017 decision; `TestStart*`, `TestProc*`, `TestTrue*` and `TestSmoke*` also pass with `-count=5`). Race was not run (arm64, see the 018 decision); the user checks the CI run for 7396f41, `Race` step and `e2e` job included. Each merge changes only the files in its *Touches* plus its `DONE.md` (051 left edit_integration_test.go unchanged, as its plan allowed). Criteria checked in the code: 050 resets to the ground state for a control byte outside the ground state except `ESC` after `ESC`, with the architecture's cases as table rows; 051's `Run` ends with `erase` only, `finalLine` and the first-word rule are gone from code and package comment, `hostrun` prints `startingLine` from `Starter.Name`s after Enter (also for no selection) and nothing on cancel, signal or error, and `cut` counts printable ASCII as 1 and every other rune as 2 on whole runes; 052 keeps separate `active` and `shown` sets, with a test-only starter list, and its Developer confirmed the text of every real combination byte-identical to `main`'s; 053's `openOverlayFile` uses only the standard library with the agreed flags, refuses a non-regular file as "changed while being checked" and clears `O_NONBLOCK`; 054's test uses two literals and its Developer confirmed by hand that changing either constant fails it; 055 reads the output only after `<-done` in `withPTY`'s timeout path and in the starter tests' new `finish`.
+- **P1's deviations are accepted.** 051 changed one existing `TestCut` case (`cut("héllo wörld", 6)` is now `héll`), which the new 2-column rule for `é` requires. 053 also reports a missing source (`ENOENT`) as "changed while being checked", as profile loading does; `spec` checked the path just before, so a missing file at open time is a change. No follow-ups.
+- **Release status after P1.** Nothing in the plan blocks a release; there are no open features. Changelog notes come from 050 (menu keys after a stray escape prefix) and 053 (an `overlay` file swapped for a FIFO, device or symlink is refused); 051, 052, 054 and 055 have none. The earlier release notes (unverified starters, 028's missing note) still apply.
 
 ## Closed features
 - 001-project-skeleton: done (merged in c18696d)
@@ -275,3 +179,9 @@ All six run in parallel: they share no file (see *Review fixes from bf89d8f: ord
 - 048-readme-starters-devices: done (merged in 7d69dab; threat-model follow-up in 049-readme-threat-model-devices)
 - 049-readme-threat-model-devices: done (merged in 9a60cbc)
 - 038-readme-agent-examples-verified: dropped, not started (the user chose not to wait for the manual agent run; examples and starters stay unverified, see *Decisions*)
+- 050-menu-decoder-control-bytes: done (merged in 14d99b9)
+- 051-edit-starting-line-menu-width: done (merged in 875a05a; `TestCut` case changed for the 2-column rule, see *Decisions*)
+- 052-profile-starter-commented-alternatives: done (merged in c678565)
+- 053-bwrap-overlay-file-open: done (merged in 358b9f6; a missing source is also "changed while being checked", see *Decisions*)
+- 054-summary-note-literal-test: done (merged in 4389852)
+- 055-e2e-output-after-copier: done (merged in 7396f41)
