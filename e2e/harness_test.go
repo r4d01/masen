@@ -248,6 +248,10 @@ func withPTY(t *testing.T, fn func(slave *os.File)) string {
 	select {
 	case <-done:
 	case <-time.After(5 * time.Second):
+		// Closing the master ends io.Copy; wait for it, so buf is never read
+		// while the copier may still write.
+		master.Close()
+		<-done
 	}
 	return buf.String()
 }

@@ -25,26 +25,43 @@ type startTerm struct {
 	master *os.File
 	slave  *os.File
 	buf    procBuf
+	done   chan struct{} // closed when the copier has finished
 }
 
 func startPTY(t *testing.T) *startTerm {
 	t.Helper()
 	master, slave := openPTY(t)
-	tm := &startTerm{master: master, slave: slave}
-	done := make(chan struct{})
+	tm := &startTerm{master: master, slave: slave, done: make(chan struct{})}
 	go func() {
-		defer close(done)
+		defer close(tm.done)
 		io.Copy(&tm.buf, master) // ends with EIO when the slave side is gone, or the master is closed
 	}()
 	t.Cleanup(func() {
 		slave.Close()
 		master.Close()
-		<-done
+		<-tm.done
 	})
 	return tm
 }
 
+// output is for polling while masen runs: procBuf reads under the lock the
+// copier's writes hold. Use finish for the output after masen has exited.
 func (tm *startTerm) output() string { return tm.buf.String() }
+
+// finish closes the slave, waits for the copier to see end of file (closing the
+// master if that takes more than 5 seconds) and returns the whole output. The
+// copier has finished when it returns, so nothing writes to the buffer any more.
+func (tm *startTerm) finish(t *testing.T) string {
+	t.Helper()
+	tm.slave.Close()
+	select {
+	case <-tm.done:
+	case <-time.After(5 * time.Second):
+		tm.master.Close()
+		<-tm.done
+	}
+	return tm.buf.String()
+}
 
 // startAwait waits until the master's output contains text.
 func startAwait(t *testing.T, tm *startTerm, what, text string) {
@@ -114,7 +131,7 @@ func (r *startRun) wait(t *testing.T, tm *startTerm) int {
 		return ee.ExitCode()
 	case <-time.After(runTimeout):
 		r.cmd.Process.Kill()
-		t.Fatalf("masen --edit timed out after %v; output:\n%q", runTimeout, tm.output())
+		t.Fatalf("masen --edit timed out after %v; output:\n%q", runTimeout, tm.finish(t))
 		return -1
 	}
 }
@@ -132,15 +149,16 @@ func TestStartClaude(t *testing.T) {
 	startAwait(t, tm, "the save prompt", "save it unchanged? [y/N] ")
 	tm.send(t, "y\n")
 	if code := r.wait(t, tm); code != 0 {
-		t.Fatalf("exit %d; output:\n%q", code, tm.output())
+		t.Fatalf("exit %d; output:\n%q", code, tm.finish(t))
 	}
+	out := tm.finish(t)
 
 	files, _ := filepath.Glob(filepath.Join(e.Profile, "project-*.yaml"))
 	if len(files) != 1 {
-		t.Fatalf("want one project-*.yaml, found %v; output:\n%q", files, tm.output())
+		t.Fatalf("want one project-*.yaml, found %v; output:\n%q", files, out)
 	}
-	if !strings.Contains(tm.output(), "saved "+files[0]) {
-		t.Errorf("no saved line naming %s in %q", files[0], tm.output())
+	if !strings.Contains(out, "saved "+files[0]) {
+		t.Errorf("no saved line naming %s in %q", files[0], out)
 	}
 	seen, err := os.ReadFile(r.seen)
 	if err != nil {
@@ -188,9 +206,13 @@ func TestStartEsc(t *testing.T) {
 	startAwait(t, tm, "the Claude row", "Claude")
 	tm.send(t, "\x1b")
 	if code := r.wait(t, tm); code != 125 {
-		t.Fatalf("exit %d, want 125; output:\n%q", code, tm.output())
+		t.Fatalf("exit %d, want 125; output:\n%q", code, tm.finish(t))
 	}
-	out := tm.output()
+	after, err := unix.IoctlGetTermios(int(tm.slave.Fd()), unix.TCGETS)
+	if err != nil {
+		t.Fatal(err)
+	}
+	out := tm.finish(t)
 	if !strings.Contains(out, "cancelled; ") || !strings.Contains(out, " not changed") {
 		t.Errorf("no cancelled line in %q", out)
 	}
@@ -199,10 +221,6 @@ func TestStartEsc(t *testing.T) {
 	}
 	sameListing(t, e.Home, homeBefore)
 	editEmpty(t, r.tmp)
-	after, err := unix.IoctlGetTermios(int(tm.slave.Fd()), unix.TCGETS)
-	if err != nil {
-		t.Fatal(err)
-	}
 	if *before != *after {
 		t.Errorf("termios changed:\nbefore: %+v\nafter:  %+v", *before, *after)
 	}
