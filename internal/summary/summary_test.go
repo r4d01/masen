@@ -203,13 +203,13 @@ func TestPrintDev(t *testing.T) {
 	if strings.Contains(out, "block device") {
 		t.Error("block device named without one")
 	}
-	if strings.Contains(out, blockNote) {
+	if strings.Contains(out, wantBlockNote) {
 		t.Error("block note without a block device")
 	}
-	if strings.Count(out, devNote) != 1 {
+	if strings.Count(out, wantDevNote) != 1 {
 		t.Errorf("note count:\n%s", out)
 	}
-	if strings.Index(out, "fixed private") > strings.Index(out, devNote) || strings.Index(out, devNote) > strings.Index(out, "Network:") {
+	if strings.Index(out, "fixed private") > strings.Index(out, wantDevNote) || strings.Index(out, wantDevNote) > strings.Index(out, "Network:") {
 		t.Error("note must sit between the mounts and Network")
 	}
 
@@ -217,7 +217,7 @@ func TestPrintDev(t *testing.T) {
 	if !strings.Contains(out, "/dev/sdb  dev  command line  block device") {
 		t.Errorf("block line missing:\n%s", out)
 	}
-	if strings.Count(out, devNote) != 1 || strings.Count(out, blockNote) != 1 {
+	if strings.Count(out, wantDevNote) != 1 || strings.Count(out, wantBlockNote) != 1 {
 		t.Errorf("notes:\n%s", out)
 	}
 
@@ -237,3 +237,10 @@ func TestPrintDevColor(t *testing.T) {
 		t.Error("escape codes with colour off")
 	}
 }
+
+// The note texts are literals, not the production constants, so the wording
+// the README quotes stays pinned.
+const (
+	wantDevNote   = "dev: a mode does not limit a device; the program can read and write it as far as your permissions allow"
+	wantBlockNote = "a block device exposes the whole disk or partition"
+)
