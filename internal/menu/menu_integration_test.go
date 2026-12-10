@@ -7,36 +7,15 @@ import (
 	"fmt"
 	"os"
 	"reflect"
+	"slices"
 	"syscall"
 	"testing"
 	"time"
 
 	"golang.org/x/sys/unix"
-)
 
-// openPTY opens a pseudo-terminal pair.
-func openPTY() (master, slave *os.File, err error) {
-	mfd, err := unix.Open("/dev/ptmx", unix.O_RDWR|unix.O_NOCTTY|unix.O_CLOEXEC|unix.O_NONBLOCK, 0)
-	if err != nil {
-		return nil, nil, err
-	}
-	if err := unix.IoctlSetPointerInt(mfd, unix.TIOCSPTLCK, 0); err != nil {
-		unix.Close(mfd)
-		return nil, nil, err
-	}
-	n, err := unix.IoctlGetInt(mfd, unix.TIOCGPTN)
-	if err != nil {
-		unix.Close(mfd)
-		return nil, nil, err
-	}
-	name := fmt.Sprintf("/dev/pts/%d", n)
-	sfd, err := unix.Open(name, unix.O_RDWR|unix.O_NOCTTY|unix.O_CLOEXEC, 0)
-	if err != nil {
-		unix.Close(mfd)
-		return nil, nil, err
-	}
-	return os.NewFile(uintptr(mfd), "/dev/ptmx"), os.NewFile(uintptr(sfd), name), nil
-}
+	"github.com/r4d01/masen/internal/term"
+)
 
 type runOut struct {
 	res Result
@@ -53,11 +32,9 @@ type fixture struct {
 	masterClosed bool
 }
 
-var rows = []string{"Claude   Claude Code (unverified)", "Codex    Codex CLI (unverified)"}
-
 func start(t *testing.T) *fixture {
 	t.Helper()
-	m, s, err := openPTY()
+	m, s, err := term.OpenPTY()
 	if err != nil {
 		t.Skipf("no pseudo-terminal available: %v", err)
 	}
@@ -74,7 +51,7 @@ func start(t *testing.T) *fixture {
 	}
 	f.before = *tio
 	go func() {
-		r, err := Run(s, s, "masen: new profile /x", rows, false, f.signals)
+		r, err := Run(s, s, "masen: new profile /x", testRows, false, f.signals)
 		f.done <- runOut{r, err}
 	}()
 	f.expect("[ ] Codex")
@@ -152,13 +129,6 @@ func (f *fixture) after() {
 	}
 }
 
-func eqInts(a, b []int) bool {
-	if len(a) == 0 && len(b) == 0 {
-		return true
-	}
-	return reflect.DeepEqual(a, b)
-}
-
 func TestRunSelect(t *testing.T) {
 	tests := []struct {
 		name  string
@@ -178,7 +148,7 @@ func TestRunSelect(t *testing.T) {
 			// Keys typed ahead after Enter must be discarded.
 			f.write(tc.keys + "abc")
 			r := f.result()
-			if r.err != nil || r.res.Cancelled || r.res.Signal != nil || !eqInts(r.res.Selected, tc.want) {
+			if r.err != nil || r.res.Cancelled || r.res.Signal != nil || !slices.Equal(r.res.Selected, tc.want) {
 				t.Fatalf("got %+v, %v", r.res, r.err)
 			}
 			f.expect(tc.final)
@@ -195,24 +165,14 @@ func TestRunSplitEscape(t *testing.T) {
 	f.write("[A")
 	f.write(" \r")
 	r := f.result()
-	if r.err != nil || r.res.Cancelled || !eqInts(r.res.Selected, []int{0}) {
-		t.Fatalf("got %+v, %v", r.res, r.err)
-	}
-	f.after()
-}
-
-func TestRunLoneEscCancels(t *testing.T) {
-	f := start(t)
-	f.write("\x1b")
-	r := f.result()
-	if r.err != nil || !r.res.Cancelled {
+	if r.err != nil || r.res.Cancelled || !slices.Equal(r.res.Selected, []int{0}) {
 		t.Fatalf("got %+v, %v", r.res, r.err)
 	}
 	f.after()
 }
 
 func TestRunCancelKeys(t *testing.T) {
-	for _, k := range []string{"\x03", "\x1c", "\x04"} {
+	for _, k := range []string{"\x1b", "\x03", "\x1c", "\x04"} {
 		t.Run(fmt.Sprintf("%#x", k), func(t *testing.T) {
 			f := start(t)
 			f.write(" " + k)
@@ -254,7 +214,7 @@ func TestRunRawModeFailure(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer f.Close()
-	if _, err := Run(f, f, "t", rows, false, nil); err == nil {
+	if _, err := Run(f, f, "t", testRows, false, nil); err == nil {
 		t.Fatal("want an error when input is not a terminal")
 	}
 }

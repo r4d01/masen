@@ -20,9 +20,7 @@ import (
 func deviceLink(t *testing.T, e *testEnv) string {
 	t.Helper()
 	p := filepath.Join(e.Home, "devlink")
-	if err := os.Symlink("/dev/null", p); err != nil {
-		t.Fatal(err)
-	}
+	fsSymlink(t, "/dev/null", p)
 	return p
 }
 
@@ -90,13 +88,9 @@ func TestDeviceRefusals(t *testing.T) {
 	link := deviceLink(t, e)
 	marker := filepath.Join(e.Project, "ran-marker")
 	file := filepath.Join(e.Home, "plainfile")
-	if err := os.WriteFile(file, []byte("x"), 0o600); err != nil {
-		t.Fatal(err)
-	}
+	fsWrite(t, file, "x")
 	folder := filepath.Join(e.Home, "plainfolder")
-	if err := os.Mkdir(folder, 0o700); err != nil {
-		t.Fatal(err)
-	}
+	fsMkdir(t, folder)
 	sockDir, err := os.MkdirTemp("", "dv")
 	if err != nil {
 		t.Fatal(err)
@@ -154,18 +148,6 @@ func TestDeviceOverlayFIFO(t *testing.T) {
 	}
 }
 
-// deviceCovered reports whether /dev/rel is a node of spec.DevNodes or below
-// a Subtree node.
-func deviceCovered(dir, name string) bool {
-	p := dir + "/" + name
-	for _, n := range spec.DevNodes {
-		if p == n.Path || (n.Subtree && strings.HasPrefix(p, n.Path+"/")) {
-			return true
-		}
-	}
-	return false
-}
-
 func TestDeviceDevListComplete(t *testing.T) {
 	const script = `echo devlist-begin; ls -A /dev; echo --; ls -A /dev/pts; echo --; ls -A /dev/shm`
 	check := func(t *testing.T, out string) {
@@ -183,7 +165,7 @@ func TestDeviceDevListComplete(t *testing.T) {
 		}
 		for i, dir := range []string{"/dev", "/dev/pts", "/dev/shm"} {
 			for _, n := range strings.Fields(parts[i]) {
-				if !deviceCovered(dir, n) {
+				if !spec.IsDevNode(dir + "/" + n) {
 					t.Errorf("%s/%s is in the sandbox but not covered by spec.DevNodes: update spec.DevNodes (internal/spec/devnodes.go)", dir, n)
 				}
 			}

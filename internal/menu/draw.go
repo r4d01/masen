@@ -58,13 +58,9 @@ func cut(line string, width int) string {
 	return string(r[:max])
 }
 
-// up moves to the start of the line n lines above.
-func up(n int) string {
-	if n <= 0 {
-		return "\r"
-	}
-	return fmt.Sprintf("\r\x1b[%dA", n)
-}
+// up moves to the start of the line n lines above; n is at least 2 (the title
+// and the hint).
+func up(n int) string { return fmt.Sprintf("\r\x1b[%dA", n) }
 
 // frame is the whole drawing as one string. Unless first, it begins by moving
 // up over the previous frame. Each line is erased to its end and followed by

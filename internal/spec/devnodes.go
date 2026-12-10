@@ -25,6 +25,17 @@ var DevNodes = []DevNode{
 	{"/dev/fd", true}, {"/dev/pts", true}, {"/dev/shm", true},
 }
 
+// IsDevNode reports whether p, a clean absolute path, is a node of DevNodes
+// or below a Subtree node.
+func IsDevNode(p string) bool {
+	for _, n := range DevNodes {
+		if p == n.Path || (n.Subtree && inside(p, n.Path)) {
+			return true
+		}
+	}
+	return false
+}
+
 // typeName describes the type of a file for messages.
 func typeName(m fs.FileMode) string {
 	switch {

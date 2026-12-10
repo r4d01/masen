@@ -69,8 +69,11 @@ func Print(w io.Writer, info Info, color bool) {
 			system = append(system, m)
 		}
 	}
+	var anyDev, anyBlock bool // for the note after the mounts
 	for _, m := range user {
 		p("  %s", userLine(st, m))
+		anyDev = anyDev || m.Device
+		anyBlock = anyBlock || m.Block
 	}
 	if len(home) > 0 {
 		p("  %s  empty writable in-memory home, discarded after the run", Escape(s.Home))
@@ -99,11 +102,6 @@ func Print(w io.Writer, info Info, color bool) {
 		p("  %s  masen itself (ro)", Escape(m.Dest))
 	}
 	p("  fixed private: /tmp /run /dev /proc")
-	var anyDev, anyBlock bool
-	for _, m := range user {
-		anyDev = anyDev || m.Device
-		anyBlock = anyBlock || m.Block
-	}
 	if anyDev {
 		note := devNote
 		if anyBlock {

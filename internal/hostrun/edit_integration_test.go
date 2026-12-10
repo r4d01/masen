@@ -559,6 +559,43 @@ printf '%s' 'allow:
 	}
 }
 
+// signalAtPrompt runs editWith with pipes as stdin and stderr, sends sig once
+// prompt is printed, and returns the exit code and everything printed. Stdin
+// stays open until editWith has returned.
+func (f *editFixture) signalAtPrompt(prompt string, sig os.Signal) (int, string) {
+	f.t.Helper()
+	inR, inW, _ := os.Pipe()
+	errR, errW, _ := os.Pipe()
+	defer inR.Close()
+	defer inW.Close()
+	defer errR.Close()
+	codeCh := make(chan int, 1)
+	go func() { codeCh <- f.run(inR, errW, "p") }()
+
+	var seen strings.Builder
+	buf := make([]byte, 4096)
+	for !strings.Contains(seen.String(), prompt) {
+		errR.SetReadDeadline(time.Now().Add(10 * time.Second))
+		n, err := errR.Read(buf)
+		seen.Write(buf[:n])
+		if err != nil {
+			f.t.Fatalf("no prompt: %v\n%s", err, seen.String())
+		}
+	}
+	<-f.sigReady
+	f.sigch <- sig
+	select {
+	case code := <-codeCh:
+		errW.Close()
+		rest, _ := io.ReadAll(errR)
+		seen.Write(rest)
+		return code, seen.String()
+	case <-time.After(5 * time.Second):
+		f.t.Fatal("editWith did not return at the prompt")
+		return 0, ""
+	}
+}
+
 // Signals at the reopen prompt abort at once, though stdin stays open.
 func TestEditSignalAtPrompt(t *testing.T) {
 	for _, sig := range []syscall.Signal{syscall.SIGINT, syscall.SIGTERM, syscall.SIGQUIT, syscall.SIGHUP} {
@@ -574,35 +611,9 @@ func TestEditSignalAtPrompt(t *testing.T) {
 				}
 				f.use(f.editor(`printf '%s' 'bogus: 1
 ' > "$f"`))
-				inR, inW, _ := os.Pipe()
-				errR, errW, _ := os.Pipe()
-				defer inR.Close()
-				defer errR.Close()
-				codeCh := make(chan int, 1)
-				go func() { codeCh <- f.run(inR, errW, "p") }()
-
-				var seen strings.Builder
-				buf := make([]byte, 4096)
-				for !strings.Contains(seen.String(), "edit again? [y/N] ") {
-					errR.SetReadDeadline(time.Now().Add(10 * time.Second))
-					n, err := errR.Read(buf)
-					seen.Write(buf[:n])
-					if err != nil {
-						t.Fatalf("no prompt: %v\n%s", err, seen.String())
-					}
-				}
-				<-f.sigReady
-				f.sigch <- sig
-				select {
-				case code := <-codeCh:
-					errW.Close()
-					rest, _ := io.ReadAll(errR)
-					seen.Write(rest)
-					wantCode(t, code, 125, seen.String())
-				case <-time.After(5 * time.Second):
-					t.Fatal("editWith did not return at the prompt")
-				}
-				wantIn(t, seen.String(), "masen: received "+signalName(sig)+"; "+f.profilePath+" not changed")
+				code, out := f.signalAtPrompt("edit again? [y/N] ", sig)
+				wantCode(t, code, 125, out)
+				wantIn(t, out, "masen: received "+signalName(sig)+"; "+f.profilePath+" not changed")
 				got, ok := f.profileText()
 				if existing && got != "allow:\n  - old.example\n" || !existing && ok {
 					t.Errorf("profile changed: %q %v", got, ok)
@@ -610,7 +621,6 @@ func TestEditSignalAtPrompt(t *testing.T) {
 				if n := f.tmpEntries(); len(n) != 0 {
 					t.Errorf("TMPDIR not empty: %v", n)
 				}
-				inW.Close()
 			})
 		}
 	}
@@ -687,8 +697,6 @@ exec sleep 30`))
 
 // --- starting text and the menu ---
 
-const claudeRow = "Claude"
-
 // starterEditor records the copy's content into f.rec+".copy" and leaves it.
 func (f *editFixture) starterEditor() {
 	f.use(f.editor(`cp "$f" '` + f.rec + `.copy'`))
@@ -703,15 +711,13 @@ func (f *editFixture) pick(res menu.Result, err error) {
 	f.menuFn = func(string, []string, bool, <-chan os.Signal) (menu.Result, error) { return res, err }
 }
 
-func (f *editFixture) wantNothingCreated(existing bool) {
+// wantNothingCreated checks that TMPDIR is empty and the home folder got no
+// .config.
+func (f *editFixture) wantNothingCreated() {
 	f.t.Helper()
-	if n := f.tmpEntries(); len(n) != 0 {
-		f.t.Errorf("TMPDIR not empty: %v", n)
-	}
-	if !existing {
-		if _, err := os.Stat(filepath.Join(f.home, ".config")); err == nil {
-			f.t.Error("the home folder got a .config")
-		}
+	f.wantNothingCreatedTmp()
+	if _, err := os.Stat(filepath.Join(f.home, ".config")); err == nil {
+		f.t.Error("the home folder got a .config")
 	}
 }
 
@@ -739,7 +745,7 @@ func TestEditTemplateWithoutBothTerminals(t *testing.T) {
 			t.Errorf("%+v: copy is not the template", tc)
 		}
 		wantIn(t, msg, "no changes, "+f.profilePath+" not saved")
-		f.wantNothingCreated(false)
+		f.wantNothingCreated()
 	}
 }
 
@@ -817,7 +823,7 @@ func TestEditMenuNothingSelectedGivesTemplate(t *testing.T) {
 		t.Errorf("asked for the template: %s", msg)
 	}
 	wantIn(t, msg, "no changes, "+f.profilePath+" not saved")
-	f.wantNothingCreated(false)
+	f.wantNothingCreated()
 }
 
 func TestEditMenuCancelled(t *testing.T) {
@@ -831,7 +837,7 @@ func TestEditMenuCancelled(t *testing.T) {
 	if len(f.calls()) != 0 {
 		t.Error("the editor ran")
 	}
-	f.wantNothingCreated(false)
+	f.wantNothingCreated()
 }
 
 func TestEditMenuSignalResult(t *testing.T) {
@@ -842,7 +848,7 @@ func TestEditMenuSignalResult(t *testing.T) {
 	code, msg := f.simple("p", "")
 	wantCode(t, code, 125, msg)
 	wantIn(t, msg, "masen: received SIGTERM; "+f.profilePath+" not changed")
-	f.wantNothingCreated(false)
+	f.wantNothingCreated()
 	if f.stopCalls != 1 {
 		t.Errorf("stopNotify calls = %d", f.stopCalls)
 	}
@@ -856,7 +862,7 @@ func TestEditMenuError(t *testing.T) {
 	code, msg := f.simple("p", "")
 	wantCode(t, code, 125, msg)
 	wantIn(t, msg, "masen: "+os.ErrInvalid.Error()+"; "+f.profilePath+" not changed")
-	f.wantNothingCreated(false)
+	f.wantNothingCreated()
 }
 
 func TestEditExistingNeverCallsMenu(t *testing.T) {
@@ -895,7 +901,7 @@ func TestEditSaveUnchangedAnswers(t *testing.T) {
 			wantIn(t, msg, "saved "+f.profilePath)
 		} else {
 			wantIn(t, msg, "no changes, "+f.profilePath+" not saved")
-			f.wantNothingCreated(false)
+			f.wantNothingCreated()
 		}
 		f.wantNothingCreatedTmp()
 	}
@@ -903,42 +909,14 @@ func TestEditSaveUnchangedAnswers(t *testing.T) {
 
 func TestEditSignalAtSaveUnchangedPrompt(t *testing.T) {
 	f := newEditFixture(t)
-	f.stdinTTY, f.stderrTTY = true, false
+	// Both must be terminals for the menu; the stand-in answers for the pipes.
+	f.stdinTTY, f.stderrTTY = true, true
 	f.pick(menu.Result{Selected: []int{claudeIndex(t)}}, nil)
 	f.starterEditor()
-	inR, inW, _ := os.Pipe()
-	errR, errW, _ := os.Pipe()
-	defer inR.Close()
-	defer inW.Close()
-	defer errR.Close()
-	// Both must be terminals for the menu; the stand-in answers for the
-	// pipes.
-	f.stderrTTY = true
-	codeCh := make(chan int, 1)
-	go func() { codeCh <- f.run(inR, errW, "p") }()
-	var seen strings.Builder
-	buf := make([]byte, 4096)
-	for !strings.Contains(seen.String(), "save it unchanged? [y/N] ") {
-		errR.SetReadDeadline(time.Now().Add(10 * time.Second))
-		n, err := errR.Read(buf)
-		seen.Write(buf[:n])
-		if err != nil {
-			t.Fatalf("no prompt: %v\n%s", err, seen.String())
-		}
-	}
-	<-f.sigReady
-	f.sigch <- syscall.SIGINT
-	select {
-	case code := <-codeCh:
-		errW.Close()
-		rest, _ := io.ReadAll(errR)
-		seen.Write(rest)
-		wantCode(t, code, 125, seen.String())
-	case <-time.After(5 * time.Second):
-		t.Fatal("editWith did not return at the prompt")
-	}
-	wantIn(t, seen.String(), "masen: received SIGINT; "+f.profilePath+" not changed")
-	f.wantNothingCreated(false)
+	code, out := f.signalAtPrompt("save it unchanged? [y/N] ", syscall.SIGINT)
+	wantCode(t, code, 125, out)
+	wantIn(t, out, "masen: received SIGINT; "+f.profilePath+" not changed")
+	f.wantNothingCreated()
 }
 
 func TestEditInvalidStarterThenRestoredAsksAgain(t *testing.T) {

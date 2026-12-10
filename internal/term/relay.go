@@ -73,7 +73,7 @@ func Start(stdin, stdout, stderr *os.File) (*Relay, error) {
 		r.out = stdin
 	}
 
-	master, slave, err := openPTY()
+	master, slave, err := OpenPTY()
 	if err != nil {
 		return nil, err
 	}

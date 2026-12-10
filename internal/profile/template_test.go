@@ -46,14 +46,20 @@ func TestTemplateIsEmptyProfile(t *testing.T) {
 		if len(p.Mounts) != 0 || len(p.Allow) != 0 || len(p.Env) != 0 {
 			t.Errorf("not empty: %+v", p)
 		}
-		var mounts []spec.MountEntry
-		for _, m := range p.Mounts {
-			mounts = append(mounts, spec.MountEntry{Path: m.Path, Mode: spec.Mode(m.Mode)})
-		}
-		if err := spec.Check(mounts, p.Allow, p.Env, "/home/you"); err != nil {
+		if err := specCheck(p); err != nil {
 			t.Errorf("spec.Check: %v", err)
 		}
 	}
+}
+
+// specCheck runs spec.Check on a decoded profile, with /home/you as the home
+// folder.
+func specCheck(p Profile) error {
+	var mounts []spec.MountEntry
+	for _, m := range p.Mounts {
+		mounts = append(mounts, spec.MountEntry{Path: m.Path, Mode: spec.Mode(m.Mode)})
+	}
+	return spec.Check(mounts, p.Allow, p.Env, "/home/you")
 }
 
 func TestTemplateBody(t *testing.T) {

@@ -19,8 +19,7 @@ type decState int
 const (
 	stGround decState = iota
 	stEsc             // after ESC
-	stCSI             // after ESC [
-	stSS3             // after ESC O
+	stSeq             // after ESC [ or ESC O, until the final byte
 )
 
 // Decoder is a small state machine that turns input bytes into keys. It has
@@ -44,15 +43,13 @@ func (d *Decoder) Feed(b byte) (Key, bool) {
 		case 0x1b:
 			// Esc, and the second ESC stays pending.
 			return KeyEsc, true
-		case '[':
-			d.state, d.params = stCSI, false
-		case 'O':
-			d.state, d.params = stSS3, false
+		case '[', 'O':
+			d.state, d.params = stSeq, false
 		default:
 			d.state = stGround // ESC and one other byte: ignored
 		}
 		return keyNone, false
-	case stCSI, stSS3:
+	case stSeq:
 		switch {
 		case b >= 0x40 && b <= 0x7e: // final byte
 			plain := !d.params

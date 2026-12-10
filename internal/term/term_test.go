@@ -28,7 +28,7 @@ func TestStartWithoutTerminalPassesThrough(t *testing.T) {
 }
 
 func TestOpenPTY(t *testing.T) {
-	m, s, err := openPTY()
+	m, s, err := OpenPTY()
 	if err != nil {
 		t.Skipf("no pseudo-terminal available: %v", err)
 	}

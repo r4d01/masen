@@ -204,27 +204,38 @@ func needOverlay(t *testing.T) {
 	}
 }
 
-// withPTY opens a pseudo-terminal and calls fn with its slave side, while a
-// goroutine drains the master side. It returns what the master read.
-func withPTY(t *testing.T, fn func(slave *os.File)) string {
+// openPTY opens a pseudo-terminal pair; both sides are blocking. The caller
+// closes them.
+func openPTY(t *testing.T) (master, slave *os.File) {
 	t.Helper()
 	mfd, err := unix.Open("/dev/ptmx", unix.O_RDWR|unix.O_NOCTTY|unix.O_CLOEXEC, 0)
 	if err != nil {
 		t.Fatalf("open /dev/ptmx: %v", err)
 	}
-	master := os.NewFile(uintptr(mfd), "ptmx")
-	defer master.Close()
+	master = os.NewFile(uintptr(mfd), "ptmx")
 	if err := unix.IoctlSetPointerInt(mfd, unix.TIOCSPTLCK, 0); err != nil {
+		master.Close()
 		t.Fatal(err)
 	}
 	n, err := unix.IoctlGetInt(mfd, unix.TIOCGPTN)
 	if err != nil {
+		master.Close()
 		t.Fatal(err)
 	}
-	slave, err := os.OpenFile("/dev/pts/"+strconv.Itoa(n), os.O_RDWR|unix.O_NOCTTY, 0)
+	slave, err = os.OpenFile("/dev/pts/"+strconv.Itoa(n), os.O_RDWR|unix.O_NOCTTY, 0)
 	if err != nil {
+		master.Close()
 		t.Fatal(err)
 	}
+	return master, slave
+}
+
+// withPTY opens a pseudo-terminal and calls fn with its slave side, while a
+// goroutine drains the master side. It returns what the master read.
+func withPTY(t *testing.T, fn func(slave *os.File)) string {
+	t.Helper()
+	master, slave := openPTY(t)
+	defer master.Close()
 	defer slave.Close()
 	var buf bytes.Buffer
 	done := make(chan struct{})

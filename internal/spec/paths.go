@@ -42,10 +42,8 @@ func refusedReason(dest string) string {
 	case dest == "/etc/ssh/ssh_config":
 		return "masen generates this file"
 	}
-	for _, n := range DevNodes {
-		if dest == n.Path || (n.Subtree && inside(dest, n.Path)) {
-			return "the sandbox's own /dev node, built by bubblewrap"
-		}
+	if IsDevNode(dest) {
+		return "the sandbox's own /dev node, built by bubblewrap"
 	}
 	return ""
 }
