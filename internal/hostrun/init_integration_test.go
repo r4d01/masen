@@ -357,3 +357,194 @@ func TestInitStartersUnchangedDeclinedExitsZero(t *testing.T) {
 	wantIn(t, msg, "masen: starting from Claude", "save it unchanged? [y/N] ", "no changes, "+f.profilePath+" not saved")
 	f.wantNothingCreated()
 }
+
+// --- cloning ---
+
+func (f *editFixture) other(name, text string) {
+	f.t.Helper()
+	dir := filepath.Dir(f.profilePath)
+	if err := os.MkdirAll(dir, 0o700); err != nil {
+		f.t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(dir, name), []byte(text), 0o600); err != nil {
+		f.t.Fatal(err)
+	}
+}
+
+// others writes two valid profiles, one without profileId, one invalid and
+// a claude.yaml.
+func (f *editFixture) others() {
+	f.other("project-aaa.yaml", "profileId: zeta\nallow:\n  - example.com\n")
+	f.other("project-bbb.yaml", "profileId: alpha\nallow:\n  - example.org\n")
+	f.other("project-ccc.yaml", "allow:\n  - example.com\n")
+	f.other("project-ddd.yaml", "bogus: 1\n")
+	f.other("claude.yaml", "profileId: c\n")
+}
+
+func (f *editFixture) wantNoProfile() {
+	f.t.Helper()
+	if _, ok := f.profileText(); ok {
+		f.t.Error("profile was created")
+	}
+	f.wantNothingCreatedTmp()
+}
+
+const leftNote = "masen: not offered for cloning (fails masen's checks or has no profileId): project-ccc.yaml, project-ddd.yaml\n"
+
+func TestInitCloneYes(t *testing.T) {
+	f := newInitFixture(t)
+	f.others()
+	f.pick(menu.Result{Selected: []int{1}}, nil)
+	f.starterEditor()
+	code, msg := f.simple("y\ny\n")
+	wantCode(t, code, 0, msg)
+	wantIn(t, msg, leftNote, "Clone existing? [y/n] ", "masen: cloning zeta\n", "save it unchanged? [y/N] ", "saved "+f.profilePath)
+	if f.menuMode != menu.Single || strings.Join(f.menuRows, ",") != "alpha,zeta" {
+		t.Errorf("mode %v rows %q", f.menuMode, f.menuRows)
+	}
+	if want := "masen: new profile " + f.profilePath + "\nClone (arrows move, Enter picks, Esc cancels):"; f.menuTitle != want {
+		t.Errorf("title = %q", f.menuTitle)
+	}
+	cands, _, err := profile.Candidates(f.home, f.proj)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var zeta profile.Candidate
+	for _, c := range cands {
+		if c.Profile.ID == "zeta" {
+			zeta = c
+		}
+	}
+	if got := f.recordedCopy(); got != string(profile.CloneText(f.proj, zeta)) {
+		t.Errorf("copy = %q", got)
+	}
+	if fi, err := os.Stat(f.profilePath); err != nil || fi.Mode().Perm() != 0o600 {
+		t.Errorf("mode: %v %v", fi, err)
+	}
+}
+
+func TestInitCloneNoUsesStarterMenu(t *testing.T) {
+	f := newInitFixture(t)
+	f.others()
+	f.starterEditor()
+	code, msg := f.simple("N\n")
+	wantCode(t, code, 0, msg)
+	if f.menuCalls != 1 || f.menuMode != menu.Checkbox {
+		t.Errorf("calls %d mode %v", f.menuCalls, f.menuMode)
+	}
+	wantIn(t, msg, leftNote)
+}
+
+func TestInitCloneBadAnswerCancels(t *testing.T) {
+	for _, in := range []string{"\n", "x\n", ""} {
+		f := newInitFixture(t)
+		f.others()
+		f.menuFn = nil
+		code, msg := f.simple(in)
+		wantCode(t, code, 125, msg)
+		wantIn(t, msg, "cancelled; "+f.profilePath+" not changed")
+		f.wantNoProfile()
+		if f.menuCalls != 0 || len(f.calls()) != 0 {
+			t.Errorf("%q: menu or editor ran", in)
+		}
+	}
+}
+
+func TestInitCloneNoCandidateSkipsQuestion(t *testing.T) {
+	f := newInitFixture(t)
+	f.other("project-ccc.yaml", "allow:\n  - example.com\n")
+	f.other("project-ddd.yaml", "bogus: 1\n")
+	f.starterEditor()
+	code, msg := f.simple("")
+	wantCode(t, code, 0, msg)
+	wantIn(t, msg, leftNote)
+	if strings.Contains(msg, "Clone existing?") || f.menuMode != menu.Checkbox || f.menuCalls != 1 {
+		t.Errorf("asked or wrong menu: %s", msg)
+	}
+}
+
+func TestInitCloneSpecCheckFailureLeftOut(t *testing.T) {
+	f := newInitFixture(t)
+	f.other("project-aaa.yaml", "profileId: ok\nallow:\n  - example.com\n")
+	f.other("project-bbb.yaml", "profileId: bad\nmounts:\n  /proc/x: rw\nallow:\n  - example.com\n")
+	f.pick(menu.Result{Selected: []int{0}}, nil)
+	f.starterEditor()
+	code, msg := f.simple("y\nn\n")
+	wantCode(t, code, 0, msg)
+	wantIn(t, msg, "project-bbb.yaml")
+	if strings.Join(f.menuRows, ",") != "ok" {
+		t.Errorf("rows = %q", f.menuRows)
+	}
+}
+
+func TestInitCloneUnchangedDeclined(t *testing.T) {
+	f := newInitFixture(t)
+	f.others()
+	f.pick(menu.Result{Selected: []int{0}}, nil)
+	f.starterEditor()
+	code, msg := f.simple("y\nn\n")
+	wantCode(t, code, 0, msg)
+	wantIn(t, msg, "no changes")
+	f.wantNoProfile()
+}
+
+func TestInitCloneMenuOutcomes(t *testing.T) {
+	for name, tc := range map[string]struct {
+		res  menu.Result
+		err  error
+		want string
+	}{
+		"cancel": {menu.Result{Cancelled: true}, nil, "cancelled; "},
+		"signal": {menu.Result{Signal: syscall.SIGTERM}, nil, "received SIGTERM; "},
+		"error":  {menu.Result{}, os.ErrInvalid, os.ErrInvalid.Error() + "; "},
+	} {
+		f := newInitFixture(t)
+		f.others()
+		f.pick(tc.res, tc.err)
+		code, msg := f.simple("y\n")
+		wantCode(t, code, 125, name+msg)
+		wantIn(t, msg, "masen: "+tc.want+f.profilePath+" not changed")
+		f.wantNoProfile()
+	}
+}
+
+func TestInitCloneReadError(t *testing.T) {
+	if os.Geteuid() == 0 {
+		t.Skip("root reads everything")
+	}
+	f := newInitFixture(t)
+	f.others()
+	dir := filepath.Dir(f.profilePath)
+	os.Chmod(dir, 0o100)
+	defer os.Chmod(dir, 0o700)
+	code, msg := f.simple("y\n")
+	wantCode(t, code, 125, msg)
+	wantIn(t, msg, "not changed")
+}
+
+func TestInitCloneSignalAtQuestion(t *testing.T) {
+	f := newInitFixture(t)
+	f.others()
+	f.menuFn = nil
+	code, out := f.signalAtPrompt("Clone existing? [y/n] ", syscall.SIGINT)
+	wantCode(t, code, 125, out)
+	wantIn(t, out, "masen: received SIGINT; "+f.profilePath+" not changed")
+	f.wantNoProfile()
+}
+
+func TestInitCloneWithOverwrite(t *testing.T) {
+	f := newInitFixture(t)
+	f.existing(oldText)
+	f.others()
+	f.pick(menu.Result{Selected: []int{0}}, nil)
+	f.starterEditor()
+	code, msg := f.simple("y\ny\nn\n")
+	wantCode(t, code, 0, msg)
+	wantIn(t, msg, "Continue? [y/N] ", "Clone existing? [y/n] ")
+	if strings.Join(f.menuRows, ",") != "alpha,zeta" {
+		t.Errorf("rows = %q", f.menuRows)
+	}
+	if got, _ := f.profileText(); got != oldText {
+		t.Errorf("profile = %q", got)
+	}
+}
