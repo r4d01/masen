@@ -164,5 +164,6 @@ func TestSymlinkChainLoopAndDangling(t *testing.T) {
 	f.link("/home/u/d1", "/home/u/d2")
 	f.link("/home/u/d2", "/home/u/gone")
 	_, err = f.build([]MountEntry{me("~/d1", ModeRO)}, nil)
-	wantErr(t, err, `mount "~/d1"`, "/home/u/gone does not exist")
+	wantErr(t, err, `mount "~/d1"`, "/home/u/gone does not exist",
+		"create it (for a folder: mkdir -p /home/u/d1) or remove the entry")
 }

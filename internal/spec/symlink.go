@@ -16,6 +16,11 @@ type link struct {
 	target string
 }
 
+// notExistError reports a missing component of a configured path.
+type notExistError string
+
+func (e notExistError) Error() string { return string(e) + " does not exist" }
+
 // maxLinks is the number of symlinks one resolution may follow (as Linux).
 const maxLinks = 40
 
@@ -60,7 +65,7 @@ func resolve(f fsys, p string) (string, fs.FileInfo, []link, error) {
 		fi, err := f.Lstat(next)
 		if err != nil {
 			if os.IsNotExist(err) {
-				return "", nil, nil, fmt.Errorf("%s does not exist", next)
+				return "", nil, nil, notExistError(next)
 			}
 			return "", nil, nil, err
 		}
