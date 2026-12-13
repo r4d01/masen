@@ -2,7 +2,7 @@ package hostrun
 
 import (
 	"bytes"
-	"io"
+	"errors"
 	"os"
 	"path/filepath"
 	"strings"
@@ -59,7 +59,7 @@ func newEnv(t *testing.T) *env {
 		run:          func(c runConfig) int { e.runs = append(e.runs, c); return 7 },
 		edit:         func(c editConfig) int { e.edits = append(e.edits, c); return 9 },
 		initProfile:  func(c editConfig) int { e.inits = append(e.inits, c); return 9 },
-		create:       func(c editConfig, _, _ io.Writer) int { e.creates = append(e.creates, c); return 9 },
+		create:       func(c editConfig) int { e.creates = append(e.creates, c); return 9 },
 	}
 	return e
 }
@@ -155,6 +155,15 @@ func TestDryRunRefusal(t *testing.T) {
 	e := newEnv(t)
 	e.d.physicalCwd = func() (string, error) { return e.home, nil }
 	e.wantErr(t, e.main("--dry-run", "true"), e.home, "project folder")
+}
+
+func TestMainFailEscapesError(t *testing.T) {
+	e := newEnv(t)
+	e.d.physicalCwd = func() (string, error) { return "", errors.New("bad \x1b[31m") }
+	e.wantErr(t, e.main("true"), `masen: cannot find the current folder: bad \x1b[31m`+"\n")
+	if strings.Contains(e.errb.String(), "\x1b") {
+		t.Errorf("raw escape in %q", e.errb.String())
+	}
 }
 
 func TestUnsafeCwd(t *testing.T) {

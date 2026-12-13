@@ -29,7 +29,9 @@ func createFixture(t *testing.T) (home, cwd string) {
 
 func realCreate(home, cwd string) (int, string, string) {
 	var o, e bytes.Buffer
-	code := create(editConfig{Home: home, Cwd: cwd}, &o, &e)
+	env := defaultCreateEnv()
+	env.stdout, env.stderr = &o, &e
+	code := createWith(editConfig{Home: home, Cwd: cwd}, env)
 	return code, o.String(), e.String()
 }
 

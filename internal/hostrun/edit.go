@@ -1,8 +1,6 @@
 package hostrun
 
 import (
-	"fmt"
-
 	"github.com/r4d01/masen/internal/profile"
 	"github.com/r4d01/masen/internal/summary"
 )
@@ -21,12 +19,10 @@ func edit(cfg editConfig) int {
 func editWith(cfg editConfig, env editEnv) int {
 	orig, err := profile.ReadForEdit(cfg.Home, cfg.Cwd)
 	if err != nil {
-		fmt.Fprintf(env.stderr, "masen: %s\n", summary.Escape(err.Error()))
-		return 125
+		return failf(env.stderr, "%s", summary.Escape(err.Error()))
 	}
 	if !orig.Exists {
-		fmt.Fprintf(env.stderr, "masen: no profile for %s; run masen --init\n", summary.Escape(cfg.Cwd))
-		return 125
+		return failf(env.stderr, "no profile for %s; run masen --init", summary.Escape(cfg.Cwd))
 	}
 	s, stop := newSession(cfg, env, orig)
 	defer stop()

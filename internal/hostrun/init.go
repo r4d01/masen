@@ -20,17 +20,14 @@ func initProfile(cfg editConfig) int {
 func initWith(cfg editConfig, env editEnv) int {
 	path, err := profile.Path(cfg.Home, cfg.Cwd)
 	if err != nil {
-		fmt.Fprintf(env.stderr, "masen: %s\n", summary.Escape(err.Error()))
-		return 125
+		return failf(env.stderr, "%s", summary.Escape(err.Error()))
 	}
 	if !env.isTerminal(env.stdin) || !env.isTerminal(env.stderr) {
-		fmt.Fprintf(env.stderr, "masen: --init needs a terminal; %s not changed\n", summary.Escape(path))
-		return 125
+		return failf(env.stderr, "--init needs a terminal; %s not changed", summary.Escape(path))
 	}
 	orig, err := profile.ReadForEdit(cfg.Home, cfg.Cwd)
 	if err != nil {
-		fmt.Fprintf(env.stderr, "masen: %s\n", summary.Escape(err.Error()))
-		return 125
+		return failf(env.stderr, "%s", summary.Escape(err.Error()))
 	}
 	s, stop := newSession(cfg, env, orig)
 	defer stop()
@@ -41,15 +38,13 @@ func initWith(cfg editConfig, env editEnv) int {
 			return s.abort(sig)
 		}
 		if !yes(line) {
-			s.say("%s not changed", summary.Escape(path))
-			return 125
+			return failf(s.env.stderr, "%s not changed", summary.Escape(path))
 		}
 	}
 
 	cands, left, err := profile.Candidates(cfg.Home, cfg.Cwd)
 	if err != nil {
-		s.say("%s; %s not changed", summary.Escape(err.Error()), summary.Escape(path))
-		return 125
+		return failf(s.env.stderr, "%s; %s not changed", summary.Escape(err.Error()), summary.Escape(path))
 	}
 	kept := cands[:0]
 	for _, c := range cands {
@@ -79,8 +74,7 @@ func initWith(cfg editConfig, env editEnv) int {
 		}
 		clone, ok := cloneAnswer(line)
 		if !ok {
-			s.say("cancelled; %s not changed", summary.Escape(path))
-			return 125
+			return failf(s.env.stderr, "cancelled; %s not changed", summary.Escape(path))
 		}
 		if clone {
 			if sig, ok := s.pending(); ok {
@@ -122,13 +116,11 @@ func initWith(cfg editConfig, env editEnv) int {
 func (s *session) menuOutcome(res menu.Result, err error, path string) (code int, done bool) {
 	switch {
 	case err != nil:
-		s.say("%s; %s not changed", summary.Escape(err.Error()), summary.Escape(path))
-		return 125, true
+		return failf(s.env.stderr, "%s; %s not changed", summary.Escape(err.Error()), summary.Escape(path)), true
 	case res.Signal != nil:
 		return s.abort(res.Signal), true
 	case res.Cancelled:
-		s.say("cancelled; %s not changed", summary.Escape(path))
-		return 125, true
+		return failf(s.env.stderr, "cancelled; %s not changed", summary.Escape(path)), true
 	}
 	return 0, false
 }

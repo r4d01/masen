@@ -48,13 +48,13 @@ func newSession(cfg editConfig, env editEnv, orig profile.Original) (s *session,
 	return s, func() { env.stopNotify(s.sigs) }
 }
 
+// say prints a masen line that doesn't end the command.
 func (s *session) say(format string, a ...any) {
 	fmt.Fprintf(s.env.stderr, "masen: "+format+"\n", a...)
 }
 
 func (s *session) abort(sig os.Signal) int {
-	s.say("received %s; %s not changed", signalName(sig), summary.Escape(s.orig.Path))
-	return 125
+	return failf(s.env.stderr, "received %s; %s not changed", signalName(sig), summary.Escape(s.orig.Path))
 }
 
 // pending returns a signal that arrived at a step boundary.
@@ -114,8 +114,7 @@ const (
 func (s *session) edit(initial []byte, from origin) int {
 	dir, err := os.MkdirTemp("", "masen-edit-")
 	if err != nil {
-		s.say("cannot create the editing folder: %s", summary.Escape(err.Error()))
-		return 125
+		return failf(s.env.stderr, "cannot create the editing folder: %s", summary.Escape(err.Error()))
 	}
 	keep := false
 
@@ -130,8 +129,7 @@ func (s *session) edit(initial []byte, from origin) int {
 
 	copyPath := filepath.Join(dir, filepath.Base(s.orig.Path))
 	if err := writeCopy(copyPath, initial); err != nil {
-		s.say("cannot write the editing copy: %s", summary.Escape(err.Error()))
-		return 125
+		return failf(s.env.stderr, "cannot write the editing copy: %s", summary.Escape(err.Error()))
 	}
 
 	for {
@@ -163,11 +161,9 @@ func (s *session) runEditor(copyPath string) (code int, f flow) {
 	found, err := s.env.lookPath(argv[0])
 	if err != nil {
 		if source == "default" {
-			s.say("editor %q (default) not found: install it or set VISUAL or EDITOR", argv[0])
-		} else {
-			s.say("editor %q (from %s) not found: install it or set VISUAL or EDITOR", argv[0], source)
+			return failf(s.env.stderr, "editor %q (default) not found: install it or set VISUAL or EDITOR", argv[0]), finish
 		}
-		return 125, finish
+		return failf(s.env.stderr, "editor %q (from %s) not found: install it or set VISUAL or EDITOR", argv[0], source), finish
 	}
 	cmd := &exec.Cmd{
 		Path:   found,
@@ -177,16 +173,14 @@ func (s *session) runEditor(copyPath string) (code int, f flow) {
 		Stderr: s.env.stderr,
 	}
 	if err := cmd.Start(); err != nil {
-		s.say("cannot start editor %q: %s", argv[0], summary.Escape(err.Error()))
-		return 125, finish
+		return failf(s.env.stderr, "cannot start editor %q: %s", argv[0], summary.Escape(err.Error())), finish
 	}
 	got, status := waitEditor(cmd, s.sigs)
 	if got != nil {
 		return s.abort(got), finish
 	}
 	if status != 0 {
-		s.say("editor exited with status %d; %s not changed", status, summary.Escape(s.orig.Path))
-		return 125, finish
+		return failf(s.env.stderr, "editor exited with status %d; %s not changed", status, summary.Escape(s.orig.Path)), finish
 	}
 	return 0, proceed
 }
@@ -200,8 +194,7 @@ func (s *session) readResult(copyPath string, initial []byte, from origin) (data
 	}
 	data, err := readCopy(copyPath)
 	if err != nil {
-		s.say("%s; %s not changed", summary.Escape(err.Error()), summary.Escape(s.orig.Path))
-		return nil, 125, finish
+		return nil, failf(s.env.stderr, "%s; %s not changed", summary.Escape(err.Error()), summary.Escape(s.orig.Path)), finish
 	}
 	if !bytes.Equal(data, initial) {
 		return data, 0, proceed
@@ -264,11 +257,9 @@ func (s *session) save(data []byte, copyPath string) (code int, kept bool) {
 		fmt.Fprintf(s.env.stderr, "saved %s\n", summary.Escape(s.orig.Path))
 		return 0, false
 	case errors.As(err, &conflict):
-		s.say("%s changed while you were editing; your text is in %s", summary.Escape(s.orig.Path), summary.Escape(copyPath))
-		return 125, true
+		return failf(s.env.stderr, "%s changed while you were editing; your text is in %s", summary.Escape(s.orig.Path), summary.Escape(copyPath)), true
 	default:
-		s.say("%s", summary.Escape(err.Error()))
-		return 125, false
+		return failf(s.env.stderr, "%s", summary.Escape(err.Error())), false
 	}
 }
 

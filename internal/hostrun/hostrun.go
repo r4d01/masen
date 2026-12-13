@@ -31,7 +31,7 @@ type deps struct {
 	run              func(runConfig) int
 	edit             func(editConfig) int
 	initProfile      func(editConfig) int
-	create           func(editConfig, io.Writer, io.Writer) int
+	create           func(editConfig) int
 }
 
 // Main runs the role and returns the exit code.
@@ -59,13 +59,19 @@ func Main(args []string) int {
 	})
 }
 
+// failf prints a masen error line and returns the exit code 125. Callers
+// escape the values that come from the profile, the file system or errors.
+func failf(w io.Writer, format string, a ...any) int {
+	fmt.Fprintf(w, "masen: "+format+"\n", a...)
+	return 125
+}
+
 func main(args []string, d deps) int {
 	if len(args) == 0 {
 		args = []string{"masen"}
 	}
 	fail := func(err error) int {
-		fmt.Fprintf(d.stderr, "masen: %v\n", err)
-		return 125
+		return failf(d.stderr, "%s", summary.Escape(err.Error()))
 	}
 
 	opts, err := parseFlags(args[1:])
@@ -94,7 +100,7 @@ func main(args []string, d deps) int {
 	case opts.init:
 		return d.initProfile(cfg)
 	case opts.create:
-		return d.create(cfg, d.stdout, d.stderr)
+		return d.create(cfg)
 	case opts.edit:
 		return d.edit(cfg)
 	}
