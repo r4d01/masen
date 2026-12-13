@@ -19,7 +19,7 @@ func TestCheckTarget(t *testing.T) {
 			t.Errorf("%v: %v", g, err)
 		}
 	}
-	bad := [][2]string{{"", "22"}, {"a b", "22"}, {"a\r\nb", "22"}, {"a\x00", "22"}, {"h", "0"}, {"h", "65536"}, {"h", "x"}, {"h", "+22"}, {"h", ""}}
+	bad := [][2]string{{"", "22"}, {"a b", "22"}, {"a\r\nb", "22"}, {"a\x00", "22"}, {"h", "0"}, {"h", "65536"}, {"h", "x"}, {"h", "+22"}, {"h", "+1"}, {"h", "-1"}, {"h", " 1"}, {"h", ""}}
 	for _, b := range bad {
 		if err := checkTarget(b[0], b[1]); err == nil {
 			t.Errorf("%v: expected error", b)

@@ -92,19 +92,21 @@ func checkTarget(host, port string) error {
 			return fmt.Errorf("invalid host")
 		}
 	}
-	n, err := strconv.Atoi(port)
-	if err != nil || n < 1 || n > 65535 {
-		return fmt.Errorf("invalid port")
-	}
+	// Atoi alone would accept a sign, so check for digits first.
 	for _, c := range port {
 		if c < '0' || c > '9' {
 			return fmt.Errorf("invalid port")
 		}
 	}
+	n, err := strconv.Atoi(port)
+	if err != nil || n < 1 || n > 65535 {
+		return fmt.Errorf("invalid port")
+	}
 	return nil
 }
 
-// escape replaces non-printable ASCII bytes with \xNN.
+// escape replaces non-printable ASCII bytes with \xNN. It is a smaller copy
+// of summary.Escape, because connect does not import summary.
 func escape(s string) string {
 	var b strings.Builder
 	for i := 0; i < len(s); i++ {
