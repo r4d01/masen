@@ -11,8 +11,6 @@ import (
 	"syscall"
 	"time"
 
-	"golang.org/x/sys/unix"
-
 	"github.com/r4d01/masen/internal/control"
 	"github.com/r4d01/masen/internal/proxy"
 	"github.com/r4d01/masen/internal/spec"
@@ -120,26 +118,18 @@ func runWith(cfg runConfig, env runEnv) (code int) {
 		return fail(startErr)
 	}
 
-	fwdDone := make(chan struct{})
-	fwdStopped := make(chan struct{})
-	go func() {
-		defer close(fwdStopped)
-		for {
-			select {
-			case s := <-sigs:
-				if us, ok := s.(syscall.Signal); ok {
-					_ = l.SendSignal(unix.Signal(us))
-				}
-			case <-fwdDone:
-				return
+	waited := wait(&cmd)
+forward:
+	for {
+		select {
+		case s := <-sigs:
+			if sig, ok := s.(syscall.Signal); ok {
+				_ = l.SendSignal(sig)
 			}
+		case <-waited:
+			break forward
 		}
-	}()
-
-	waitErr := cmd.Wait()
-	close(fwdDone)
-	<-fwdStopped
-	_ = waitErr // the status comes from ProcessState
+	}
 
 	timer := time.NewTimer(doneWait)
 	select {
@@ -173,7 +163,7 @@ func runWith(cfg runConfig, env runEnv) (code int) {
 		fmt.Fprintf(env.stderr, "masen: the sandbox setup failed (bubblewrap exited with %s before the program started)\n", describe(state))
 		return 125
 	}
-	return exitCode(state, started)
+	return statusCode(state)
 }
 
 func describe(state *os.ProcessState) string {
@@ -181,18 +171,6 @@ func describe(state *os.ProcessState) string {
 		return fmt.Sprintf("signal %d", int(ws.Signal()))
 	}
 	return fmt.Sprintf("status %d", state.ExitCode())
-}
-
-// exitCode is masen's exit code: 125 if the sandbox never started, else the
-// status of bwrap (128+N if it was killed by signal N).
-func exitCode(state *os.ProcessState, started bool) int {
-	if !started {
-		return 125
-	}
-	if ws, ok := state.Sys().(syscall.WaitStatus); ok && ws.Signaled() {
-		return 128 + int(ws.Signal())
-	}
-	return state.ExitCode()
 }
 
 // connRefusedReason describes the control listener's refusals.

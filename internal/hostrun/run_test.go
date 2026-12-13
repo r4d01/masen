@@ -5,7 +5,6 @@ import (
 	"io"
 	"net"
 	"os"
-	"os/exec"
 	"os/signal"
 	"strings"
 	"testing"
@@ -82,28 +81,6 @@ func TestToSummaryCapWithoutControl(t *testing.T) {
 	got, others := toSummary(proxyList(100), 0, 0)
 	if len(got) != 100 || others != 0 {
 		t.Errorf("len %d others %d", len(got), others)
-	}
-}
-
-func finished(t *testing.T, script string) *os.ProcessState {
-	t.Helper()
-	cmd := exec.Command("sh", "-c", script)
-	_ = cmd.Run()
-	return cmd.ProcessState
-}
-
-func TestExitCode(t *testing.T) {
-	if c := exitCode(finished(t, "exit 42"), true); c != 42 {
-		t.Errorf("exit 42 = %d", c)
-	}
-	if c := exitCode(finished(t, "exit 0"), true); c != 0 {
-		t.Errorf("exit 0 = %d", c)
-	}
-	if c := exitCode(finished(t, "kill -9 $$"), true); c != 137 {
-		t.Errorf("killed by 9 = %d", c)
-	}
-	if c := exitCode(finished(t, "exit 3"), false); c != 125 {
-		t.Errorf("not started = %d", c)
 	}
 }
 
