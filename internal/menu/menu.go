@@ -11,9 +11,9 @@ package menu
 
 import (
 	"errors"
+	"fmt"
 	"io"
 	"os"
-	"sync"
 
 	"golang.org/x/sys/unix"
 	"golang.org/x/term"
@@ -57,31 +57,29 @@ func Run(in, out *os.File, mode Mode, title string, rows []string, color bool, s
 		_ = term.Restore(infd, saved)
 	}()
 
-	var p [2]int
-	if err := unix.Pipe2(p[:], unix.O_CLOEXEC); err != nil {
+	wake, err := newWakePipe()
+	if err != nil {
 		return Result{}, err
 	}
 	got := make(chan os.Signal, 1)
 	done := make(chan struct{})
-	var wg sync.WaitGroup
-	wg.Add(1)
+	stopped := make(chan struct{})
 	go func() {
-		defer wg.Done()
+		defer close(stopped)
 		select {
 		case s, ok := <-signals:
 			if !ok {
 				return
 			}
 			got <- s
-			_, _ = unix.Write(p[1], []byte{1})
+			wake.Wake()
 		case <-done:
 		}
 	}()
 	defer func() {
 		close(done)
-		wg.Wait()
-		_ = unix.Close(p[0])
-		_ = unix.Close(p[1])
+		<-stopped
+		wake.Close()
 	}()
 
 	st := newState(len(rows))
@@ -91,7 +89,7 @@ func Run(in, out *os.File, mode Mode, title string, rows []string, color bool, s
 		}
 		return 80
 	}
-	if _, err := out.WriteString(frame(title, rows, st, mode, width(), color, true)); err != nil {
+	if _, err := out.WriteString(frame(title, rows, st, frameOpts{mode: mode, width: width(), color: color})); err != nil {
 		return Result{}, err
 	}
 	finish := func() error {
@@ -100,7 +98,7 @@ func Run(in, out *os.File, mode Mode, title string, rows []string, color bool, s
 	}
 
 	var dec Decoder
-	fds := []unix.PollFd{{Fd: int32(infd), Events: unix.POLLIN}, {Fd: int32(p[0]), Events: unix.POLLIN}}
+	fds := []unix.PollFd{{Fd: int32(infd), Events: unix.POLLIN}, {Fd: int32(wake.Fd()), Events: unix.POLLIN}}
 	buf := make([]byte, 32)
 	for {
 		timeout := -1
@@ -109,7 +107,7 @@ func Run(in, out *os.File, mode Mode, title string, rows []string, color bool, s
 		}
 		fds[0].Revents, fds[1].Revents = 0, 0
 		n, err := unix.Poll(fds, timeout)
-		if err == unix.EINTR {
+		if errors.Is(err, unix.EINTR) {
 			continue
 		}
 		if err != nil {
@@ -129,12 +127,12 @@ func Run(in, out *os.File, mode Mode, title string, rows []string, color bool, s
 		case fds[0].Revents&(unix.POLLIN|unix.POLLHUP|unix.POLLERR) != 0:
 			m, err := unix.Read(infd, buf)
 			switch {
-			case err == unix.EINTR || err == unix.EAGAIN:
-			case err == unix.EIO || (err == nil && m == 0):
+			case errors.Is(err, unix.EINTR) || errors.Is(err, unix.EAGAIN):
+			case errors.Is(err, unix.EIO) || (err == nil && m == 0):
 				// The other end of a pseudo-terminal closed, or end of file.
 				eof = true
 			case err != nil:
-				return Result{}, errors.New("read: " + err.Error())
+				return Result{}, fmt.Errorf("read: %w", err)
 			}
 			for _, b := range buf[:max(m, 0)] {
 				if k, ok := dec.Feed(b); ok {
@@ -154,7 +152,7 @@ func Run(in, out *os.File, mode Mode, title string, rows []string, color bool, s
 				return Result{Cancelled: true}, finish()
 			}
 			st.apply(k, mode)
-			if _, err := out.WriteString(frame(title, rows, st, mode, width(), color, false)); err != nil {
+			if _, err := out.WriteString(frame(title, rows, st, frameOpts{mode: mode, width: width(), color: color, redraw: true})); err != nil {
 				return Result{}, err
 			}
 		}
