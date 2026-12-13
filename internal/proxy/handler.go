@@ -24,6 +24,12 @@ const (
 
 type checkedKey struct{}
 
+// checkedFrom returns what ServeHTTP stored in ctx for the request.
+func checkedFrom(ctx context.Context) (*checked, bool) {
+	c, ok := ctx.Value(checkedKey{}).(*checked)
+	return c, ok && c != nil
+}
+
 // checked is what the allowlist and address checks produced for a request.
 type checked struct {
 	host  string
@@ -38,60 +44,72 @@ func clip(s string) string {
 	return s
 }
 
-// refuse answers 403 and records the refusal.
-func (p *Proxy) refuse(w http.ResponseWriter, r *http.Request, host string, port int, reason string) {
-	host = clip(host)
-	p.refusals.add(clip(r.Method), host, port, reason)
-	http.Error(w, "masen: "+reason, http.StatusForbidden)
-}
-
-func (p *Proxy) ServeHTTP(w http.ResponseWriter, r *http.Request) {
-	var host string
-	var port int
+// target returns the host and port a request asks for. A non-empty reason
+// means the request is malformed or unsupported and must be refused; host is
+// then whatever could be read of it.
+func target(r *http.Request) (host string, port int, reason string) {
 	if r.Method == http.MethodConnect {
 		h, ps, err := net.SplitHostPort(r.Host)
 		if err != nil {
-			p.refuse(w, r, r.Host, 0, "CONNECT needs host:port")
-			return
+			return r.Host, 0, "CONNECT needs host:port"
 		}
-		pn, err := strconv.Atoi(ps)
-		if err != nil || pn < 1 || pn > 65535 {
-			p.refuse(w, r, h, 0, "invalid port")
-			return
+		port, ok := parsePort(ps)
+		if !ok {
+			return h, 0, "invalid port"
 		}
-		host, port = h, pn
-	} else {
-		u := r.URL
-		if u.Scheme != "http" || u.Host == "" {
-			p.refuse(w, r, r.Host, 0, "only absolute http:// requests and CONNECT are supported")
-			return
+		return h, port, ""
+	}
+	u := r.URL
+	if u.Scheme != "http" || u.Host == "" {
+		return r.Host, 0, "only absolute http:// requests and CONNECT are supported"
+	}
+	if ps := u.Port(); ps != "" {
+		port, ok := parsePort(ps)
+		if !ok {
+			return u.Hostname(), 0, "invalid port"
 		}
-		host, port = u.Hostname(), 80
-		if ps := u.Port(); ps != "" {
-			pn, err := strconv.Atoi(ps)
-			if err != nil || pn < 1 || pn > 65535 {
-				p.refuse(w, r, host, 0, "invalid port")
-				return
-			}
-			port = pn
-		}
+		return u.Hostname(), port, ""
+	}
+	return u.Hostname(), 80, ""
+}
+
+func parsePort(s string) (int, bool) {
+	n, err := strconv.Atoi(s)
+	return n, err == nil && n >= 1 && n <= 65535
+}
+
+// refuse answers 403 and records the refusal.
+func (p *Proxy) refuse(w http.ResponseWriter, method, host string, port int, reason string) {
+	host = clip(host)
+	p.refusals.add(clip(method), host, port, reason)
+	http.Error(w, "masen: "+reason, http.StatusForbidden)
+}
+
+// ServeHTTP checks a request against the allowlist and the address filter,
+// then tunnels a CONNECT or forwards a plain HTTP request. Every refusal is
+// recorded; nothing is resolved before the allowlist has passed.
+func (p *Proxy) ServeHTTP(w http.ResponseWriter, r *http.Request) {
+	host, port, reason := target(r)
+	if reason != "" {
+		p.refuse(w, r.Method, host, 0, reason)
+		return
 	}
 	host = strings.TrimSuffix(strings.ToLower(host), ".")
 
 	// The allowlist comes first: nothing is resolved before this passes.
 	entry, ok := p.match(r.Method, host, port)
 	if !ok {
-		p.refuse(w, r, host, port, fmt.Sprintf("%s:%d is not allowed", strconv.Quote(clip(host)), port))
+		p.refuse(w, r.Method, host, port, fmt.Sprintf("%s:%d is not allowed", strconv.Quote(clip(host)), port))
 		return
 	}
 
 	addrs, err := p.addresses(r.Context(), host, entry)
 	if err != nil {
-		p.badGateway(w, err)
+		badGateway(w, err)
 		return
 	}
 	if len(addrs) == 0 {
-		p.refuse(w, r, host, port, fmt.Sprintf("%s resolves only to refused addresses", strconv.Quote(clip(host))))
+		p.refuse(w, r.Method, host, port, fmt.Sprintf("%s resolves only to refused addresses", strconv.Quote(clip(host))))
 		return
 	}
 	c := &checked{host: host, port: port, addrs: addrs}
@@ -146,7 +164,7 @@ func (p *Proxy) addresses(ctx context.Context, host string, e spec.AllowEntry) (
 	return out, nil
 }
 
-func (p *Proxy) badGateway(w http.ResponseWriter, err error) {
+func badGateway(w http.ResponseWriter, err error) {
 	http.Error(w, "masen: "+err.Error(), http.StatusBadGateway)
 }
 
@@ -207,6 +225,9 @@ func (p *Proxy) connect(w http.ResponseWriter, r *http.Request, c *checked) {
 		}
 	}
 	done := make(chan struct{}, 2)
+	// Unlike the sandbox's relay, a failed copy closes both ends: the
+	// tunnel is tracked, and a half-open one would hold the other pipe's
+	// goroutine and the connections until the peer gives up.
 	pipe := func(dst, src net.Conn) {
 		_, err := io.Copy(dst, src)
 		if cw, ok := dst.(closeWriter); ok && err == nil {
@@ -228,8 +249,8 @@ func newReverseProxy() *httputil.ReverseProxy {
 		Proxy:             nil,
 		DisableKeepAlives: true,
 		DialContext: func(ctx context.Context, network, addr string) (net.Conn, error) {
-			c, _ := ctx.Value(checkedKey{}).(*checked)
-			if c == nil {
+			c, ok := checkedFrom(ctx)
+			if !ok {
 				return nil, errors.New("no checked address")
 			}
 			return dial(ctx, c)
@@ -239,7 +260,12 @@ func newReverseProxy() *httputil.ReverseProxy {
 		Transport:     tr,
 		FlushInterval: -1,
 		Rewrite: func(pr *httputil.ProxyRequest) {
-			c := pr.In.Context().Value(checkedKey{}).(*checked)
+			c, ok := checkedFrom(pr.In.Context())
+			if !ok {
+				// Without a host the transport fails the request.
+				pr.Out.URL.Host = ""
+				return
+			}
 			h := c.host
 			if strings.Contains(h, ":") {
 				h = "[" + h + "]"
