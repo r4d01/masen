@@ -2,20 +2,16 @@ package summary
 
 import (
 	"bytes"
-	"os"
 	"strings"
 	"testing"
 
 	"github.com/r4d01/masen/internal/spec"
 )
 
-func TestWarningMatchesVision(t *testing.T) {
-	b, err := os.ReadFile("../../docs/VISION.md")
-	if err != nil {
-		t.Fatal(err)
-	}
-	if !strings.Contains(string(b), `"`+Warning+`"`) {
-		t.Fatal("Warning differs from docs/VISION.md")
+func TestWarningText(t *testing.T) {
+	const want = "DO NOT MOUNT SENSITIVE DATA YOU DON'T WANT TO SHARE WITH THE AGENT. DO NOT MOUNT FOLDERS WITH LINKS TO SENSITIVE DATA."
+	if Warning != want {
+		t.Fatalf("Warning = %q, want %q", Warning, want)
 	}
 }
 

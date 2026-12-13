@@ -3,10 +3,10 @@
 // only reads the host file system (Lstat, Readlink, EvalSymlinks, Glob) and
 // imports nothing but the standard library.
 //
-// The architecture describes Build(profile, cliMounts, cwd, env); here the
-// arguments are grouped in one Input struct. Input declares its own plain
-// value types, so spec does not import internal/profile; hostrun maps the
-// profile's data into Input.
+// Build takes one Input struct that groups the profile data, the --mount
+// entries, the current folder and the environment. Input declares its own
+// plain value types, so spec does not import internal/profile; hostrun maps
+// the profile's data into Input.
 //
 // The private /tmp and /run, the minimal /dev and the new /proc are fixed
 // parts of the sandbox and do not appear in Spec.Mounts. The default home
