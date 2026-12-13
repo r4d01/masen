@@ -2,7 +2,179 @@
 
 ## Open features
 
-None. Every feature is merged, verified and closed (see *Decisions*). The next plan id is 056.
+### P1
+
+#### 056-profile-per-folder-id
+- **Status:** to do
+- **Depends on:** none
+- **Touches:** internal/profile/ (location.go, load.go, profile.go, edit.go, template.go, starter.go and their tests; not clone.go), internal/hostrun/flags.go, internal/hostrun/flags_test.go, internal/hostrun/hostrun.go, internal/hostrun/hostrun_test.go, internal/hostrun/edit.go, internal/hostrun/edit_test.go, internal/hostrun/edit_integration_test.go, internal/hostrun/run_integration_test.go, internal/hostrun/init.go (new, stub), internal/hostrun/create.go (new, stub), e2e/harness_test.go, e2e/filesystem_test.go, e2e/network_test.go, e2e/process_test.go, e2e/refusals_test.go, e2e/edit_test.go, e2e/starters_test.go, README.md (only the `profileId` line in the two agent `yaml` blocks)
+- **Goal:** One profile per folder with a required, one-line `profileId`. Named profiles and `--profile` are removed; `--init` and `--create` are parsed with their usage rules and dispatched to stubs, so later features fill in their bodies without touching `hostrun.go` or `flags.go`.
+- **Acceptance criteria:**
+  - `profile` has no named profiles: `FileName(physicalCwd)` (`project-<32 hex>.yaml`), `Path(home, physicalCwd)`, `Dir(home)`, `Load(home, physicalCwd)`, `ReadForEdit(home, physicalCwd)`. A missing profile gives `Found` false (or `Exists` false) and the expected path. Other files in the folder (`claude.yaml`) are never read.
+  - `Parse` returns `ID`, `IDLine` and `IDComment`. Missing, null or empty `profileId` is `ErrNoProfileID` (wrapped). `Load` turns it into a `*Refusal` naming the file, with the fix `add profileId: "<folder>" to <file>` (folder with `strconv.Quote`). Every one-line and multi-line case listed in the Unit scope (`profileId` in `Parse`) behaves as specified, with the error `profileId must be on one line, e.g. profileId: "/home/you/src/x"`.
+  - `Template(physicalCwd)` and `StarterText(physicalCwd, picked)` have the header without a name, the `profileId` comment and line (`profileId: <strconv.Quote(folder)>`), and the template body text of the architecture ("Everything below is commented out ..."). The template decodes to a profile with only `ID` set and passes `spec.Check`; the `profileId` line round-trips for folders with `: `, `#`, quotes, a backslash, a newline and non-ASCII characters. Every starter combination still decodes and passes `spec.Check`.
+  - `ReadForEdit` returns an existing profile without `profileId` (or otherwise invalid) without decoding it.
+  - `hostrun`: `--profile` is an unknown option (125). `--init`, `--create` and `--edit` are boolean options; with one another, `--mount`, `--dry-run` or a program they are a usage error `masen: --init takes no other option` (named after the first of the three on the command line) with the usage text of the architecture, exit 125; `masen ls --init` runs `ls --init`; `-h` wins and exits 0.
+  - For all three, `main` resolves the physical current folder and refuses the run's unsafe folders (the same `checkCwd`) with `masen does not run in <folder>; work in a project folder below it` (escaped), exit 125, before dispatching. No other run check applies to them.
+  - `--edit` dispatches to `edit` with `editConfig{Home, Cwd}` (the `Name` field is gone); its behaviour is otherwise unchanged until 064 (it still offers the starter menu for a missing profile). `--init` dispatches to `initProfile(editConfig) int` in init.go and `--create` to `create(editConfig, stdout, stderr io.Writer) int` in create.go, both injected through `deps`; both are stubs that print `masen: --init is not available yet` (or `--create`) and exit 125.
+  - A run with no profile uses the defaults as before; a profile without `profileId` exits 125 with the fix, for a run and `--dry-run`, before `bwrap` is looked up.
+  - Every test fixture that writes a profile writes the current folder's `project-<hash>.yaml` with a `profileId`; no test uses `--profile` except to check that it is refused. The e2e harness's `writeProfile` writes the current folder's file and adds the `profileId` line itself.
+  - The README's two agent `yaml` blocks (`**Claude Code.**`, `**Codex.**`) get a `profileId` line, so `TestStartersMatchREADME` passes. No other README change (067 rewrites the rest).
+- **Tests:** Lint, Unit, Integration, End-to-end, Vulnerabilities, Cross-build (Race in CI).
+- **Plan:**
+  1. location.go: drop `nameRE` and the named `Path`; add `FileName(physicalCwd)` and `Path(home, physicalCwd)`; keep `Dir` and `PhysicalCwd`. `DefaultName` goes (or becomes unexported), with every caller updated.
+  2. load.go: `Load(home, physicalCwd)`; remove the named-profile branch; wrap `ErrNoProfileID` into the refusal with the fix. Leave `readChecked` unchanged (061 calls it).
+  3. profile.go: add `ID string \`yaml:"profileId"\``, and `IDLine int`, `IDComment string` filled by `Parse` (not decoded from YAML). After decoding, find the top-level `profileId` key through a `yaml.Node` decode of the same bytes: refuse a flow-style document mapping; take the raw text of the key's line, decode it alone, and require a mapping with only `profileId` and the same value; take `IDComment` from the line's comment. Export `ErrNoProfileID`.
+  4. edit.go: `ReadForEdit(home, physicalCwd)`.
+  5. template.go: `header(physicalCwd)` (no name); `Template(physicalCwd)` = header, the `profileId` comment and line, then the body as in the architecture. Put the `profileId` line writer in one helper that starter.go reuses.
+  6. starter.go: `StarterText(physicalCwd, picked)`: header, the lines naming the starters, the `profileId` comment and line, the modes comment, the keys (the order of the architecture's example). Content of the starters stays as it is (060 changes it).
+  7. Profile unit tests: location and hash; all `profileId` cases from the Unit scope; template and starter round trips; `ReadForEdit` with a profile without `profileId`; every existing fixture gets a `profileId`.
+  8. hostrun flags.go: remove `--profile`; add `--init` and `--create`; implement the exclusivity rule, naming the first of the three as it appears in the arguments (scan the consumed arguments in order; `flag.Visit` is alphabetical); the new usage text.
+  9. hostrun.go: `deps` gets `initProfile` and `create`; dispatch the three after the folder check; the run calls `Load(home, cwd)`. edit.go: `editConfig{Home, Cwd}` and the new profile calls. init.go and create.go: the stubs.
+  10. hostrun tests: flags (each option alone, combinations, `--profile`, `masen ls --init`, `-h`), dispatch (refused folders for all three, `deps` called with the right config), fixtures with `profileId`, named-profile tests removed.
+  11. e2e: `writeProfile(t, yaml)` writes `Path(home, physical project folder)` with `profileId: "<project>"` first; replace every `--profile NAME` and every direct write of `NAME.yaml`; rewrite or remove the named-profile edit tests (`TestEditNamedProfileFromHome` becomes `--edit` in the home folder refused with 125); `TestEditUsageErrors` expects the new message; add to refusals_test.go a profile without `profileId` (run and `--dry-run`: 125 with the fix) and `masen --profile x true` (125).
+  12. README.md: add `profileId: "/home/you/src/myproject"` to the two agent blocks only.
+  13. Run Lint, Unit, Integration (`-count=20` for the whole module) and End-to-end locally.
+
+#### 057-spec-missing-path-fix
+- **Status:** to do
+- **Depends on:** none
+- **Touches:** internal/spec/symlink.go, internal/spec/build.go, internal/spec/build_test.go, internal/spec/symlink_test.go
+- **Goal:** A missing mount path's error names the entry and the missing path and gives the fix `create it (for a folder: mkdir -p <path>) or remove the entry`.
+- **Acceptance criteria:**
+  - A missing profile or `--mount` path fails `Build` with an error naming the configured entry, the missing path (still containing the words `does not exist`, which existing end-to-end tests look for) and the fix `create it (for a folder: mkdir -p <path>) or remove the entry`, where `<path>` is the entry's expanded, cleaned path.
+  - A dangling symlink chain is still refused as missing, with the same fix.
+  - Nothing else changes: masen never creates the path, and `spec.Check` still doesn't look for missing paths.
+- **Tests:** Lint, Unit, Integration, End-to-end.
+- **Plan:**
+  1. Let `resolve` keep returning the missing component; in `Build`, where it wraps a resolver error for an entry, detect the not-exist case (a sentinel or `fs.ErrNotExist` wrapped by `resolve`) and add the fix with the entry's expanded path.
+  2. Unit tests in build_test.go: a missing file, a missing folder below an existing one, a missing path from `--mount`, and a dangling chain in symlink_test.go, each checking the entry, the path and the exact fix text.
+  3. Run the End-to-end scope once to confirm that the `does not exist` checks in e2e still pass.
+
+#### 058-summary-profile-id
+- **Status:** to do
+- **Depends on:** none
+- **Touches:** internal/summary/summary.go, internal/summary/summary_test.go
+- **Goal:** The summary shows the profile's `profileId`, and without a profile says that the defaults are used and how to create one.
+- **Acceptance criteria:**
+  - `summary.Info` gets a `ProfileID string` field; the existing fields keep their names, so `hostrun` still compiles unchanged.
+  - With a profile, the line starts with `Profile: <escaped path>` (end-to-end tests look for this prefix) and also shows the escaped `profileId`.
+  - Without a profile, the line is exactly `Profile: none for this folder, using the defaults; masen --init (or masen --create) creates <escaped expected path>`.
+  - Colour and `NO_COLOR` behave as for the other summary headings.
+- **Tests:** Lint, Unit.
+- **Plan:**
+  1. Add the field and change the two branches in `Print`; escape the `profileId` with `Escape` (it can hold control characters).
+  2. Unit tests: no profile (the exact line), a profile with an ID containing a control character and a newline (escaped, one line), colour on and off.
+
+### P2
+
+#### 059-menu-modes
+- **Status:** to do
+- **Depends on:** 056-profile-per-folder-id
+- **Touches:** internal/menu/ (all files), internal/hostrun/edit.go, internal/hostrun/edit_test.go, internal/hostrun/edit_integration_test.go
+- **Goal:** `menu.Run` gets the `Checkbox` and `Single` modes of the architecture, and the key help line becomes part of the caller's title.
+- **Acceptance criteria:**
+  - `Run(in, out *os.File, mode Mode, title string, rows []string, color bool, signals <-chan os.Signal) (Result, error)` with `Mode` `Checkbox` or `Single`. The menu no longer draws its own help line; `title` may hold several lines.
+  - `Single`: no `[ ]` boxes, Space ignored, Enter returns exactly the cursor row; Esc and the other cancels as in `Checkbox`.
+  - Unit tests for the `Single` state and drawing; integration tests on a pseudo-terminal: in `Single` mode, Down, Space, Enter returns exactly the second row, and Esc cancels, with the same termios, flush and goroutine checks as the existing cases.
+  - `hostrun`'s `editEnv.menu` and its call pass `menu.Checkbox` and the title `masen: new profile <path>` plus `Start from (arrows move, Space selects, Enter confirms, Esc cancels):`, so the starter menu looks as before; the hostrun tests' fake menu takes the new signature.
+- **Tests:** Lint, Unit, Integration (Race in CI).
+
+#### 060-profile-starters-git-gh
+- **Status:** to do
+- **Depends on:** 056-profile-per-folder-id
+- **Touches:** internal/profile/starter.go, internal/profile/starter_test.go, README.md (the *Running coding agents* section only), e2e/starters_test.go
+- **Goal:** The four built-in starters of the architecture (`Claude`, `Codex`, `Git`, `GitHub CLI`), with `Notes` and the folder-specific Claude session line, and README examples that match them.
+- **Acceptance criteria:**
+  - `Starter` gets `Notes`; `MountLine` gets `ClaudeFolder`. Content as in the architecture: Claude's three new mounts (`~/.claude.json: overlay`, `~/.claude/settings.json: overlay`, `~/.claude/projects/<folder>: rw`) and its notes; `Git`; `GitHub CLI` with the token comment and note and the commented `GH_TOKEN`. `Starters()` is alphabetical.
+  - The Claude project name: every character that isn't an ASCII letter or digit becomes one `-`, with the architecture's examples as unit tests.
+  - Every Unit-scope check for starting profiles passes: all 15 combinations for several folders (including a newline) decode and pass `spec.Check` with `ID` the folder; ordered unions without duplicates; no two starters give one path different modes; `~/` paths only, no `dev`; every line has a comment; `adapt` comments; the header names the picked starters and the unverified ones; keys without active entries commented out; the commented-alternative test case.
+  - README: the Claude Code block is a complete profile for `/home/you/src/myproject` with the new entries (session line `~/.claude/projects/-home-you-src-myproject: rw`, with a comment to replace it); new `**Git.**` and `**GitHub CLI.**` sections with complete profiles; `TestStartersMatchREADME` checks all four markers.
+  - e2e/starters_test.go creates the new Claude paths in its temporary home, so its dry run still passes.
+- **Tests:** Lint, Unit, End-to-end.
+
+#### 061-profile-clone
+- **Status:** to do
+- **Depends on:** 056-profile-per-folder-id
+- **Touches:** internal/profile/clone.go (new), internal/profile/clone_test.go (new)
+- **Goal:** `profile.Candidates` and `profile.CloneText` as specified under *Cloning*.
+- **Acceptance criteria:**
+  - `Candidates(home, physicalCwd)` lists only `project-*.yaml` files other than the current folder's own, through `readChecked` and `Parse`; `.`-prefixed and other names are ignored; failures (symlink, FIFO never opened, group-writable, invalid, no `profileId`, multi-line `profileId`) are in the sorted left-out list; a missing folder gives nothing and no error; a folder read error is returned.
+  - `CloneText` is the header, the clone comment lines (the original `profileId` quoted), then the source bytes unchanged except line `IDLine`, which becomes `profileId: <strconv.Quote(ID + "-" + folder)>` plus the original comment.
+  - Every Unit-scope check for cloning passes, including the decode-equality test with only `ID` changed and `spec.Check` on the result.
+- **Tests:** Lint, Unit.
+
+#### 062-hostrun-create
+- **Status:** to do
+- **Depends on:** 056-profile-per-folder-id
+- **Touches:** internal/hostrun/create.go, internal/hostrun/create_test.go (new), internal/hostrun/create_integration_test.go (new), e2e/create_test.go (new)
+- **Goal:** `masen --create` writes the empty template through `profile.Save` and prints only the path on stdout.
+- **Acceptance criteria:**
+  - The steps of the architecture: `ReadForEdit`; an existing profile (valid, without `profileId`, invalid) refused with `masen: <path> already exists; edit it with masen --edit, or overwrite it with masen --init`, exit 125, file unchanged; `Save` of `profile.Template`; a `*profile.Conflict` gives the same message; success writes exactly the path and a newline to stdout, nothing to stderr, exit 0; no signal handling, no terminal, no editor, no menu.
+  - Unit, Integration and End-to-end cases of the architecture for `--create` (modes 0600/0700 under umask 022 and 002, bytes equal `Template`, refused profile folder, inside the sandbox writing only into the in-memory home).
+- **Tests:** Lint, Unit, Integration, End-to-end.
+
+#### 063-hostrun-run-profile-id
+- **Status:** to do
+- **Depends on:** 056-profile-per-folder-id, 058-summary-profile-id
+- **Touches:** internal/hostrun/hostrun.go, internal/hostrun/hostrun_test.go, internal/hostrun/run_integration_test.go, e2e/noprofile_test.go (new)
+- **Goal:** A run passes the `profileId` to the summary, and a run or dry run without a profile is covered end to end.
+- **Acceptance criteria:**
+  - `hostrun` fills `summary.Info.ProfileID` from the loaded profile.
+  - Integration (fake `bwrap`): no profile runs with the defaults and `--mount` entries, with the `none for this folder` line; a profile without `profileId` exits 125 with the fix before `bwrap` starts.
+  - End-to-end: `masen --dry-run true` and `masen true` without a profile exit 0, the summary says the folder has no profile and points to `masen --init`, and nothing is created in the home folder; with a profile, the summary shows its `profileId`.
+- **Tests:** Lint, Unit, Integration, End-to-end.
+
+### P3
+
+#### 064-hostrun-init-edit
+- **Status:** to do
+- **Depends on:** 056-profile-per-folder-id, 059-menu-modes, 060-profile-starters-git-gh
+- **Touches:** internal/hostrun/session.go (new), internal/hostrun/init.go, internal/hostrun/edit.go, internal/hostrun/edit_test.go, internal/hostrun/edit_integration_test.go, internal/hostrun/init_test.go (new), internal/hostrun/init_integration_test.go (new), e2e/edit_test.go, e2e/starters_test.go
+- **Goal:** `--init` (without cloning) and the new `--edit`, sharing every step from the editing copy on in session.go.
+- **Acceptance criteria:**
+  - `--edit` without a profile exits 125 with `masen: no profile for <folder>; run masen --init` and never creates a file; it shows no menu.
+  - `--init` refuses without a terminal on stdin and stderr (`masen: --init needs a terminal; <path> not changed`, 125, nothing read or created); on an existing profile asks the overwrite question (only `y`/`yes` continue; the old file is replaced only by a valid save); offers the starter menu in `Checkbox` mode (nothing selected gives the template); prints the `starting from` line; remembers the origin.
+  - Unchanged text: `--edit` saves nothing (exit 0); `--init` from the template saves it without a question; `--init` from starters asks `save it unchanged? [y/N]`, also after an `edit again?` reopen.
+  - Signals are caught from the end of step 2 and every prompt aborts on a signal, as in the architecture.
+  - The Integration-scope cases for `--init` (except those about other profiles and cloning, which are 065's) and for `--edit` pass; e2e/edit_test.go and e2e/starters_test.go use `--init` where they create a profile, and cover `--edit` without a profile.
+- **Tests:** Lint, Unit, Integration (Race in CI), End-to-end.
+
+### P4
+
+#### 065-hostrun-init-clone
+- **Status:** to do
+- **Depends on:** 064-hostrun-init-edit, 061-profile-clone
+- **Touches:** internal/hostrun/init.go, internal/hostrun/init_test.go, internal/hostrun/init_integration_test.go
+- **Goal:** Cloning in `--init`: the left-out note, `Clone existing? [y/n]`, the clone list in `Single` mode and `CloneText`.
+- **Acceptance criteria:**
+  - `hostrun` runs `spec.Check` on each candidate and adds failures to the left-out note (sorted, escaped); the question is asked only when a candidate is left; `y`/`yes` and `n`/`no` (any case), anything else and end of input cancel with 125; a signal aborts.
+  - Clone rows labelled by escaped `profileId`, sorted by `profileId` then file name, file names added only to repeated `profileId`s; `masen: cloning <profileId>`; the clone origin asks `save it unchanged?`.
+  - The Unit and Integration cases for cloning and `Clone existing?` from the architecture pass.
+- **Tests:** Lint, Unit, Integration (Race in CI).
+
+### P5
+
+#### 066-e2e-init
+- **Status:** to do
+- **Depends on:** 065-hostrun-init-clone, 057-spec-missing-path-fix, 062-hostrun-create, 063-hostrun-run-profile-id
+- **Touches:** e2e/init_test.go (new), e2e/starters_test.go, e2e/edit_test.go
+- **Goal:** The End-to-end cases for `--init` on a real terminal and inside the sandbox.
+- **Acceptance criteria:**
+  - The architecture's `--init on a real terminal` cases: no other profile (Claude starter, `save it unchanged?`, dry run with the Claude hosts; without the session folder the dry run exits 125 with the `mkdir -p` fix); clone in a second folder (`profileId` `<first>-<second>`, the first profile unchanged); overwrite declined; Esc; no terminal.
+  - `--init` inside the sandbox writes only into the in-memory home, and the host's profile folder is unchanged.
+- **Tests:** End-to-end, Lint.
+
+#### 067-readme-per-folder-profiles
+- **Status:** to do
+- **Depends on:** 065-hostrun-init-clone, 062-hostrun-create, 063-hostrun-run-profile-id, 060-profile-starters-git-gh
+- **Touches:** README.md
+- **Goal:** The README matches the architecture's *User documentation* list for per-folder profiles, `--init`, `--create`, `--edit` and the four starters.
+- **Acceptance criteria:**
+  - Every README item of the architecture that changed: profile location and the migration note; *Usage* (runs with and without a profile, `--create`, `--init` with the overwrite question, `Clone existing?`, the clone list and what a clone changes, the starter menu, `save it unchanged?`, cancel, `reset`, the garbled tall list); `--edit`; the threat model additions (the `GitHub CLI` token, a cloned Claude session line, a moved folder, profiles of refused folders). No mention of `--profile` or named profiles is left except in the migration note.
+  - Messages and exit codes quoted in the README match the code on `main`.
+  - `TestStartersMatchREADME` still passes.
+- **Tests:** Unit (the README test).
 
 ## Decisions
 - **`go.mod` and `go.sum` are written once, by 001.** All three allowed modules are pinned up front, so no later feature edits these shared files. Later features must not run `go mod tidy` or change module versions. If one has to, it records this under *Deviations*. Because nothing imported them yet, 001 left the three `require` lines marked `// indirect`. The Planner checked on 2026-12-05, on 001's branch, that a package importing all three builds and vets without any change to `go.mod` or `go.sum` (`go.sum` already has the full module hashes), and that `go mod tidy` then only removes the `// indirect` comments. That cosmetic cleanup was done once, by 011-hostrun-cli: verified on `main` (0981c49), its `go.mod` change removes only the three comments, with no version, `go` line or `go.sum` change (011's `DONE.md` calls it "golang.org/x/term added", which is inaccurate: the module was already required). No later feature changes `go.mod` or `go.sum`.
@@ -128,6 +300,15 @@ None. Every feature is merged, verified and closed (see *Decisions*). The next p
 - **P1 (050 to 055) verified on `main` (2026-12-10, at 7396f41; 050 merged in 14d99b9, 051 in 875a05a, 052 in c678565, 053 in 358b9f6, 054 in 4389852, 055 in 7396f41).** Run by the Planner: Lint (the architecture's command), Unit (`-count=1`), Integration (`-count=1`, and `-count=10` for `internal/menu` and `internal/hostrun`), Vulnerabilities (`govulncheck` exit 0, only the accepted module finding GO-2026-5024), Cross-build and End-to-end (`-count=1 -v`, bubblewrap 0.12.0; every test passes, only `TestRefOwnership` skips both subtests, see the 017 decision; `TestStart*`, `TestProc*`, `TestTrue*` and `TestSmoke*` also pass with `-count=5`). Race was not run (arm64, see the 018 decision); the user checks the CI run for 7396f41, `Race` step and `e2e` job included. Each merge changes only the files in its *Touches* plus its `DONE.md` (051 left edit_integration_test.go unchanged, as its plan allowed). Criteria checked in the code: 050 resets to the ground state for a control byte outside the ground state except `ESC` after `ESC`, with the architecture's cases as table rows; 051's `Run` ends with `erase` only, `finalLine` and the first-word rule are gone from code and package comment, `hostrun` prints `startingLine` from `Starter.Name`s after Enter (also for no selection) and nothing on cancel, signal or error, and `cut` counts printable ASCII as 1 and every other rune as 2 on whole runes; 052 keeps separate `active` and `shown` sets, with a test-only starter list, and its Developer confirmed the text of every real combination byte-identical to `main`'s; 053's `openOverlayFile` uses only the standard library with the agreed flags, refuses a non-regular file as "changed while being checked" and clears `O_NONBLOCK`; 054's test uses two literals and its Developer confirmed by hand that changing either constant fails it; 055 reads the output only after `<-done` in `withPTY`'s timeout path and in the starter tests' new `finish`.
 - **P1's deviations are accepted.** 051 changed one existing `TestCut` case (`cut("héllo wörld", 6)` is now `héll`), which the new 2-column rule for `é` requires. 053 also reports a missing source (`ENOENT`) as "changed while being checked", as profile loading does; `spec` checked the path just before, so a missing file at open time is a change. No follow-ups.
 - **Release status after P1.** Nothing in the plan blocks a release; there are no open features. Changelog notes come from 050 (menu keys after a stray escape prefix) and 053 (an `overlay` file swapped for a FIFO, device or symlink is refused); 051, 052, 054 and 055 have none. The earlier release notes (unverified starters, 028's missing note) still apply.
+- **Per-folder profiles, `--init`, `--create` and four starters: what was already on `main` (checked 2026-12-13, at cfcd14a).** None of it. `profile` still has named profiles (`Path(home, name)`, `Load(home, name, cwd)`), no `profileId`, two starters and no `clone.go`; `hostrun` still has `--profile` and only `--edit`, which creates new profiles through the starter menu; `menu.Run` has one mode and draws its own help line; the summary prints `none, defaults (expected …)`; a missing mount path says only `does not exist`. A run without a profile already uses the defaults. No open features, no feature branches in progress, and no `DONE.md` waiting for verification.
+- **056 is one large feature on purpose.** Required `profileId`, the removal of named profiles and `--profile`, and the new `profile` signatures each break the same callers (`hostrun`) and the same fixtures (every test that writes a profile, the e2e harness, the README blocks read by `TestStartersMatchREADME`). Split into smaller features, `main` would fail its tests between their merges. Most of the work is mechanical fixture changes; the new logic is the `profileId` one-line rule and the flag rules.
+- **056 adds `--init` and `--create` as stubs, and does the refused-folder check for all three in `main`.** So `flags.go` and `hostrun.go` are written once, and 062, 063 and 064 can run without sharing them. The check uses `checkCwd`, as the architecture asks, and prints `masen does not run in <folder>; work in a project folder below it`. Integration tests of the refused folders for `--init` and `--edit` therefore go through `main`, not `editWith`.
+- **`--edit` keeps creating new profiles until 064.** Between 056 and 064, `--edit` without a profile still offers the starter menu (now with `profileId` in the text), so the existing end-to-end starter tests stay green. 064 switches them to `--init`.
+- **`main` is not releasable from the merge of 056 until 067 is verified.** In between, `--init` and `--create` are stubs (exit 125) and the README still documents `--profile` and named profiles. 067 is the last feature; the release notes need the migration note (add `profileId`, `--profile` removed, named profiles no longer read).
+- **The README's agent sections change with the starters, in 060.** `TestStartersMatchREADME` compares the README blocks with the starters, so the Git and GitHub CLI sections and the new Claude entries must land with 060. 056 only adds the `profileId` line to the two existing blocks. 067 writes the rest of the README.
+- **Message prefixes kept for existing tests.** 058 keeps the summary line starting with `Profile: <path>`, and 057 keeps the words `does not exist` in the missing-path error, because end-to-end tests in files that 056 owns in the same priority look for them.
+- **`--init` is split into 064 (session, overwrite, starters, `--edit` changes) and 065 (cloning).** The clone path adds its own prompt, list, sorting and integration cases; together with the session refactor it would be too large for one Developer. 061 builds `Candidates` and `CloneText` in P2, so 065 only wires them.
+- **End-to-end coverage for `--init` comes last, in 066, next to the README (067).** As with 036 and 037: the new tests need the whole command. 064 only keeps the existing end-to-end tests green and adds the `--edit` cases.
 
 ## Closed features
 - 001-project-skeleton: done (merged in c18696d)
