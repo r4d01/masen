@@ -2,27 +2,7 @@
 
 ## Open features
 
-### P4
-
-#### 079-hostrun-failf
-- **Status:** to do
-- **Depends on:** 077-hostrun-run-cleanup, 078-hostrun-edit-session, 080-menu-options, 081-refusals-struct
-- **Touches:** internal/hostrun/hostrun.go, internal/hostrun/run.go, internal/hostrun/init.go, internal/hostrun/edit.go, internal/hostrun/create.go, internal/hostrun/session.go, internal/hostrun/hostrun_test.go, internal/hostrun/create_test.go, internal/hostrun/create_integration_test.go
-- **Goal:** One helper prints masen's error lines, and `deps` has one shape for the three profile commands.
-- **Acceptance criteria:**
-  - One `failf(w io.Writer, format string, a ...any) int` writes `masen: ` + the formatted text + newline and returns 125. `fail`, `createFail`, the inline `Fprintf(... "masen: %s\n" ...)` + `return 125` pairs, and `s.say` + `return 125` use it (item 31). Values that come from the profile, the file system or errors are passed through `summary.Escape` at the call site, as today.
-  - `main`'s `fail` escapes the error like every other hostrun path (item 30). This is the one intended output change besides 068 and 081: an error text with control characters is now printed escaped, which is what the README says for strings from the profile. A test checks it.
-  - Every other message is byte for byte the same; the README's quoted messages and the tests that check them don't change.
-  - `deps.create` takes `editConfig` like `edit` and `initProfile`; stdout and stderr come from `create`'s own environment (item 24).
-- **Tests:** Lint, Unit, Integration (`-count=20` for `internal/hostrun`), End-to-end, Race (CI).
-- **Plan:**
-  1. Add `failf(w io.Writer, format string, a ...any) int` to hostrun.go, next to `main`: it writes `"masen: " + fmt.Sprintf(format, a...) + "\n"` to `w` and returns 125. Callers escape their arguments with `summary.Escape`, as they do today; `failf` itself escapes nothing, because some formats quote with `%q`.
-  2. hostrun.go: replace `main`'s `fail` closure with `failf(d.stderr, "%s", summary.Escape(err.Error()))` (or a one-line local wrapper around it). This is the escaping change (item 30); add a test in hostrun_test.go that makes `physicalCwd` (or another injected step) fail with an error containing `\x1b` and checks the escaped line. Leave the refused-folder message without the `masen: ` prefix and `usageError` (flags.go, which also prints the usage text) as they are.
-  3. run.go: replace `runWith`'s `fail` closure and the setup-failure `Fprintf` + `return 125` with `failf`. The `masen: proxy: ...` line isn't followed by a return of 125; it may stay a plain `Fprintf`.
-  4. edit.go and init.go: replace each `Fprintf(env.stderr, "masen: ...")` + `return 125` pair with `return failf(env.stderr, ...)`.
-  5. session.go and init.go: where `s.say(...)` is followed by `return 125` (or `return 125, finish`, `125, true`, `nil, 125, finish`), call `failf(s.env.stderr, ...)` and return its result, for example `return failf(s.env.stderr, "cancelled; %s not changed", summary.Escape(path)), true`. `say` stays for the lines that don't end the command ("not offered for cloning ...", "no changes, ... not saved", the check messages before the reopen question). `abort` uses `failf`.
-  6. create.go: remove `createFail`; `createExists` uses `failf`. Move stdout and stderr into `createEnv` with a `defaultCreateEnv()` (as `defaultEditEnv`), so `create(cfg editConfig) int` matches `edit` and `initProfile`, and `deps.create` becomes `func(editConfig) int` (item 24). Update the fake in hostrun_test.go and `createWith`'s callers in create_test.go and create_integration_test.go.
-  7. Check with `grep -n 'masen: ' internal/hostrun/*.go` that every remaining literal `masen: ` is either inside `failf`, `say`, `usageError`, a menu title, a starting line or the proxy line.
+None.
 
 ## Decisions
 - **`go.mod` and `go.sum` are written once, by 001.** All three allowed modules are pinned up front, so no later feature edits these shared files. Later features must not run `go mod tidy` or change module versions. If one has to, it records this under *Deviations*. Because nothing imported them yet, 001 left the three `require` lines marked `// indirect`. The Planner checked on 2026-12-05, on 001's branch, that a package importing all three builds and vets without any change to `go.mod` or `go.sum` (`go.sum` already has the full module hashes), and that `go mod tidy` then only removes the `// indirect` comments. That cosmetic cleanup was done once, by 011-hostrun-cli: verified on `main` (0981c49), its `go.mod` change removes only the three comments, with no version, `go` line or `go.sum` change (011's `DONE.md` calls it "golang.org/x/term added", which is inaccurate: the module was already required). No later feature changes `go.mod` or `go.sum`.
@@ -199,6 +179,10 @@
 - **P3's deviations are accepted.** 080: the edit fixture's `menuFn` keeps its own signature and only the fake reads from `opts`; init_integration_test.go needed no change. 081: the cap tests use `Count: 2` entries so they check that the cut entries' counts are summed, not their number; `TestRefusals` keeps its one-entry escaping case (`Count: 3`), so every test entry has a `Count` of at least 1, which is what the criterion was for; run_integration_test.go needed no change. Neither changes 079.
 - **079 is planned in detail now that it is next.** `say` stays for lines that don't end the command; only the "print, then 125" pairs move to `failf`. `usageError` (flags.go, outside 079's *Touches*) stays, because it also prints the usage text. `create` gets its writers from `createEnv`, like `edit` and `initProfile` get theirs from `editEnv`.
 - **No release after P3 (user's decision, 2026-12-13).** New changelog note, for whenever a release comes: 081 (with 100 or more refused proxy entries and refused control-channel connections, the list shows 100 proxy entries plus the control entry, and `and N more` counts requests). 068's note is still pending.
+- **P4 (079) verified on `main` (2026-12-13, at 07f2111; merged in 07f2111).** Run by the Planner with go1.27.4: Lint (the architecture's command), Unit (`-count=1`), Integration (`-count=1`, and `-count=20` for `internal/hostrun`), Cross-build and End-to-end (`-count=1 -v`, bubblewrap 0.12.0; every test passes, only `TestRefOwnership` skips both subtests, see the 017 decision). Vulnerabilities with `GOTOOLCHAIN=go1.27.5`: exit 0, no called vulnerability. All criteria are met: one `failf` in hostrun.go; `main`'s errors are escaped (`TestMainFailEscapesError`); `createFail` is gone and `create(cfg editConfig) int` takes its writers from `createEnv`, so `deps.create` has the same shape as `edit` and `initProfile`; every remaining `masen: ` literal is in `failf`, `say`, `usageError`, the menu titles, the cloning and starting-from lines or the proxy line. 079 stayed within its *Touches*.
+- **079 has no deviations.** The `<path> not changed` line after declining to reopen and the refused-folder message keep their old form without the `masen: ` prefix, so they stay plain `Fprintf` calls; that's correct, because their text must not change.
+- **The readability plan (068 to 082) is complete; there are no open features.** Every review item is done, or was deferred to and settled by the Architect (22, 35, in 959457a), or dropped (29, 36; see *Dropped from the review*). 072 closed as failed verification and 082 finished it. The user's rule against references to the design documents is met: 075 removed them, and later features added none.
+- **Changelog notes pending for the next release (no release now, user's decision).** (1) 068: masen no longer closes its own stdin when stdout or stderr is a terminal but stdin isn't (for example `echo x | masen prog`). (2) 081: with 100 or more refused proxy entries and refused control-channel connections, the refused list shows 100 proxy entries plus the control entry (before: 99 plus the control entry), and `and N more` counts requests. (3) 079: an error masen prints before the run starts (for example when the current folder can't be found) now has its control characters escaped. 069 to 078, 080 and 082 are internal. `main` at 07f2111 is releasable when the user wants it, on the usual conditions: a green CI run for the release commit (Race included) and a build with go1.27.5 or newer (see the GO-2026-7052 decision).
 
 ## Closed features
 - 001-project-skeleton: done (merged in c18696d)
@@ -282,3 +266,4 @@
 - 082-bwrap-mount-args: done (merged in 5c191d0; finishes 072-bwrap-args)
 - 080-menu-options: done (merged in 1d4072e)
 - 081-refusals-struct: done (merged in f883a2c)
+- 079-hostrun-failf: done (merged in 07f2111)
