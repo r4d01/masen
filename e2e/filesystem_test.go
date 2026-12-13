@@ -29,8 +29,8 @@ func fsArgs(t *testing.T, e *testEnv, via string, entries ...fsEntry) []string {
 		for _, m := range entries {
 			fmt.Fprintf(&b, "  %q: %s\n", m.Path, m.Mode)
 		}
-		e.writeProfile(t, "fs", b.String())
-		return []string{"--profile", "fs"}
+		e.writeProfile(t, b.String())
+		return nil
 	}
 	var args []string
 	for _, m := range entries {
@@ -348,18 +348,18 @@ func TestFSMountErrors(t *testing.T) {
 		e := newEnv(t)
 		dir, _ := fsOutside(t, e)
 		// The same folder spelled two ways.
-		e.writeProfile(t, "fs", fmt.Sprintf("mounts:\n  %q: ro\n  %q: rw\n", dir, dir+"/"))
+		e.writeProfile(t, fmt.Sprintf("mounts:\n  %q: ro\n  %q: rw\n", dir, dir+"/"))
 		check := fsWatch(t, e.Home)
-		r := run(t, e, "--profile", "fs", "touch", "ran")
+		r := run(t, e, "touch", "ran")
 		fsWantRefused(t, r, dir)
 		check()
 	})
 	t.Run("duplicate between profile and flag", func(t *testing.T) {
 		e := newEnv(t)
 		dir, _ := fsOutside(t, e)
-		e.writeProfile(t, "fs", fmt.Sprintf("mounts:\n  %q: ro\n", dir))
+		e.writeProfile(t, fmt.Sprintf("mounts:\n  %q: ro\n", dir))
 		check := fsWatch(t, e.Home)
-		r := run(t, e, "--profile", "fs", "--mount", dir+":rw", "touch", "ran")
+		r := run(t, e, "--mount", dir+":rw", "touch", "ran")
 		fsWantRefused(t, r, dir)
 		check()
 	})
