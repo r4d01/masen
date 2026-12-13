@@ -60,8 +60,7 @@ func closeFiles(files []*os.File) {
 
 func runWith(cfg runConfig, env runEnv) int {
 	fail := func(err error) int {
-		fmt.Fprintf(env.stderr, "masen: %s\n", summary.Escape(err.Error()))
-		return 125
+		return failf(env.stderr, "%s", summary.Escape(err.Error()))
 	}
 
 	host, sbx, err := control.Pair()
@@ -156,8 +155,7 @@ forward:
 
 	state := cmd.ProcessState
 	if !started {
-		fmt.Fprintf(env.stderr, "masen: the sandbox setup failed (bubblewrap exited with %s before the program started)\n", describe(state))
-		return 125
+		return failf(env.stderr, "the sandbox setup failed (bubblewrap exited with %s before the program started)", describe(state))
 	}
 	return statusCode(state)
 }

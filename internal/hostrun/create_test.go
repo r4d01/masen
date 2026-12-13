@@ -10,7 +10,8 @@ import (
 
 func runCreate(env createEnv) (code int, out, errOut string) {
 	var o, e bytes.Buffer
-	code = createWith(editConfig{Home: "/h", Cwd: "/h/p"}, env, &o, &e)
+	env.stdout, env.stderr = &o, &e
+	code = createWith(editConfig{Home: "/h", Cwd: "/h/p"}, env)
 	return code, o.String(), e.String()
 }
 
