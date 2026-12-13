@@ -55,7 +55,7 @@ func (s *session) startSignals() (stop func()) {
 }
 
 func (s *session) abort(sig os.Signal) int {
-	s.say("received %s; %s not changed", signalName(sig), s.esc(s.orig.Path))
+	s.say("received %s; %s not changed", unix.SignalName(sig.(syscall.Signal)), s.esc(s.orig.Path))
 	return 125
 }
 
@@ -281,67 +281,32 @@ func editorCommand(getenv func(string) string) (argv []string, source string) {
 	return []string{"vi"}, "default"
 }
 
-func signalName(s os.Signal) string {
-	switch s {
-	case syscall.SIGINT:
-		return "SIGINT"
-	case syscall.SIGQUIT:
-		return "SIGQUIT"
-	case syscall.SIGTERM:
-		return "SIGTERM"
-	case syscall.SIGHUP:
-		return "SIGHUP"
-	}
-	return s.String()
-}
-
 // waitEditor waits for the editor. SIGINT and SIGQUIT are dropped (the
 // terminal delivered them to the editor too), SIGTERM and SIGHUP are
 // forwarded. It returns the SIGTERM or SIGHUP seen, if any, and the exit
 // status (128 plus the signal number for an editor killed by a signal).
 func waitEditor(cmd *exec.Cmd, sigs chan os.Signal) (got os.Signal, status int) {
-	stop := make(chan struct{})
-	done := make(chan os.Signal)
-	go func() {
-		var seen os.Signal
-		for {
-			select {
-			case s := <-sigs:
-				if s == syscall.SIGTERM || s == syscall.SIGHUP {
-					seen = s
-					cmd.Process.Signal(s)
-				}
-			case <-stop:
-				done <- seen
-				return
-			}
-		}
-	}()
-	cmd.Wait() // the status is read from ProcessState
-	close(stop)
-	got = <-done
-	// Whatever is still buffered arrived while the editor ran.
+	waited := wait(cmd)
 	for {
 		select {
 		case s := <-sigs:
 			if s == syscall.SIGTERM || s == syscall.SIGHUP {
 				got = s
+				_ = cmd.Process.Signal(s)
 			}
-			continue
-		default:
+		case <-waited:
+			// Whatever is still buffered arrived while the editor ran.
+			for {
+				select {
+				case s := <-sigs:
+					if s == syscall.SIGTERM || s == syscall.SIGHUP {
+						got = s
+					}
+				default:
+					return got, statusCode(cmd.ProcessState)
+				}
+			}
 		}
-		break
-	}
-	switch ps := cmd.ProcessState; {
-	case ps == nil:
-		return got, 1
-	case ps.ExitCode() >= 0:
-		return got, ps.ExitCode()
-	default:
-		if ws, ok := ps.Sys().(syscall.WaitStatus); ok && ws.Signaled() {
-			return got, 128 + int(ws.Signal())
-		}
-		return got, 1
 	}
 }
 

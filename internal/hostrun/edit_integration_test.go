@@ -13,6 +13,8 @@ import (
 	"testing"
 	"time"
 
+	"golang.org/x/sys/unix"
+
 	"github.com/r4d01/masen/internal/menu"
 	"github.com/r4d01/masen/internal/profile"
 )
@@ -592,7 +594,7 @@ func TestEditSignalAtPrompt(t *testing.T) {
 ' > "$f"`))
 				code, out := f.signalAtPrompt("edit again? [y/N] ", sig)
 				wantCode(t, code, 125, out)
-				wantIn(t, out, "masen: received "+signalName(sig)+"; "+f.profilePath+" not changed")
+				wantIn(t, out, "masen: received "+unix.SignalName(sig)+"; "+f.profilePath+" not changed")
 				got, ok := f.profileText()
 				if existing && got != "profileId: x\nallow:\n  - old.example\n" || !existing && ok {
 					t.Errorf("profile changed: %q %v", got, ok)
