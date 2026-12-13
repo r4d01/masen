@@ -33,9 +33,12 @@ func relayConn(c net.Conn, sb *control.Sandbox) {
 	}
 	done := make(chan struct{}, 2)
 	pipe := func(dst, src net.Conn) {
-		io.Copy(dst, src)
+		// A copy error means one side went away. Unlike a proxy that closes
+		// both ends on error, this half-closes dst and lets the other
+		// direction finish on its own; relayConn closes both at the end.
+		_, _ = io.Copy(dst, src)
 		if cw, ok := dst.(closeWriter); ok {
-			cw.CloseWrite()
+			_ = cw.CloseWrite() // the peer may already be closed
 		} else {
 			dst.Close()
 		}
