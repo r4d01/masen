@@ -94,12 +94,19 @@ type startRun struct {
 
 func startInit(t *testing.T, e *testEnv, tm *startTerm) *startRun {
 	t.Helper()
+	return startIn(t, e, e.Project, tm, nil, "--init")
+}
+
+// startIn runs masen with args in dir on the terminal. extraEnv follows the
+// usual environment, so a later EDITOR= wins.
+func startIn(t *testing.T, e *testEnv, dir string, tm *startTerm, extraEnv []string, args ...string) *startRun {
+	t.Helper()
 	sd, tmp := t.TempDir(), t.TempDir()
 	r := &startRun{seen: filepath.Join(sd, "seen"), record: filepath.Join(sd, "record"), tmp: tmp}
 	ed := editScript(t, sd, "cp \"$last\" '"+r.seen+"'")
-	r.cmd = exec.Command(masenBin, "--init")
-	r.cmd.Dir = e.Project
-	r.cmd.Env = []string{"HOME=" + e.Home, "PATH=" + os.Getenv("PATH"), "NO_COLOR=1", "EDITOR=" + ed, "TMPDIR=" + tmp}
+	r.cmd = exec.Command(masenBin, args...)
+	r.cmd.Dir = dir
+	r.cmd.Env = append([]string{"HOME=" + e.Home, "PATH=" + os.Getenv("PATH"), "NO_COLOR=1", "EDITOR=" + ed, "TMPDIR=" + tmp}, extraEnv...)
 	r.cmd.Stdin, r.cmd.Stdout, r.cmd.Stderr = tm.slave, tm.slave, tm.slave
 	r.cmd.SysProcAttr = &syscall.SysProcAttr{Setsid: true, Setctty: true, Ctty: 0}
 	if err := r.cmd.Start(); err != nil {
@@ -173,7 +180,8 @@ func TestStartClaude(t *testing.T) {
 
 	// The starter's mount paths, so the missing-path check passes.
 	proj := regexp.MustCompile(`[^A-Za-z0-9]`).ReplaceAllString(e.Project, "-")
-	for _, d := range []string{".local/share/claude", ".local/bin", ".claude/projects/" + proj} {
+	session := filepath.Join(e.Home, ".claude/projects/"+proj)
+	for _, d := range []string{".local/share/claude", ".local/bin", ".claude"} {
 		if err := os.MkdirAll(filepath.Join(e.Home, d), 0o700); err != nil {
 			t.Fatal(err)
 		}
@@ -184,6 +192,13 @@ func TestStartClaude(t *testing.T) {
 		}
 	}
 	d := run(t, e, "--dry-run", "true")
+	if d.Code != 125 || !strings.Contains(d.Stderr, session) || !strings.Contains(d.Stderr, "mkdir -p "+session) {
+		t.Errorf("dry run without the session folder: exit %d, want 125 naming %s with its mkdir -p fix\nstderr: %s", d.Code, session, d.Stderr)
+	}
+	if err := os.MkdirAll(session, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	d = run(t, e, "--dry-run", "true")
 	if d.Code != 0 {
 		t.Fatalf("dry run exit %d\nstderr: %s", d.Code, d.Stderr)
 	}
