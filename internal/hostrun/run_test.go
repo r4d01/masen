@@ -1,7 +1,6 @@
 package hostrun
 
 import (
-	"fmt"
 	"io"
 	"net"
 	"os"
@@ -17,70 +16,25 @@ func TestToSummary(t *testing.T) {
 		{Method: "GET", Host: "a.example", Port: 80, Reason: "not allowed", Count: 3},
 		{Method: "CONNECT", Host: "b.example", Port: 443, Reason: "port", Count: 1},
 	}
-	got, others := toSummary(list, 7, 0)
-	if others != 7 {
-		t.Errorf("others = %d", others)
+	got := toSummary(list, 7, 5)
+	if got.Others != 7 || got.Control != 5 {
+		t.Errorf("others = %d, control = %d", got.Others, got.Control)
 	}
-	if len(got) != 2 {
-		t.Fatalf("len = %d: %+v", len(got), got)
+	if len(got.List) != 2 {
+		t.Fatalf("len = %d: %+v", len(got.List), got.List)
 	}
 	for i, r := range list {
-		g := got[i]
+		g := got.List[i]
 		if g.Method != r.Method || g.Host != r.Host || g.Port != r.Port || g.Reason != r.Reason || g.Count != r.Count {
 			t.Errorf("entry %d = %+v, want %+v", i, g, r)
 		}
 	}
 }
 
-func TestToSummaryRefusedConns(t *testing.T) {
-	got, others := toSummary(nil, 2, 5)
-	if others != 2 {
-		t.Errorf("others = %d, the listener count must not change it", others)
-	}
-	if len(got) != 1 || got[0].Count != 5 || got[0].Method != "-" || !strings.Contains(got[0].Reason, "refused") {
+func TestToSummaryEmpty(t *testing.T) {
+	got := toSummary(nil, 0, 0)
+	if len(got.List) != 0 || got.Others != 0 || got.Control != 0 {
 		t.Errorf("got %+v", got)
-	}
-	if got, _ := toSummary(nil, 0, 0); len(got) != 0 {
-		t.Errorf("zero adds nothing: %+v", got)
-	}
-}
-
-func proxyList(n int) []proxy.Refusal {
-	l := make([]proxy.Refusal, n)
-	for i := range l {
-		l[i] = proxy.Refusal{Method: "GET", Host: fmt.Sprintf("h%d.example", i), Port: 80, Reason: "not allowed", Count: 2}
-	}
-	return l
-}
-
-func TestToSummaryCapWithControl(t *testing.T) {
-	got, others := toSummary(proxyList(100), 3, 5)
-	if len(got) != 100 {
-		t.Fatalf("len = %d, want 100", len(got))
-	}
-	last := got[99]
-	if last.Method != "-" || last.Host != "control channel" || last.Count != 5 {
-		t.Errorf("last = %+v", last)
-	}
-	if others != 3+2 {
-		t.Errorf("others = %d, want 5 (dropped entry's count added)", others)
-	}
-	if got[98].Host != "h98.example" {
-		t.Errorf("entry 98 = %+v", got[98])
-	}
-}
-
-func TestToSummaryBelowCap(t *testing.T) {
-	got, others := toSummary(proxyList(99), 1, 5)
-	if len(got) != 100 || others != 1 || got[99].Count != 5 || got[98].Host != "h98.example" {
-		t.Errorf("len %d others %d last %+v", len(got), others, got[len(got)-1])
-	}
-}
-
-func TestToSummaryCapWithoutControl(t *testing.T) {
-	got, others := toSummary(proxyList(100), 0, 0)
-	if len(got) != 100 || others != 0 {
-		t.Errorf("len %d others %d", len(got), others)
 	}
 }
 

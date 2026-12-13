@@ -154,31 +154,57 @@ func TestPrintEscapesHostileNames(t *testing.T) {
 	}
 }
 
-func TestRefusals(t *testing.T) {
-	var b bytes.Buffer
-	PrintRefusals(&b, nil, 0, false)
-	if b.Len() != 0 {
-		t.Fatal("output for empty list")
-	}
+func refusalList(n int) []Refusal {
 	var list []Refusal
-	for i := 0; i < 150; i++ {
-		list = append(list, Refusal{Method: "GET", Host: "h", Port: i + 1, Reason: "not allowed"})
+	for i := 0; i < n; i++ {
+		list = append(list, Refusal{Method: "GET", Host: "h", Port: i + 1, Reason: "not allowed", Count: 2})
 	}
-	PrintRefusals(&b, list, 0, false)
-	lines := strings.Split(strings.TrimSpace(b.String()), "\n")
-	if len(lines) != 102 || lines[101] != "  and 50 more" || lines[1] != "  GET h:1: not allowed" {
-		t.Fatalf("got %d lines, last %q", len(lines), lines[len(lines)-1])
+	return list
+}
+
+func printed(r Refusals) []string {
+	var b bytes.Buffer
+	PrintRefusals(&b, r, false)
+	if b.Len() == 0 {
+		return nil
 	}
-	b.Reset()
-	PrintRefusals(&b, []Refusal{{Method: "CONNECT", Host: "e\x1bvil", Reason: "r\n", Count: 3}}, 4, false)
+	return strings.Split(strings.TrimSuffix(b.String(), "\n"), "\n")
+}
+
+func TestRefusals(t *testing.T) {
+	if got := printed(Refusals{}); got != nil {
+		t.Fatalf("output for empty refusals: %q", got)
+	}
+	var b bytes.Buffer
+	PrintRefusals(&b, Refusals{List: []Refusal{{Method: "CONNECT", Host: "e\x1bvil", Reason: "r\n", Count: 3}}, Others: 4}, false)
 	want := "Refused requests:\n  CONNECT e\\x1bvil: r\\x0a (x3)\n  and 4 more\n"
 	if b.String() != want {
 		t.Fatalf("got %q", b.String())
 	}
-	b.Reset()
-	PrintRefusals(&b, nil, 7, false)
-	if !strings.Contains(b.String(), "and 7 more") {
-		t.Fatal("others only not printed")
+	if got := printed(Refusals{Others: 7}); len(got) != 2 || got[1] != "  and 7 more" {
+		t.Fatalf("others only: %q", got)
+	}
+}
+
+func TestRefusalsCap(t *testing.T) {
+	got := printed(Refusals{List: refusalList(150), Others: 3})
+	if len(got) != 102 || got[1] != "  GET h:1: not allowed (x2)" || got[100] != "  GET h:100: not allowed (x2)" {
+		t.Fatalf("got %d lines, last %q", len(got), got[len(got)-1])
+	}
+	if got[101] != "  and 103 more" {
+		t.Errorf("last = %q, want the 50 cut entries' counts plus others", got[101])
+	}
+}
+
+func TestRefusalsControl(t *testing.T) {
+	const control = "  - control channel: connection from the sandbox refused (invalid descriptor or over 256 open connections)"
+	got := printed(Refusals{List: refusalList(150), Others: 1, Control: 5})
+	if len(got) != 103 || got[100] != "  GET h:100: not allowed (x2)" || got[101] != control+" (x5)" || got[102] != "  and 101 more" {
+		t.Fatalf("got %d lines: %q", len(got), got[99:])
+	}
+	got = printed(Refusals{Control: 1})
+	if len(got) != 2 || got[1] != control {
+		t.Fatalf("control alone: %q", got)
 	}
 }
 

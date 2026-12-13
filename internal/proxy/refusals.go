@@ -2,6 +2,8 @@ package proxy
 
 import "sync"
 
+// maxRefusals limits the memory the refusal list uses. It is independent of
+// the cap on what summary prints.
 const maxRefusals = 100
 
 type refusalKey struct {
