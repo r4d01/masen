@@ -39,13 +39,22 @@ type Result struct {
 
 const escTimeoutMS = 100
 
+// Options is what Run shows and listens for.
+type Options struct {
+	Mode    Mode             // zero value: Checkbox
+	Title   string           // may hold several lines and carries the key help
+	Rows    []string         // one per row
+	Color   bool             // draw with colors
+	Signals <-chan os.Signal // a value ends the menu; nil: no signal wakes it
+}
+
 // Run shows the menu on out and reads keys from in. Both are normally the
-// terminal. A value on signals ends the menu with Result.Signal set. The
+// terminal. A value on opts.Signals ends the menu with Result.Signal set. The
 // terminal is restored before Run returns. An error means the terminal
 // failed; end of input is not an error but a cancel. The title may hold
 // several lines; Run draws no help line of its own, so the caller's title
 // carries the key help.
-func Run(in, out *os.File, mode Mode, title string, rows []string, color bool, signals <-chan os.Signal) (res Result, err error) {
+func Run(in, out *os.File, opts Options) (res Result, err error) {
 	infd := int(in.Fd())
 	saved, err := term.MakeRaw(infd)
 	if err != nil {
@@ -67,7 +76,7 @@ func Run(in, out *os.File, mode Mode, title string, rows []string, color bool, s
 	go func() {
 		defer close(stopped)
 		select {
-		case s, ok := <-signals:
+		case s, ok := <-opts.Signals:
 			if !ok {
 				return
 			}
@@ -82,18 +91,18 @@ func Run(in, out *os.File, mode Mode, title string, rows []string, color bool, s
 		wake.Close()
 	}()
 
-	st := newState(len(rows))
+	st := newState(len(opts.Rows))
 	width := func() int {
 		if w, _, err := term.GetSize(int(out.Fd())); err == nil && w > 0 {
 			return w
 		}
 		return 80
 	}
-	if _, err := out.WriteString(frame(title, rows, st, frameOpts{mode: mode, width: width(), color: color})); err != nil {
+	if _, err := out.WriteString(frame(opts.Title, opts.Rows, st, frameOpts{mode: opts.Mode, width: width(), color: opts.Color})); err != nil {
 		return Result{}, err
 	}
 	finish := func() error {
-		_, err := out.WriteString(erase(lines(title, len(rows))))
+		_, err := out.WriteString(erase(lines(opts.Title, len(opts.Rows))))
 		return err
 	}
 
@@ -146,13 +155,13 @@ func Run(in, out *os.File, mode Mode, title string, rows []string, color bool, s
 		for _, k := range keys {
 			switch k {
 			case KeyEnter:
-				sel := st.result(mode)
+				sel := st.result(opts.Mode)
 				return Result{Selected: sel}, finish()
 			case KeyEsc, KeyCancel:
 				return Result{Cancelled: true}, finish()
 			}
-			st.apply(k, mode)
-			if _, err := out.WriteString(frame(title, rows, st, frameOpts{mode: mode, width: width(), color: color, redraw: true})); err != nil {
+			st.apply(k, opts.Mode)
+			if _, err := out.WriteString(frame(opts.Title, opts.Rows, st, frameOpts{mode: opts.Mode, width: width(), color: opts.Color, redraw: true})); err != nil {
 				return Result{}, err
 			}
 		}

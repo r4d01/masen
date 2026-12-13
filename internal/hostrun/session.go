@@ -283,7 +283,7 @@ type editEnv struct {
 	notify                func(chan<- os.Signal, ...os.Signal)
 	stopNotify            func(chan<- os.Signal)
 	isTerminal            func(*os.File) bool
-	menu                  func(in, out *os.File, mode menu.Mode, title string, rows []string, color bool, signals <-chan os.Signal) (menu.Result, error)
+	menu                  func(in, out *os.File, opts menu.Options) (menu.Result, error)
 }
 
 // defaultEditEnv is the environment of the real process.

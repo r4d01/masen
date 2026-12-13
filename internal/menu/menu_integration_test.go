@@ -53,7 +53,7 @@ func startMode(t *testing.T, mode Mode) *fixture {
 	}
 	f.before = *tio
 	go func() {
-		r, err := Run(s, s, mode, testTitle, testRows, false, f.signals)
+		r, err := Run(s, s, Options{Mode: mode, Title: testTitle, Rows: testRows, Signals: f.signals})
 		f.done <- runOut{r, err}
 	}()
 	f.expect("Codex")
@@ -236,7 +236,7 @@ func TestRunRawModeFailure(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer f.Close()
-	if _, err := Run(f, f, Checkbox, "t", testRows, false, nil); err == nil {
+	if _, err := Run(f, f, Options{Mode: Checkbox, Title: "t", Rows: testRows}); err == nil {
 		t.Fatal("want an error when input is not a terminal")
 	}
 }
