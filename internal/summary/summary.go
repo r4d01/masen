@@ -12,6 +12,7 @@ import (
 type Info struct {
 	ProfilePath  string // the profile used, or the path where one is expected
 	ProfileFound bool
+	ProfileID    string // the profile's profileId; shown when ProfileFound
 	Spec         spec.Spec
 }
 
@@ -41,9 +42,9 @@ func Print(w io.Writer, info Info, color bool) {
 	p("%s", st.red(Warning))
 	p("")
 	if info.ProfileFound {
-		p("%s %s", st.bold("Profile:"), Escape(info.ProfilePath))
+		p("%s %s (profileId %s)", st.bold("Profile:"), Escape(info.ProfilePath), Escape(info.ProfileID))
 	} else {
-		p("%s none, defaults (expected %s)", st.bold("Profile:"), Escape(info.ProfilePath))
+		p("%s none for this folder, using the defaults; masen --init (or masen --create) creates %s", st.bold("Profile:"), Escape(info.ProfilePath))
 	}
 
 	p("%s", st.bold("Mounts:"))
