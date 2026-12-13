@@ -1,6 +1,7 @@
 package spec
 
 import (
+	"errors"
 	"fmt"
 	"io/fs"
 	"path"
@@ -92,6 +93,10 @@ func Build(in Input) (Spec, error) {
 	for i, e := range entries {
 		src, fi, links, err := resolve(f, e.dest)
 		if err != nil {
+			var ne notExistError
+			if errors.As(err, &ne) {
+				return Spec{}, fmt.Errorf("mount %q: %v; create it (for a folder: mkdir -p %s) or remove the entry", e.Path, err, e.dest)
+			}
 			return Spec{}, fmt.Errorf("mount %q: %v", e.Path, err)
 		}
 		allLinks[i] = links

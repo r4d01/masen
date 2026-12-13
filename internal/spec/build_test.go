@@ -212,7 +212,14 @@ func TestMountResolution(t *testing.T) {
 func TestMissingPath(t *testing.T) {
 	f := newFixture(t)
 	_, err := f.build([]MountEntry{me("~/nope", ModeRO)}, nil)
-	wantErr(t, err, "/home/u/nope", "does not exist")
+	wantErr(t, err, `mount "~/nope"`, "/home/u/nope does not exist",
+		"create it (for a folder: mkdir -p /home/u/nope) or remove the entry")
+	f.dirs("/home/u/dir")
+	_, err = f.build([]MountEntry{me("~/dir/sub/x", ModeRO)}, nil)
+	wantErr(t, err, `mount "~/dir/sub/x"`, "/home/u/dir/sub does not exist",
+		"mkdir -p /home/u/dir/sub/x) or remove the entry")
+	_, err = f.build(nil, []MountEntry{me("/home/u/proj/../cli/", ModeRO)})
+	wantErr(t, err, "/home/u/cli does not exist", "mkdir -p /home/u/cli) or remove the entry")
 	f.link("/home/u/dangling", "/gone")
 	_, err = f.build([]MountEntry{me("~/dangling", ModeRO)}, nil)
 	if err == nil {
