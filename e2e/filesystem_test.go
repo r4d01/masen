@@ -11,7 +11,8 @@ import (
 	"testing"
 )
 
-// Every identifier in this file starts with fs (or TestFS), see docs/PLAN.md.
+// Every identifier in this file starts with fs or TestFS, so it can't collide
+// with the other files of package e2e.
 
 // fsEntry is one mount: a path and a mode.
 type fsEntry struct{ Path, Mode string }
@@ -443,7 +444,7 @@ func TestFSRestrictiveParent(t *testing.T) {
 	})
 }
 
-// fsHiddenEtc is the built-in list of hidden /etc paths from the architecture.
+// fsHiddenEtc is the built-in list of hidden /etc paths.
 var fsHiddenEtc = []string{
 	"/etc/environment", "/etc/fstab", "/etc/machine-id", "/etc/subgid", "/etc/subuid",
 	"/etc/wpa_supplicant", "/etc/NetworkManager/system-connections",

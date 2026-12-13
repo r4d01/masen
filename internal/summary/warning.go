@@ -4,6 +4,6 @@
 // package imports only the standard library and internal/spec.
 package summary
 
-// Warning is the text printed before every run. It must equal the warning in
-// docs/VISION.md (a test compares them).
+// Warning is the text printed before every run. The README quotes it, so
+// change both together.
 const Warning = "DO NOT MOUNT SENSITIVE DATA YOU DON'T WANT TO SHARE WITH THE AGENT. DO NOT MOUNT FOLDERS WITH LINKS TO SENSITIVE DATA."
