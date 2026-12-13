@@ -421,12 +421,6 @@ func TestRefusedFolders(t *testing.T) {
 	}
 }
 
-func TestStubs(t *testing.T) {
-	if c := initProfile(editConfig{}); c != 125 { // prints to the real stderr
-		t.Errorf("init exit = %d", c)
-	}
-}
-
 func TestHelpListsCommands(t *testing.T) {
 	for _, args := range [][]string{{"-h", "--edit"}, {"--init", "-h"}, {"--create", "-h"}} {
 		e := newEnv(t)

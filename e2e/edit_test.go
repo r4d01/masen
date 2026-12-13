@@ -91,7 +91,19 @@ func TestEditNewDefaultProfile(t *testing.T) {
 	}
 	sd, tmp := t.TempDir(), t.TempDir()
 	ed := editScript(t, sd, "printf 'profileId: x\\nmounts:\\n  ~/data: ro\\n' > \"$last\"")
-	r := editRun(t, e, e.Project, []string{"EDITOR=" + ed, "TMPDIR=" + tmp}, "--edit")
+	env := []string{"EDITOR=" + ed, "TMPDIR=" + tmp}
+	r := editRun(t, e, e.Project, env, "--edit")
+	if r.Code != 125 || r.Stdout != "" || r.Stderr != "masen: no profile for "+e.Project+"; run masen --init\n" {
+		t.Fatalf("edit without a profile: exit %d, stdout %q, stderr %q", r.Code, r.Stdout, r.Stderr)
+	}
+	if _, err := os.Stat(filepath.Join(e.Home, ".config")); !os.IsNotExist(err) {
+		t.Errorf("~/.config was created: %v", err)
+	}
+	editEmpty(t, tmp)
+	if c := editRun(t, e, e.Project, env, "--create"); c.Code != 0 {
+		t.Fatalf("create: exit %d, stderr %q", c.Code, c.Stderr)
+	}
+	r = editRun(t, e, e.Project, env, "--edit")
 	if r.Code != 0 || r.Stdout != "" {
 		t.Fatalf("exit %d, stdout %q, stderr %q", r.Code, r.Stdout, r.Stderr)
 	}
@@ -170,6 +182,7 @@ func TestEditUsageErrors(t *testing.T) {
 
 func TestEditFailingEditor(t *testing.T) {
 	e := newEnv(t)
+	e.writeProfile(t, "")
 	before := listing(t, e.Home)
 	sd, tmp := t.TempDir(), t.TempDir()
 	ed := editScript(t, sd, "exit 3")
@@ -230,10 +243,10 @@ func TestEditInSandboxNoMount(t *testing.T) {
 	if r.Code != 0 {
 		t.Fatalf("outer exit %d, stderr %q", r.Code, r.Stderr)
 	}
-	if !strings.Contains(r.Stdout, "inner=0") || !strings.Contains(r.Stdout, editYAML) {
+	if !strings.Contains(r.Stdout, "inner=125") || strings.Contains(r.Stdout, editYAML) {
 		t.Errorf("stdout %q", r.Stdout)
 	}
-	if !strings.Contains(r.Stderr, "saved ") || !strings.Contains(r.Stderr, filepath.Base(e.profilePath())) {
+	if !strings.Contains(r.Stderr, "no profile for "+e.Project+"; run masen --init") || strings.Contains(r.Stderr, "saved ") {
 		t.Errorf("stderr %q", r.Stderr)
 	}
 	editHostUnchanged(t, e, before, ob)

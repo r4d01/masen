@@ -83,7 +83,7 @@ func (tm *startTerm) send(t *testing.T, s string) {
 	}
 }
 
-// startRun is one `masen --edit` on a terminal.
+// startRun is one `masen --init` on a terminal.
 type startRun struct {
 	cmd    *exec.Cmd
 	done   chan error
@@ -92,12 +92,12 @@ type startRun struct {
 	tmp    string // TMPDIR
 }
 
-func startEdit(t *testing.T, e *testEnv, tm *startTerm) *startRun {
+func startInit(t *testing.T, e *testEnv, tm *startTerm) *startRun {
 	t.Helper()
 	sd, tmp := t.TempDir(), t.TempDir()
 	r := &startRun{seen: filepath.Join(sd, "seen"), record: filepath.Join(sd, "record"), tmp: tmp}
 	ed := editScript(t, sd, "cp \"$last\" '"+r.seen+"'")
-	r.cmd = exec.Command(masenBin, "--edit")
+	r.cmd = exec.Command(masenBin, "--init")
 	r.cmd.Dir = e.Project
 	r.cmd.Env = []string{"HOME=" + e.Home, "PATH=" + os.Getenv("PATH"), "NO_COLOR=1", "EDITOR=" + ed, "TMPDIR=" + tmp}
 	r.cmd.Stdin, r.cmd.Stdout, r.cmd.Stderr = tm.slave, tm.slave, tm.slave
@@ -132,7 +132,7 @@ func (r *startRun) wait(t *testing.T, tm *startTerm) int {
 		return ee.ExitCode()
 	case <-time.After(runTimeout):
 		r.cmd.Process.Kill()
-		t.Fatalf("masen --edit timed out after %v; output:\n%q", runTimeout, tm.finish(t))
+		t.Fatalf("masen --init timed out after %v; output:\n%q", runTimeout, tm.finish(t))
 		return -1
 	}
 }
@@ -140,7 +140,7 @@ func (r *startRun) wait(t *testing.T, tm *startTerm) int {
 func TestStartClaude(t *testing.T) {
 	e := newEnv(t)
 	tm := startPTY(t)
-	r := startEdit(t, e, tm)
+	r := startInit(t, e, tm)
 
 	startAwait(t, tm, "the menu title", "masen: new profile ")
 	startAwait(t, tm, "the Claude row", "Claude")
@@ -202,7 +202,7 @@ func TestStartEsc(t *testing.T) {
 		t.Fatal(err)
 	}
 	homeBefore := listing(t, e.Home)
-	r := startEdit(t, e, tm)
+	r := startInit(t, e, tm)
 
 	startAwait(t, tm, "the menu title", "masen: new profile ")
 	startAwait(t, tm, "the Claude row", "Claude")

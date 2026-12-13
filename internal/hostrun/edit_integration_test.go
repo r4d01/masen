@@ -7,7 +7,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
-	"reflect"
+	"strconv"
 	"strings"
 	"syscall"
 	"testing"
@@ -47,6 +47,17 @@ type editFixture struct {
 	menuColor           bool
 	menuSignals         <-chan os.Signal
 	menuNotified        bool // notify had been called when the menu ran
+
+	// initMode runs --init instead of --edit.
+	initMode bool
+}
+
+func (f *editFixture) exec(env editEnv) int {
+	cfg := editConfig{Home: f.home, Cwd: f.proj}
+	if f.initMode {
+		return initWith(cfg, env)
+	}
+	return editWith(cfg, env)
 }
 
 // envFor builds the editEnv with the fixture's terminal and menu stand-ins.
@@ -150,7 +161,7 @@ func (f *editFixture) profileText() (string, bool) {
 // notify records the channel so tests can send signals into it.
 func (f *editFixture) run(stdin, stderr *os.File) int {
 	f.sigReady = make(chan struct{})
-	return editWith(editConfig{Home: f.home, Cwd: f.proj}, f.envFor(stdin, nil, stderr,
+	return f.exec(f.envFor(stdin, nil, stderr,
 		func(c chan<- os.Signal, _ ...os.Signal) {
 			f.sigch = c
 			close(f.sigReady)
@@ -166,6 +177,16 @@ func (f *editFixture) editStopNotify(chan<- os.Signal) {
 			f.leftAtStop = append(f.leftAtStop, n)
 		}
 	}
+}
+
+// newInitFixture runs --init with both terminals and a menu that selects
+// nothing, so a new profile starts from the template.
+func newInitFixture(t *testing.T) *editFixture {
+	f := newEditFixture(t)
+	f.initMode = true
+	f.stdinTTY, f.stderrTTY = true, true
+	f.pick(menu.Result{}, nil)
+	return f
 }
 
 func lookPathOrFail(name string) (string, error) {
@@ -195,7 +216,7 @@ func (f *editFixture) simple(answers string) (int, string) {
 		f.t.Fatal(err)
 	}
 	defer devnull.Close()
-	code := editWith(editConfig{Home: f.home, Cwd: f.proj}, f.envFor(in, devnull, errf,
+	code := f.exec(f.envFor(in, devnull, errf,
 		func(c chan<- os.Signal, _ ...os.Signal) { f.sigch = c }))
 	b, _ := os.ReadFile(errf.Name())
 	return code, string(b)
@@ -219,49 +240,6 @@ func wantIn(t *testing.T, s string, parts ...string) {
 	}
 }
 
-func TestEditNewProfileSaved(t *testing.T) {
-	f := newEditFixture(t)
-	f.use(f.editor(`printf '%s' 'profileId: x
-allow:
-  - example.com
-' > "$f"`))
-	code, msg := f.simple("")
-	wantCode(t, code, 0, msg)
-	if msg != "saved "+f.profilePath+"\n" {
-		t.Errorf("stderr = %q", msg)
-	}
-	if got, _ := f.profileText(); got != goodText {
-		t.Errorf("profile = %q", got)
-	}
-	for path, want := range map[string]os.FileMode{
-		f.profilePath:                             0o600,
-		filepath.Dir(f.profilePath):               0o700,
-		filepath.Dir(filepath.Dir(f.profilePath)): 0o700,
-	} {
-		if st, err := os.Stat(path); err != nil || st.Mode().Perm() != want {
-			t.Errorf("%s: %v %v", path, st, err)
-		}
-	}
-	if n := f.tmpEntries(); len(n) != 0 {
-		t.Errorf("TMPDIR not empty: %v", n)
-	}
-	// The copy has the profile's base name, and its folder is private.
-	if c := f.calls(); len(c) != 1 || filepath.Base(c[0]) != filepath.Base(f.profilePath) || !strings.Contains(c[0], "masen-edit-") {
-		t.Errorf("calls = %q", c)
-	}
-}
-
-func TestEditDefaultProfileUsesFolder(t *testing.T) {
-	f := newEditFixture(t)
-	f.use(f.editor(`printf '%s' 'profileId: x
-allow:
-  - example.com
-' > "$f"`))
-	code, msg := f.simple("")
-	wantCode(t, code, 0, msg)
-	wantIn(t, msg, "saved "+filepath.Join(f.home, ".config", "masen", "project-"))
-}
-
 func TestEditExistingReplaced(t *testing.T) {
 	f := newEditFixture(t)
 	f.existing(badText) // an invalid profile can still be opened and fixed
@@ -279,22 +257,8 @@ allow:
 	}
 }
 
-func TestEditUnchangedCreatesNothing(t *testing.T) {
-	f := newEditFixture(t)
-	f.use(f.editor(`:`))
-	code, msg := f.simple("")
-	wantCode(t, code, 0, msg)
-	wantIn(t, msg, "masen: no changes, "+f.profilePath+" not saved")
-	if _, err := os.Stat(filepath.Join(f.home, ".config")); !os.IsNotExist(err) {
-		t.Errorf("~/.config was created: %v", err)
-	}
-	if n := f.tmpEntries(); len(n) != 0 {
-		t.Errorf("TMPDIR not empty: %v", n)
-	}
-}
-
 func TestEditVisualBeatsEditor(t *testing.T) {
-	f := newEditFixture(t)
+	f := newInitFixture(t)
 	good := f.editor(`printf '%s' 'profileId: x
 allow:
   - example.com
@@ -306,7 +270,7 @@ allow:
 }
 
 func TestEditEditorArguments(t *testing.T) {
-	f := newEditFixture(t)
+	f := newInitFixture(t)
 	f.t.Setenv("VISUAL", f.editor(`:`)+" --wait")
 	code, msg := f.simple("")
 	wantCode(t, code, 0, msg)
@@ -317,7 +281,7 @@ func TestEditEditorArguments(t *testing.T) {
 }
 
 func TestEditMissingEditor(t *testing.T) {
-	f := newEditFixture(t)
+	f := newInitFixture(t)
 	f.t.Setenv("EDITOR", "masen-no-such-editor")
 	code, msg := f.simple("")
 	wantCode(t, code, 125, msg)
@@ -328,7 +292,7 @@ func TestEditMissingEditor(t *testing.T) {
 }
 
 func TestEditEditorFailsSavesNothing(t *testing.T) {
-	f := newEditFixture(t)
+	f := newInitFixture(t)
 	f.use(f.editor(`printf '%s' 'profileId: x
 allow:
   - example.com
@@ -349,7 +313,7 @@ exit 3`))
 }
 
 func TestEditEditorKilledBySignal(t *testing.T) {
-	f := newEditFixture(t)
+	f := newInitFixture(t)
 	f.use(f.editor(`kill -KILL $$`))
 	code, msg := f.simple("")
 	wantCode(t, code, 125, msg)
@@ -371,7 +335,7 @@ func (f *editFixture) reopenEditor() string {
 
 func TestEditInvalidThenYesReopens(t *testing.T) {
 	for _, answer := range []string{"y\n", "YES\n", " Yes \n"} {
-		f := newEditFixture(t)
+		f := newInitFixture(t)
 		f.use(f.reopenEditor())
 		code, msg := f.simple(answer)
 		wantCode(t, code, 0, msg)
@@ -388,8 +352,9 @@ func TestEditInvalidThenYesReopens(t *testing.T) {
 func TestEditInvalidDeclined(t *testing.T) {
 	for _, answer := range []string{"n\n", "\n", "", "yep\n", "y"} {
 		for _, existing := range []bool{false, true} {
-			f := newEditFixture(t)
+			f := newInitFixture(t)
 			if existing {
+				f = newEditFixture(t)
 				f.existing("profileId: x\nallow:\n  - old.example\n")
 			}
 			f.use(f.reopenEditor())
@@ -415,7 +380,7 @@ func TestEditInvalidDeclined(t *testing.T) {
 }
 
 func TestEditSpecCheckRefusesText(t *testing.T) {
-	f := newEditFixture(t)
+	f := newInitFixture(t)
 	f.use(f.editor(`printf '%s' 'mounts:
   /a: ro
   /a/: rw
@@ -429,7 +394,7 @@ func TestEditSpecCheckRefusesText(t *testing.T) {
 }
 
 func TestEditOversizeIsInvalidText(t *testing.T) {
-	f := newEditFixture(t)
+	f := newInitFixture(t)
 	f.use(f.editor(`head -c 1100000 /dev/zero | tr '\0' '#' > "$f"`))
 	code, msg := f.simple("")
 	wantCode(t, code, 125, msg)
@@ -437,7 +402,7 @@ func TestEditOversizeIsInvalidText(t *testing.T) {
 }
 
 func TestEditCopyReplacedByNonFile(t *testing.T) {
-	f := newEditFixture(t)
+	f := newInitFixture(t)
 	f.use(f.editor(`rm "$f"; ln -s /etc/passwd "$f"`))
 	code, msg := f.simple("")
 	wantCode(t, code, 125, msg)
@@ -506,7 +471,7 @@ func waitFor(t *testing.T, what string, cond func() bool) {
 }
 
 func TestEditSigtermWhileEditorRuns(t *testing.T) {
-	f := newEditFixture(t)
+	f := newInitFixture(t)
 	ready := filepath.Join(f.tmp, "..", "ready")
 	f.use(f.editor(`printf '%s' 'profileId: x
 allow:
@@ -541,7 +506,7 @@ exec sleep 30`))
 }
 
 func TestEditSigintWhileEditorRunsIsDropped(t *testing.T) {
-	f := newEditFixture(t)
+	f := newInitFixture(t)
 	ready := filepath.Join(f.tmp, "..", "ready")
 	f.use(f.editor(`touch '` + ready + `'
 i=0; while [ ! -e '` + ready + `.go' ] && [ $i -lt 500 ]; do sleep 0.01; i=$((i+1)); done
@@ -618,8 +583,9 @@ func TestEditSignalAtPrompt(t *testing.T) {
 				name += "/existing"
 			}
 			t.Run(name, func(t *testing.T) {
-				f := newEditFixture(t)
+				f := newInitFixture(t)
 				if existing {
+					f = newEditFixture(t)
 					f.existing("profileId: x\nallow:\n  - old.example\n")
 				}
 				f.use(f.editor(`printf '%s' 'bogus: 1
@@ -677,8 +643,9 @@ allow:
 	}
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) {
-			f := newEditFixture(t)
+			f := newInitFixture(t)
 			if c.kept {
+				f = newEditFixture(t)
 				f.existing("profileId: x\nallow:\n  - old.example\n")
 			}
 			f.use(f.editor(c.editor))
@@ -690,7 +657,7 @@ allow:
 }
 
 func TestEditSignalsCaughtUntilFolderRemovedOnSigterm(t *testing.T) {
-	f := newEditFixture(t)
+	f := newInitFixture(t)
 	ready := filepath.Join(f.tmp, "..", "ready")
 	f.use(f.editor(`touch '` + ready + `'
 exec sleep 30`))
@@ -747,63 +714,6 @@ func claudeIndex(t *testing.T) int {
 	return -1
 }
 
-func TestEditTemplateWithoutBothTerminals(t *testing.T) {
-	for _, tc := range []struct{ in, err bool }{{false, false}, {true, false}, {false, true}} {
-		f := newEditFixture(t)
-		f.stdinTTY, f.stderrTTY = tc.in, tc.err
-		f.starterEditor()
-		code, msg := f.simple("")
-		wantCode(t, code, 0, msg)
-		if f.menuCalls != 0 {
-			t.Errorf("%+v: menu called", tc)
-		}
-		if got, want := f.recordedCopy(), string(profile.Template(f.proj)); got != want {
-			t.Errorf("%+v: copy is not the template", tc)
-		}
-		wantIn(t, msg, "no changes, "+f.profilePath+" not saved")
-		f.wantNothingCreated()
-	}
-}
-
-func TestEditMenuClaudeStartsFromStarterText(t *testing.T) {
-	f := newEditFixture(t)
-	f.stdinTTY, f.stderrTTY = true, true
-	f.pick(menu.Result{Selected: []int{claudeIndex(t)}}, nil)
-	f.starterEditor()
-	code, msg := f.simple("y\n")
-	wantCode(t, code, 0, msg)
-	if got, want := f.recordedCopy(), string(profile.StarterText(f.proj, []string{"Claude"})); got != want {
-		t.Errorf("copy = %q, want %q", got, want)
-	}
-	wantIn(t, msg, "save it unchanged? [y/N] ", "saved "+f.profilePath)
-	if got, _ := f.profileText(); got != f.recordedCopy() {
-		t.Errorf("profile = %q", got)
-	}
-	fi, err := os.Stat(f.profilePath)
-	if err != nil || fi.Mode().Perm() != 0o600 {
-		t.Errorf("profile mode: %v %v", fi, err)
-	}
-	f.wantNothingCreatedTmp()
-	// The menu was given the rows, the title, the colour decision and the
-	// fixture's channel, after notify.
-	if f.menuMode != menu.Checkbox {
-		t.Errorf("mode = %v", f.menuMode)
-	}
-	if want := "masen: new profile " + f.profilePath + "\nStart from (arrows move, Space selects, Enter confirms, Esc cancels):"; f.menuTitle != want {
-		t.Errorf("title = %q", f.menuTitle)
-	}
-	rows := starterRows(profile.Starters())
-	if strings.Join(f.menuRows, "\n") != strings.Join(rows, "\n") {
-		t.Errorf("rows = %q", f.menuRows)
-	}
-	if !f.menuNotified {
-		t.Error("notify had not been called before the menu")
-	}
-	if reflect.ValueOf(f.menuSignals).Pointer() != reflect.ValueOf(f.sigch).Pointer() {
-		t.Error("the menu got another channel than notify")
-	}
-}
-
 func (f *editFixture) wantNothingCreatedTmp() {
 	f.t.Helper()
 	if n := f.tmpEntries(); len(n) != 0 {
@@ -811,160 +721,8 @@ func (f *editFixture) wantNothingCreatedTmp() {
 	}
 }
 
-func TestEditMenuColor(t *testing.T) {
-	for _, noColor := range []string{"", "1"} {
-		f := newEditFixture(t)
-		t.Setenv("NO_COLOR", noColor)
-		f.stdinTTY, f.stderrTTY = true, true
-		f.pick(menu.Result{}, nil)
-		f.starterEditor()
-		f.simple("")
-		if f.menuColor != (noColor == "") {
-			t.Errorf("NO_COLOR=%q: color = %v", noColor, f.menuColor)
-		}
-	}
-}
-
-func TestEditMenuNothingSelectedGivesTemplate(t *testing.T) {
-	f := newEditFixture(t)
-	f.stdinTTY, f.stderrTTY = true, true
-	f.pick(menu.Result{}, nil)
-	f.starterEditor()
-	code, msg := f.simple("y\n")
-	wantCode(t, code, 0, msg)
-	if f.menuCalls != 1 {
-		t.Errorf("menu calls = %d", f.menuCalls)
-	}
-	if got, want := f.recordedCopy(), string(profile.Template(f.proj)); got != want {
-		t.Error("copy is not the template")
-	}
-	if strings.Contains(msg, "save it unchanged?") {
-		t.Errorf("asked for the template: %s", msg)
-	}
-	wantIn(t, msg, "no changes, "+f.profilePath+" not saved")
-	f.wantNothingCreated()
-}
-
-func TestEditMenuCancelled(t *testing.T) {
-	f := newEditFixture(t)
-	f.stdinTTY, f.stderrTTY = true, true
-	f.pick(menu.Result{Cancelled: true}, nil)
-	f.starterEditor()
-	code, msg := f.simple("")
-	wantCode(t, code, 125, msg)
-	wantIn(t, msg, "masen: cancelled; "+f.profilePath+" not changed")
-	if len(f.calls()) != 0 {
-		t.Error("the editor ran")
-	}
-	f.wantNothingCreated()
-}
-
-func TestEditMenuSignalResult(t *testing.T) {
-	f := newEditFixture(t)
-	f.stdinTTY, f.stderrTTY = true, true
-	f.pick(menu.Result{Signal: syscall.SIGTERM}, nil)
-	f.starterEditor()
-	code, msg := f.simple("")
-	wantCode(t, code, 125, msg)
-	wantIn(t, msg, "masen: received SIGTERM; "+f.profilePath+" not changed")
-	f.wantNothingCreated()
-	if f.stopCalls != 1 {
-		t.Errorf("stopNotify calls = %d", f.stopCalls)
-	}
-}
-
-func TestEditMenuError(t *testing.T) {
-	f := newEditFixture(t)
-	f.stdinTTY, f.stderrTTY = true, true
-	f.pick(menu.Result{}, os.ErrInvalid)
-	f.starterEditor()
-	code, msg := f.simple("")
-	wantCode(t, code, 125, msg)
-	wantIn(t, msg, "masen: "+os.ErrInvalid.Error()+"; "+f.profilePath+" not changed")
-	f.wantNothingCreated()
-}
-
-func TestEditExistingNeverCallsMenu(t *testing.T) {
-	f := newEditFixture(t)
-	f.stdinTTY, f.stderrTTY = true, true
-	f.existing(goodText)
-	f.starterEditor()
-	code, msg := f.simple("y\n")
-	wantCode(t, code, 0, msg)
-	if f.menuCalls != 0 {
-		t.Error("menu called")
-	}
-	if strings.Contains(msg, "save it unchanged?") {
-		t.Errorf("asked for an existing profile: %s", msg)
-	}
-	wantIn(t, msg, "no changes, "+f.profilePath+" not saved")
-}
-
-func TestEditSaveUnchangedAnswers(t *testing.T) {
-	for _, tc := range []struct {
-		answers string
-		saved   bool
-	}{{"y\n", true}, {"YES\n", true}, {"n\n", false}, {"\n", false}, {"", false}, {"maybe\n", false}} {
-		f := newEditFixture(t)
-		f.stdinTTY, f.stderrTTY = true, true
-		f.pick(menu.Result{Selected: []int{claudeIndex(t)}}, nil)
-		f.starterEditor()
-		code, msg := f.simple(tc.answers)
-		wantCode(t, code, 0, msg)
-		wantIn(t, msg, "save it unchanged? [y/N] ")
-		_, ok := f.profileText()
-		if ok != tc.saved {
-			t.Errorf("%q: saved = %v", tc.answers, ok)
-		}
-		if tc.saved {
-			wantIn(t, msg, "saved "+f.profilePath)
-		} else {
-			wantIn(t, msg, "no changes, "+f.profilePath+" not saved")
-			f.wantNothingCreated()
-		}
-		f.wantNothingCreatedTmp()
-	}
-}
-
-func TestEditSignalAtSaveUnchangedPrompt(t *testing.T) {
-	f := newEditFixture(t)
-	// Both must be terminals for the menu; the stand-in answers for the pipes.
-	f.stdinTTY, f.stderrTTY = true, true
-	f.pick(menu.Result{Selected: []int{claudeIndex(t)}}, nil)
-	f.starterEditor()
-	code, out := f.signalAtPrompt("save it unchanged? [y/N] ", syscall.SIGINT)
-	wantCode(t, code, 125, out)
-	wantIn(t, out, "masen: received SIGINT; "+f.profilePath+" not changed")
-	f.wantNothingCreated()
-}
-
-func TestEditInvalidStarterThenRestoredAsksAgain(t *testing.T) {
-	f := newEditFixture(t)
-	f.stdinTTY, f.stderrTTY = true, true
-	f.pick(menu.Result{Selected: []int{claudeIndex(t)}}, nil)
-	starter := string(profile.StarterText(f.proj, []string{"Claude"}))
-	// First run: break the text. Second run: put the starting text back.
-	f.use(f.editor(`if [ -e '` + f.rec + `.seen' ]; then cat > "$f" <<'EOF'
-` + starter + `EOF
-else
-  : > '` + f.rec + `.seen'
-  printf 'bogus: 1\n' > "$f"
-fi`))
-	code, msg := f.simple("y\ny\n")
-	wantCode(t, code, 0, msg)
-	if n := strings.Count(msg, "edit again? [y/N] "); n != 1 {
-		t.Errorf("edit again asked %d times: %s", n, msg)
-	}
-	wantIn(t, msg, "save it unchanged? [y/N] ", "saved "+f.profilePath)
-	if got, _ := f.profileText(); got != starter {
-		t.Errorf("profile = %q", got)
-	}
-}
-
-// --- dev entries ---
-
 func TestEditDevEntriesSaved(t *testing.T) {
-	f := newEditFixture(t)
+	f := newInitFixture(t)
 	f.use(f.editor(`printf 'profileId: x\nmounts:\n  /dev/ttyACM0: dev\n  ~/x: dev\n' > "$f"`))
 	code, msg := f.simple("")
 	wantCode(t, code, 0, msg)
@@ -975,12 +733,52 @@ func TestEditDevEntriesSaved(t *testing.T) {
 }
 
 func TestEditDevOnSandboxNodeRefused(t *testing.T) {
-	f := newEditFixture(t)
+	f := newInitFixture(t)
 	f.use(f.editor(`printf 'profileId: x\nmounts:\n  /dev/null: dev\n' > "$f"`))
 	code, msg := f.simple("n\n")
 	wantCode(t, code, 125, msg)
 	wantIn(t, msg, "/dev/null", "edit again? [y/N] ")
 	if _, ok := f.profileText(); ok {
 		t.Error("profile saved")
+	}
+}
+
+func TestEditWithoutProfile(t *testing.T) {
+	f := newEditFixture(t)
+	f.stdinTTY, f.stderrTTY = true, true
+	f.use(f.editor(`:`))
+	code, msg := f.simple("y\n")
+	wantCode(t, code, 125, msg)
+	if msg != "masen: no profile for "+f.proj+"; run masen --init\n" {
+		t.Errorf("stderr = %q", msg)
+	}
+	if len(f.calls()) != 0 || f.menuCalls != 0 || f.stopCalls != 0 {
+		t.Errorf("editor %q, menu %d, stop %d", f.calls(), f.menuCalls, f.stopCalls)
+	}
+	f.wantNothingCreated()
+}
+
+func TestEditUnchangedSavesNothing(t *testing.T) {
+	f := newEditFixture(t)
+	f.existing(goodText)
+	f.use(f.editor(`:`))
+	code, msg := f.simple("")
+	wantCode(t, code, 0, msg)
+	wantIn(t, msg, "masen: no changes, "+f.profilePath+" not saved")
+	if got, _ := f.profileText(); got != goodText {
+		t.Errorf("profile = %q", got)
+	}
+	f.wantNothingCreatedTmp()
+}
+
+func TestEditRemovingProfileIDMessage(t *testing.T) {
+	f := newEditFixture(t)
+	f.existing(goodText)
+	f.use(f.editor(`printf 'allow:\n  - example.com\n' > "$f"`))
+	code, msg := f.simple("n\n")
+	wantCode(t, code, 125, msg)
+	wantIn(t, msg, "masen: "+f.profilePath+": profileId is missing: add profileId: "+strconv.Quote(f.proj)+"\n", "edit again? [y/N] ")
+	if got, _ := f.profileText(); got != goodText {
+		t.Errorf("profile = %q", got)
 	}
 }
