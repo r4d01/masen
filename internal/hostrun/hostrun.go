@@ -30,6 +30,8 @@ type deps struct {
 	stdout, stderr   io.Writer
 	run              func(runConfig) int
 	edit             func(editConfig) int
+	initProfile      func(editConfig) int
+	create           func(editConfig, io.Writer, io.Writer) int
 }
 
 // Main runs the role and returns the exit code.
@@ -52,6 +54,8 @@ func Main(args []string) int {
 		stderr:           os.Stderr,
 		run:              run,
 		edit:             edit,
+		initProfile:      initProfile,
+		create:           create,
 	})
 }
 
@@ -74,32 +78,27 @@ func main(args []string, d deps) int {
 	}
 
 	home := d.getenv("HOME")
-	if opts.profile != "" {
-		// "/" is absolute, so only the name can fail here.
-		if _, err := profile.Path("/", opts.profile); err != nil {
-			return usageError(d.stderr, err)
-		}
-		if _, err := profile.Path(home, opts.profile); err != nil {
-			return fail(err)
-		}
-	}
-	if opts.edit {
-		cfg := editConfig{Home: home, Name: opts.profile}
-		if opts.profile == "" {
-			if cfg.Cwd, err = d.physicalCwd(); err != nil {
-				return fail(fmt.Errorf("cannot find the current folder: %v", err))
-			}
-		}
-		return d.edit(cfg)
-	}
 	cwd, err := d.physicalCwd()
 	if err != nil {
 		return fail(fmt.Errorf("cannot find the current folder: %v", err))
 	}
 	if err := checkCwd(cwd, home); err != nil {
+		if opts.init || opts.create || opts.edit {
+			fmt.Fprintf(d.stderr, "masen does not run in %s; work in a project folder below it\n", summary.Escape(cwd))
+			return 125
+		}
 		return fail(err)
 	}
-	res, err := profile.Load(home, opts.profile, cwd)
+	cfg := editConfig{Home: home, Cwd: cwd}
+	switch {
+	case opts.init:
+		return d.initProfile(cfg)
+	case opts.create:
+		return d.create(cfg, d.stdout, d.stderr)
+	case opts.edit:
+		return d.edit(cfg)
+	}
+	res, err := profile.Load(home, cwd)
 	if err != nil {
 		return fail(err)
 	}

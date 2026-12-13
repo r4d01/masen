@@ -11,7 +11,6 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/r4d01/masen/internal/profile"
 	"golang.org/x/sys/unix"
 )
 
@@ -61,23 +60,20 @@ func refWantOK(t *testing.T, r result) {
 	}
 }
 
-// refProfileCases describes the two ways to select a profile.
+// refProfileModes is the one way to select a profile: the current folder's.
 var refProfileModes = []struct {
 	name string
 	// path returns the profile file to plant and the masen arguments that load it.
 	path func(e *testEnv) (string, []string)
 }{
-	{"named", func(e *testEnv) (string, []string) {
-		return filepath.Join(e.Profile, "dev.yaml"), []string{"--profile", "dev", "true"}
-	}},
-	{"default", func(e *testEnv) (string, []string) {
-		return filepath.Join(e.Profile, profile.DefaultName(e.Project)+".yaml"), []string{"true"}
+	{"folder", func(e *testEnv) (string, []string) {
+		return e.profilePath(), []string{"true"}
 	}},
 }
 
 func refWrite(t *testing.T, path string, mode os.FileMode) {
 	t.Helper()
-	if err := os.WriteFile(path, []byte("{}\n"), 0o600); err != nil {
+	if err := os.WriteFile(path, []byte("profileId: x\n"), 0o600); err != nil {
 		t.Fatal(err)
 	}
 	if err := os.Chmod(path, mode); err != nil {
@@ -138,7 +134,7 @@ func TestRefProfileFile(t *testing.T) {
 			t.Run("larger than 1 MiB", func(t *testing.T) {
 				e := newEnv(t)
 				path, args := m.path(e)
-				body := "# " + strings.Repeat("x", 1<<20) + "\n"
+				body := "profileId: x\n# " + strings.Repeat("x", 1<<20) + "\n"
 				if err := os.WriteFile(path, []byte(body), 0o600); err != nil {
 					t.Fatal(err)
 				}
@@ -182,12 +178,12 @@ func TestRefOwnership(t *testing.T) {
 	const other = 65534
 	t.Run("profile file", func(t *testing.T) {
 		e := newEnv(t)
-		path := filepath.Join(e.Profile, "dev.yaml")
+		path := e.profilePath()
 		refWrite(t, path, 0o600)
 		if err := os.Lchown(path, other, -1); err != nil {
 			t.Skipf("cannot give the profile to another user without privileges: %v", err)
 		}
-		r := run(t, e, "--profile", "dev", "true")
+		r := run(t, e, "true")
 		refWantRefused(t, r, path, "not owned by you", "chown $USER "+path)
 	})
 	t.Run("profile folder", func(t *testing.T) {
@@ -275,5 +271,43 @@ func TestRefFIFOProfile(t *testing.T) {
 			refWantRefused(t, r, path, "not a regular file", "replace it with a regular file")
 			sameListing(t, e.Home, before)
 		})
+	}
+}
+
+// TestRefNoProfileID: a profile without profileId is refused with the fix,
+// for a run and for --dry-run.
+func TestRefNoProfileID(t *testing.T) {
+	for _, args := range [][]string{{"true"}, {"--dry-run", "true"}} {
+		e := newEnv(t)
+		path := e.profilePath()
+		if err := os.WriteFile(path, []byte("mounts:\n  ~/x: ro\n"), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		before := listing(t, e.Home)
+		r := run(t, e, args...)
+		refWantRefused(t, r, path, `add profileId: "`+e.Project+`" to `+path)
+		sameListing(t, e.Home, before)
+	}
+}
+
+// TestRefProfileOption: --profile no longer exists.
+func TestRefProfileOption(t *testing.T) {
+	e := newEnv(t)
+	r := run(t, e, "--profile", "x", "true")
+	if r.Code != 125 || !strings.Contains(r.Stderr, "usage: masen") {
+		t.Errorf("exit %d, stderr %q", r.Code, r.Stderr)
+	}
+}
+
+// TestRefOtherFilesNotRead: other files in the profile folder are ignored.
+func TestRefOtherFilesNotRead(t *testing.T) {
+	e := newEnv(t)
+	if err := os.WriteFile(filepath.Join(e.Profile, "claude.yaml"), []byte("profileId: x\nallow: [example.com]\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	r := run(t, e, "--dry-run", "true")
+	refWantOK(t, r)
+	if strings.Contains(r.Stderr, "example.com") {
+		t.Errorf("claude.yaml was read: %s", r.Stderr)
 	}
 }

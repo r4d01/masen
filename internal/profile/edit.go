@@ -22,18 +22,14 @@ type Original struct {
 }
 
 // ReadForEdit runs the same checks as Load and returns the bytes of the
-// profile without decoding them, so an invalid profile can be edited. name is
-// the --profile value, or "" for the current folder's profile. A missing
-// profile (named or not) is not an error: Exists is false.
-func ReadForEdit(home, name, physicalCwd string) (Original, error) {
-	return readForEdit(home, name, physicalCwd, os.Geteuid())
+// profile without decoding them, so an invalid profile can be edited. A
+// missing profile is not an error: Exists is false.
+func ReadForEdit(home, physicalCwd string) (Original, error) {
+	return readForEdit(home, physicalCwd, os.Geteuid())
 }
 
-func readForEdit(home, name, physicalCwd string, uid int) (Original, error) {
-	if name == "" {
-		name = DefaultName(physicalCwd)
-	}
-	path, err := Path(home, name)
+func readForEdit(home, physicalCwd string, uid int) (Original, error) {
+	path, err := Path(home, physicalCwd)
 	if err != nil {
 		return Original{}, err
 	}

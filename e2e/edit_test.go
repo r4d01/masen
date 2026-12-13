@@ -79,7 +79,7 @@ func editPerm(t *testing.T, path string, want os.FileMode) {
 	}
 }
 
-const editYAML = "mounts:\n  ~/data: ro\n"
+const editYAML = "profileId: x\nmounts:\n  ~/data: ro\n"
 
 func TestEditNewDefaultProfile(t *testing.T) {
 	e := newEnv(t)
@@ -90,7 +90,7 @@ func TestEditNewDefaultProfile(t *testing.T) {
 		t.Fatal(err)
 	}
 	sd, tmp := t.TempDir(), t.TempDir()
-	ed := editScript(t, sd, "printf 'mounts:\\n  ~/data: ro\\n' > \"$last\"")
+	ed := editScript(t, sd, "printf 'profileId: x\\nmounts:\\n  ~/data: ro\\n' > \"$last\"")
 	r := editRun(t, e, e.Project, []string{"EDITOR=" + ed, "TMPDIR=" + tmp}, "--edit")
 	if r.Code != 0 || r.Stdout != "" {
 		t.Fatalf("exit %d, stdout %q, stderr %q", r.Code, r.Stdout, r.Stderr)
@@ -128,22 +128,19 @@ func TestEditNewDefaultProfile(t *testing.T) {
 	}
 }
 
-func TestEditNamedProfileFromHome(t *testing.T) {
+func TestEditInHomeRefused(t *testing.T) {
 	e := newEnv(t)
+	before := listing(t, e.Home)
 	sd, tmp := t.TempDir(), t.TempDir()
-	ed := editScript(t, sd, "printf 'mounts:\\n  ~/data: ro\\n' > \"$last\"")
-	r := editRun(t, e, e.Home, []string{"EDITOR=" + ed, "TMPDIR=" + tmp}, "--edit", "--profile", "named")
-	if r.Code != 0 {
-		t.Fatalf("exit %d, stderr %q", r.Code, r.Stderr)
+	ed := editScript(t, sd, "exit 0")
+	r := editRun(t, e, e.Home, []string{"EDITOR=" + ed, "TMPDIR=" + tmp}, "--edit")
+	if r.Code != 125 || !strings.Contains(r.Stderr, "masen does not run in "+e.Home+"; work in a project folder below it") {
+		t.Errorf("exit %d, stderr %q", r.Code, r.Stderr)
 	}
-	path := filepath.Join(e.Profile, "named.yaml")
-	if !strings.Contains(r.Stderr, "saved "+path) {
-		t.Errorf("stderr %q lacks saved line for %s", r.Stderr, path)
+	if _, err := os.Stat(filepath.Join(sd, "record")); err == nil {
+		t.Error("an editor was started")
 	}
-	got, err := os.ReadFile(path)
-	if err != nil || string(got) != editYAML {
-		t.Errorf("profile = %q, %v", got, err)
-	}
+	sameListing(t, e.Home, before)
 	editEmpty(t, tmp)
 }
 
@@ -159,7 +156,7 @@ func TestEditUsageErrors(t *testing.T) {
 			sd, tmp := t.TempDir(), t.TempDir()
 			ed := editScript(t, sd, "exit 0")
 			r := editRun(t, e, e.Project, []string{"EDITOR=" + ed, "TMPDIR=" + tmp}, args...)
-			if r.Code != 125 || !strings.Contains(r.Stderr, "masen: --edit takes only --profile") {
+			if r.Code != 125 || !strings.Contains(r.Stderr, "masen: --edit takes no other option") {
 				t.Errorf("exit %d, stderr %q", r.Code, r.Stderr)
 			}
 			if _, err := os.Stat(filepath.Join(sd, "record")); err == nil {
@@ -189,29 +186,25 @@ func TestEditFailingEditor(t *testing.T) {
 func editInSandbox(t *testing.T, withRO bool) (e *testEnv, r result, before []string, outerBytes []byte) {
 	t.Helper()
 	e = newEnv(t)
-	ed := editScript(t, e.Project, "printf 'mounts:\\n  ~/data: ro\\n' > \"$last\"")
+	ed := editScript(t, e.Project, "printf 'profileId: x\\nmounts:\\n  ~/data: ro\\n' > \"$last\"")
 	outer := "env: [EDITOR]\n"
 	if withRO {
 		outer += "mounts:\n  ~/.config/masen: ro\n"
 	}
-	e.writeProfile(t, "edit-outer", outer)
+	e.writeProfile(t, outer)
 	before = listing(t, e.Profile)
-	outerBytes, _ = os.ReadFile(filepath.Join(e.Profile, "edit-outer.yaml"))
-	prog := `/run/masen/masen --edit --profile edit-inner; echo "inner=$?"; cat "$HOME/.config/masen/edit-inner.yaml" 2>/dev/null; true`
-	r = editRun(t, e, e.Project, []string{"EDITOR=" + ed},
-		"--profile", "edit-outer", "sh", "-c", prog)
+	outerBytes, _ = os.ReadFile(e.profilePath())
+	prog := `/run/masen/masen --edit; echo "inner=$?"; cat "$HOME/.config/masen/` + filepath.Base(e.profilePath()) + `" 2>/dev/null; true`
+	r = editRun(t, e, e.Project, []string{"EDITOR=" + ed}, "sh", "-c", prog)
 	return
 }
 
 func editHostUnchanged(t *testing.T, e *testEnv, before []string, outerBytes []byte) {
 	t.Helper()
 	sameListing(t, e.Profile, before)
-	got, _ := os.ReadFile(filepath.Join(e.Profile, "edit-outer.yaml"))
+	got, _ := os.ReadFile(e.profilePath())
 	if !bytes.Equal(got, outerBytes) {
 		t.Errorf("outer profile bytes changed: %q", got)
-	}
-	if _, err := os.Stat(filepath.Join(e.Profile, "edit-inner.yaml")); err == nil {
-		t.Error("edit-inner.yaml exists on the host")
 	}
 }
 
@@ -226,7 +219,7 @@ func TestEditInSandboxReadOnlyProfileFolder(t *testing.T) {
 	if strings.Contains(r.Stderr, "saved ") {
 		t.Errorf("inner edit saved: %q", r.Stderr)
 	}
-	if !strings.Contains(r.Stderr, "masen:") || !strings.Contains(r.Stderr, "edit-inner.yaml") {
+	if !strings.Contains(r.Stderr, "masen:") || !strings.Contains(r.Stderr, filepath.Base(e.profilePath())) {
 		t.Errorf("stderr lacks the inner error: %q", r.Stderr)
 	}
 	editHostUnchanged(t, e, before, ob)
@@ -240,7 +233,7 @@ func TestEditInSandboxNoMount(t *testing.T) {
 	if !strings.Contains(r.Stdout, "inner=0") || !strings.Contains(r.Stdout, editYAML) {
 		t.Errorf("stdout %q", r.Stdout)
 	}
-	if !strings.Contains(r.Stderr, "saved ") || !strings.Contains(r.Stderr, "edit-inner.yaml") {
+	if !strings.Contains(r.Stderr, "saved ") || !strings.Contains(r.Stderr, filepath.Base(e.profilePath())) {
 		t.Errorf("stderr %q", r.Stderr)
 	}
 	editHostUnchanged(t, e, before, ob)

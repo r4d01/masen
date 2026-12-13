@@ -32,7 +32,7 @@ func starterNames() []string {
 
 func single(t *testing.T, name string) Profile {
 	t.Helper()
-	p, err := Parse(StarterText("x", "", []string{name}))
+	p, err := Parse(StarterText("/x", []string{name}))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -97,13 +97,13 @@ func TestStarterContent(t *testing.T) {
 }
 
 func TestStarterTextCombinations(t *testing.T) {
-	cwds := []struct{ name, cwd string }{
-		{"agents", "/ignored"}, {"", "/home/you/p"}, {"", "/home/you/a\nmounts: {x: rw}"},
+	cwds := []struct{ cwd string }{
+		{"/ignored"}, {"/home/you/p"}, {"/home/you/a\nmounts: {x: rw}"}, {"/a\u2028b: c"},
 	}
 	all := Starters()
 	for _, sub := range subsets(starterNames()) {
 		for _, c := range cwds {
-			text := string(StarterText(c.name, c.cwd, sub))
+			text := string(StarterText(c.cwd, sub))
 			p, err := Parse([]byte(text))
 			if err != nil {
 				t.Fatalf("%v %q: %v\n%s", sub, c.cwd, err, text)
@@ -159,10 +159,7 @@ func TestStarterTextCombinations(t *testing.T) {
 
 			// Header and comments.
 			lines := strings.Split(text, "\n")
-			if c.name != "" && lines[0] != "# masen profile "+c.name {
-				t.Errorf("header: %q", lines[0])
-			}
-			if c.name == "" && (!strings.HasPrefix(lines[0], "# masen profile for ") || !strings.HasPrefix(lines[1], "# (the file name")) {
+			if !strings.HasPrefix(lines[0], "# masen profile for ") || !strings.HasPrefix(lines[1], "# (the file name") {
 				t.Errorf("header: %q", lines[:2])
 			}
 			head := text[:strings.Index(text, "\nmounts:\n")]
@@ -186,7 +183,7 @@ func TestStarterTextCombinations(t *testing.T) {
 				t.Errorf("%v: adapt lines %v", sub, adapt)
 			}
 			for _, l := range lines[1:] {
-				if l == "" || strings.HasPrefix(l, "#") || strings.HasSuffix(l, ":") && !strings.HasPrefix(l, " ") {
+				if l == "" || strings.HasPrefix(l, "#") || strings.HasPrefix(l, "profileId: ") || strings.HasSuffix(l, ":") && !strings.HasPrefix(l, " ") {
 					continue
 				}
 				if !strings.Contains(l, " # ") {
@@ -199,11 +196,11 @@ func TestStarterTextCombinations(t *testing.T) {
 
 func TestStarterTextSharedAndCommentedKey(t *testing.T) {
 	// Claude alone: env has an active entry. Codex alone: env is commented out.
-	codex := string(StarterText("x", "", []string{"Codex"}))
+	codex := string(StarterText("", []string{"Codex"}))
 	if !strings.Contains(codex, "\n#env:\n") || strings.Contains(codex, "\nenv:\n") {
 		t.Errorf("Codex env key:\n%s", codex)
 	}
-	if !strings.Contains(string(StarterText("x", "", []string{"Claude"})), "\nenv:\n") {
+	if !strings.Contains(string(StarterText("", []string{"Claude"})), "\nenv:\n") {
 		t.Error("Claude env key not active")
 	}
 }
@@ -217,7 +214,7 @@ func TestRenderSharedEntries(t *testing.T) {
 		Mounts: []MountLine{{"~/shared", "ro", "x", false}},
 		Allow:  []AllowLine{{"h.example", "x"}, {"i.example", "x"}},
 		Env:    []EnvLine{{"TOK", "x", true}}}
-	text := string(render([]Starter{a, b}, "n", ""))
+	text := string(render([]Starter{a, b}, "/x"))
 	for _, w := range []string{"# ~/shared: ro", "(listed under A)", "# - h.example", "#env:"} {
 		if !strings.Contains(text, w) {
 			t.Errorf("missing %q:\n%s", w, text)
@@ -244,7 +241,7 @@ func TestRenderCommentedAlternatives(t *testing.T) {
 	c := Starter{Name: "C", Title: "Tool C", Env: []EnvLine{{"X", "again c", false}}}
 	d := Starter{Name: "D", Title: "Tool D", Env: []EnvLine{{"X", "alt d", true}}}
 
-	text := string(render([]Starter{a, b}, "n", ""))
+	text := string(render([]Starter{a, b}, "/x"))
 	if !strings.Contains(text, "\n  # - X") || !strings.Contains(text, "\n  - X ") || !strings.Contains(text, "# own b") {
 		t.Errorf("later active X not written:\n%s", text)
 	}
@@ -257,12 +254,12 @@ func TestRenderCommentedAlternatives(t *testing.T) {
 	}
 
 	// X now counts as listed by B: C and D repeat it as comments.
-	text = string(render([]Starter{a, b, c, d}, "n", ""))
+	text = string(render([]Starter{a, b, c, d}, "/x"))
 	if strings.Count(text, "(listed under B)") != 2 || strings.Count(text, "\n  - X ") != 1 {
 		t.Errorf("repeats:\n%s", text)
 	}
 	// A repeated commented alternative names the starter that showed it first.
-	text = string(render([]Starter{a, d}, "n", ""))
+	text = string(render([]Starter{a, d}, "/x"))
 	if !strings.Contains(text, "(listed under A)") || strings.Contains(text, "alt d") {
 		t.Errorf("commented repeat:\n%s", text)
 	}
@@ -279,13 +276,13 @@ func mustPanic(t *testing.T, what string, f func()) {
 }
 
 func TestStarterTextPanics(t *testing.T) {
-	mustPanic(t, "empty", func() { StarterText("x", "", nil) })
-	mustPanic(t, "unknown", func() { StarterText("x", "", []string{"Nope"}) })
+	mustPanic(t, "empty", func() { StarterText("", nil) })
+	mustPanic(t, "unknown", func() { StarterText("", []string{"Nope"}) })
 	mustPanic(t, "conflict", func() {
 		render([]Starter{
 			{Name: "A", Mounts: []MountLine{{"~/p", "ro", "x", false}}},
 			{Name: "B", Mounts: []MountLine{{"~/p", "rw", "x", false}}},
-		}, "n", "")
+		}, "")
 	})
 }
 

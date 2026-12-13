@@ -7,6 +7,7 @@
 package profile
 
 import (
+	"bytes"
 	"errors"
 	"fmt"
 	"net"
@@ -29,9 +30,67 @@ type Mounts []Mount
 
 // Profile is a decoded and validated profile.
 type Profile struct {
+	ID     string   `yaml:"profileId"`
 	Mounts Mounts   `yaml:"mounts"`
 	Allow  []string `yaml:"allow"`
 	Env    []string `yaml:"env"`
+
+	// IDLine is the 1-based line of profileId and IDComment its trailing
+	// comment (with the '#'), both filled by Parse.
+	IDLine    int    `yaml:"-"`
+	IDComment string `yaml:"-"`
+}
+
+// ErrNoProfileID is returned (wrapped) by Parse for a missing, null or empty
+// profileId.
+var ErrNoProfileID = errors.New("profileId is missing")
+
+var errIDLine = errors.New(`profileId must be on one line, e.g. profileId: "/home/you/src/x"`)
+
+// findID checks that profileId is written on one line of its own and fills
+// IDLine and IDComment. p was decoded from data.
+func (p *Profile) findID(data []byte) error {
+	if p.ID == "" {
+		return ErrNoProfileID
+	}
+	var doc yaml.Node
+	if err := yaml.Unmarshal(data, &doc); err != nil {
+		return err
+	}
+	if len(doc.Content) == 0 || doc.Content[0].Kind != yaml.MappingNode || doc.Content[0].Style&yaml.FlowStyle != 0 {
+		return errIDLine
+	}
+	m := doc.Content[0]
+	for i := 0; i+1 < len(m.Content); i += 2 {
+		k := m.Content[i]
+		if k.Value != "profileId" {
+			continue
+		}
+		lines := bytes.Split(data, []byte("\n"))
+		if k.Line < 1 || k.Line > len(lines) {
+			return errIDLine
+		}
+		var one struct {
+			ID string `yaml:"profileId"`
+		}
+		dec := yaml.NewDecoder(bytes.NewReader(lines[k.Line-1]))
+		dec.KnownFields(true)
+		if err := dec.Decode(&one); err != nil || one.ID != p.ID {
+			return errIDLine
+		}
+		var n yaml.Node
+		if err := yaml.Unmarshal(lines[k.Line-1], &n); err != nil || len(n.Content) == 0 || len(n.Content[0].Content) < 2 {
+			return errIDLine
+		}
+		kn, vn := n.Content[0].Content[0], n.Content[0].Content[1]
+		p.IDLine = k.Line
+		p.IDComment = vn.LineComment
+		if p.IDComment == "" {
+			p.IDComment = kn.LineComment
+		}
+		return nil
+	}
+	return errIDLine
 }
 
 var envNameRE = regexp.MustCompile(`^[A-Za-z_][A-Za-z0-9_]*$`)

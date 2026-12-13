@@ -19,6 +19,8 @@ import (
 	"time"
 
 	"golang.org/x/sys/unix"
+
+	"github.com/r4d01/masen/internal/profile"
 )
 
 var (
@@ -85,10 +87,17 @@ func newEnv(t *testing.T) *testEnv {
 	return e
 }
 
-// writeProfile writes NAME.yaml with mode 0600 into the profile folder.
-func (e *testEnv) writeProfile(t *testing.T, name, yaml string) {
+// profilePath is the current folder's profile.
+func (e *testEnv) profilePath() string {
+	return filepath.Join(e.Profile, profile.FileName(e.Project))
+}
+
+// writeProfile writes the project folder's profile with mode 0600, adding a
+// profileId line first.
+func (e *testEnv) writeProfile(t *testing.T, yaml string) {
 	t.Helper()
-	if err := os.WriteFile(filepath.Join(e.Profile, name+".yaml"), []byte(yaml), 0o600); err != nil {
+	text := "profileId: " + strconv.Quote(e.Project) + "\n" + yaml
+	if err := os.WriteFile(e.profilePath(), []byte(text), 0o600); err != nil {
 		t.Fatal(err)
 	}
 }

@@ -84,7 +84,7 @@ func Starters() []Starter {
 // StarterText returns the first editor text for a new profile built from the
 // picked starters (names, in menu order). picked must not be empty and must
 // name existing starters; otherwise StarterText panics.
-func StarterText(name, physicalCwd string, picked []string) []byte {
+func StarterText(physicalCwd string, picked []string) []byte {
 	if len(picked) == 0 {
 		panic("profile.StarterText: no starter picked")
 	}
@@ -96,7 +96,7 @@ func StarterText(name, physicalCwd string, picked []string) []byte {
 		}
 		sel = append(sel, starters[i]) // render only reads it
 	}
-	return render(sel, name, physicalCwd)
+	return render(sel, physicalCwd)
 }
 
 const startersModes = `# Modes: hide (replaced by an empty file or folder), ro (read-only, the
@@ -116,9 +116,9 @@ type block struct {
 	entries []entry
 }
 
-func render(sel []Starter, name, physicalCwd string) []byte {
+func render(sel []Starter, physicalCwd string) []byte {
 	var b strings.Builder
-	b.WriteString(header(name, physicalCwd))
+	b.WriteString(header(physicalCwd))
 	b.WriteString("#\n")
 
 	var names, unverified []string
@@ -149,6 +149,7 @@ func render(sel []Starter, name, physicalCwd string) []byte {
 		b.WriteString("# Lines marked \"adapt\" depend on your installation (paths, versions):\n")
 		b.WriteString("# change them to match your machine before the first run.\n")
 	}
+	b.WriteString(idLines(physicalCwd))
 	b.WriteString("#\n")
 	b.WriteString(startersModes)
 

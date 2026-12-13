@@ -6,10 +6,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
-	"regexp"
 )
-
-var nameRE = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9._-]*$`)
 
 // Dir returns the profile folder $HOME/.config/masen. home must be absolute.
 func Dir(home string) (string, error) {
@@ -19,23 +16,20 @@ func Dir(home string) (string, error) {
 	return filepath.Join(filepath.Clean(home), ".config", "masen"), nil
 }
 
-// Path returns the path of the named profile NAME.yaml.
-func Path(home, name string) (string, error) {
-	if !nameRE.MatchString(name) {
-		return "", fmt.Errorf("invalid profile name %q: use letters, digits, '.', '_' and '-', starting with a letter or digit", name)
-	}
+// FileName returns "project-<first 32 hex chars of SHA-256 of physicalCwd>.yaml",
+// the name of the profile of that folder.
+func FileName(physicalCwd string) string {
+	sum := sha256.Sum256([]byte(physicalCwd))
+	return "project-" + hex.EncodeToString(sum[:])[:32] + ".yaml"
+}
+
+// Path returns the path of the profile of physicalCwd.
+func Path(home, physicalCwd string) (string, error) {
 	dir, err := Dir(home)
 	if err != nil {
 		return "", err
 	}
-	return filepath.Join(dir, name+".yaml"), nil
-}
-
-// DefaultName returns "project-<first 32 hex chars of SHA-256 of physicalCwd>".
-// The profile file is DefaultName + ".yaml"; Path adds the extension.
-func DefaultName(physicalCwd string) string {
-	sum := sha256.Sum256([]byte(physicalCwd))
-	return "project-" + hex.EncodeToString(sum[:])[:32]
+	return filepath.Join(dir, FileName(physicalCwd)), nil
 }
 
 // PhysicalCwd returns the current folder with symlinks resolved.

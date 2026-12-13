@@ -164,7 +164,7 @@ func TestStartClaude(t *testing.T) {
 	if err != nil {
 		t.Fatalf("the editor did not run: %v", err)
 	}
-	if want := profile.StarterText("", e.Project, []string{"Claude"}); !bytes.Equal(seen, want) {
+	if want := profile.StarterText(e.Project, []string{"Claude"}); !bytes.Equal(seen, want) {
 		t.Errorf("editor saw:\n%s\nwant:\n%s", seen, want)
 	}
 	editPerm(t, files[0], 0o600)

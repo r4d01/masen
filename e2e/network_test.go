@@ -83,7 +83,7 @@ func netProfile(t *testing.T, e *testEnv, allow ...string) {
 	for _, a := range allow {
 		fmt.Fprintf(&b, "  - %q\n", a)
 	}
-	e.writeProfile(t, "net", b.String())
+	e.writeProfile(t, b.String())
 }
 
 // netRun runs script with sh -c in the sandbox and checks that the temporary
@@ -100,7 +100,7 @@ func netRun(t *testing.T, e *testEnv, extra []string, script string) result {
 // purpose and checks the host itself.
 func netRunNoCheck(t *testing.T, e *testEnv, extra []string, script string) result {
 	t.Helper()
-	args := append([]string{"--profile", "net"}, extra...)
+	args := append([]string(nil), extra...)
 	args = append(args, "sh", "-c", script)
 	return run(t, e, args...)
 }

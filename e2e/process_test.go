@@ -99,13 +99,13 @@ func procRunEnv(t *testing.T, e *testEnv, extraEnv []string, args ...string) res
 
 func TestProcEnvironment(t *testing.T) {
 	e := newEnv(t)
-	e.writeProfile(t, "default", "env: [GOFLAGS, MISSING_VAR]\n")
+	e.writeProfile(t, "env: [GOFLAGS, MISSING_VAR]\n")
 	before := listing(t, e.Home)
 	host := []string{
 		"SECRET_TOKEN=hunter2", "GOFLAGS=-mod=mod", "TERM=xterm-256color", "LANG=C.UTF-8",
 		"LC_ALL=C.UTF-8", "TZ=UTC", "AWS_SECRET_ACCESS_KEY=x", "SSH_AUTH_SOCK=/nonexistent",
 	}
-	r := procRunEnv(t, e, host, "--profile", "default", "env")
+	r := procRunEnv(t, e, host, "env")
 	if r.Code != 0 {
 		t.Fatalf("exit code %d\nstderr: %s", r.Code, r.Stderr)
 	}
