@@ -77,7 +77,7 @@ func TestPrintDefaults(t *testing.T) {
 	got := render(Info{ProfilePath: "/home/u/.config/masen/x.yaml", Spec: defaults()}, false)
 	want := Warning + `
 
-Profile: none, defaults (expected /home/u/.config/masen/x.yaml)
+Profile: none for this folder, using the defaults; masen --init (or masen --create) creates /home/u/.config/masen/x.yaml
 Mounts:
   /home/u  empty writable in-memory home, discarded after the run
   /work  rw  current folder
@@ -110,9 +110,9 @@ func TestPrintProfile(t *testing.T) {
 	s.Allow = spec.AllowList{{Host: "github.com", Port: 443, Raw: "github.com:443"}}
 	s.Env = []spec.EnvVar{{Name: "PATH"}, {Name: "GITHUB_TOKEN", From: spec.EnvProfile}}
 	s.Unset = []string{"MY_SECRET"}
-	got := render(Info{ProfilePath: "/p.yaml", ProfileFound: true, Spec: s}, false)
+	got := render(Info{ProfilePath: "/p.yaml", ProfileFound: true, ProfileID: "my-id", Spec: s}, false)
 	for _, w := range []string{
-		"Profile: /p.yaml\n",
+		"Profile: /p.yaml (profileId my-id)\n",
 		"  /home/u/.ssh  hide  profile\n",
 		"  /data  overlay  profile -> /mnt/data\n",
 		"  /run/docker.sock  rw  command line  socket\n",
@@ -244,3 +244,28 @@ const (
 	wantDevNote   = "dev: a mode does not limit a device; the program can read and write it as far as your permissions allow"
 	wantBlockNote = "a block device exposes the whole disk or partition"
 )
+
+func TestPrintProfileIDEscaped(t *testing.T) {
+	got := render(Info{ProfilePath: "/p.yaml", ProfileFound: true, ProfileID: "a\x1b]0;x\x07\nb", Spec: defaults()}, false)
+	if strings.ContainsAny(got, "\x1b\x07") {
+		t.Errorf("control character in output: %q", got)
+	}
+	line := strings.Split(got, "\n")[2]
+	if !strings.HasPrefix(line, "Profile: /p.yaml (profileId a") || !strings.HasSuffix(line, "b)") {
+		t.Errorf("profile line = %q", line)
+	}
+}
+
+func TestPrintProfileLineColor(t *testing.T) {
+	for _, found := range []bool{true, false} {
+		info := Info{ProfilePath: "/p.yaml", ProfileFound: found, ProfileID: "i", Spec: defaults()}
+		on := render(info, true)
+		off := render(info, false)
+		if !strings.Contains(on, "\x1b[") || !strings.Contains(on, "Profile:") {
+			t.Errorf("found=%v: no colour: %q", found, on)
+		}
+		if strings.Contains(off, "\x1b") {
+			t.Errorf("found=%v: escape without colour", found)
+		}
+	}
+}
