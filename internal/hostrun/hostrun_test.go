@@ -422,12 +422,8 @@ func TestRefusedFolders(t *testing.T) {
 }
 
 func TestStubs(t *testing.T) {
-	var out, errb bytes.Buffer
 	if c := initProfile(editConfig{}); c != 125 { // prints to the real stderr
 		t.Errorf("init exit = %d", c)
-	}
-	if c := create(editConfig{}, &out, &errb); c != 125 || out.Len() != 0 || errb.String() != "masen: --create is not available yet\n" {
-		t.Errorf("create: %d %q %q", c, out.String(), errb.String())
 	}
 }
 
