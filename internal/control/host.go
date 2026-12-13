@@ -1,7 +1,6 @@
 package control
 
 import (
-	"fmt"
 	"net"
 	"os"
 	"sync"
@@ -18,33 +17,24 @@ type Listener struct {
 	queue   chan net.Conn
 	started chan struct{}
 	done    chan struct{} // closed when the read loop has ended
-	exited  chan struct{}
 
-	open     atomic.Int32
-	refused  atomic.Int64
-	gotStart bool // only used by the read loop
-	closeMu  sync.Once
+	open      atomic.Int32
+	refused   atomic.Int64
+	closeOnce sync.Once
 }
 
 // NewListener takes the host end of a Pair and starts reading from it. It
 // takes ownership of f and closes it.
 func NewListener(f *os.File) (*Listener, error) {
-	c, err := net.FileConn(f)
-	f.Close()
+	uc, err := unixConn(f)
 	if err != nil {
-		return nil, fmt.Errorf("control: %w", err)
-	}
-	uc, ok := c.(*net.UnixConn)
-	if !ok {
-		c.Close()
-		return nil, fmt.Errorf("control: not a unix socket")
+		return nil, err
 	}
 	l := &Listener{
 		conn:    uc,
 		queue:   make(chan net.Conn, MaxConns),
 		started: make(chan struct{}),
 		done:    make(chan struct{}),
-		exited:  make(chan struct{}),
 	}
 	go l.readLoop()
 	return l, nil
@@ -71,11 +61,6 @@ func (l *Listener) Accept() (net.Conn, error) {
 	select {
 	case c := <-l.queue:
 		return c, nil
-	default:
-	}
-	select {
-	case c := <-l.queue:
-		return c, nil
 	case <-l.done:
 		select {
 		case c := <-l.queue:
@@ -89,8 +74,8 @@ func (l *Listener) Accept() (net.Conn, error) {
 // Close closes the channel and every connection not yet accepted.
 func (l *Listener) Close() error {
 	var err error
-	l.closeMu.Do(func() { err = l.conn.Close() })
-	<-l.exited
+	l.closeOnce.Do(func() { err = l.conn.Close() })
+	<-l.done
 	for {
 		select {
 		case c := <-l.queue:
@@ -123,9 +108,9 @@ func (c *slotConn) Close() error {
 }
 
 func (l *Listener) readLoop() {
-	defer close(l.exited)
 	defer close(l.done)
 	defer l.conn.Close()
+	gotStart := false
 	buf := make([]byte, readBuf)
 	oob := make([]byte, unix.CmsgSpace(4))
 	for {
@@ -145,10 +130,10 @@ func (l *Listener) readLoop() {
 		}
 		switch kind {
 		case hostStarted:
-			if l.gotStart {
+			if gotStart {
 				return
 			}
-			l.gotStart = true
+			gotStart = true
 			close(l.started)
 		case hostConn:
 			l.takeConn(fds[0])
@@ -197,13 +182,8 @@ func (l *Listener) takeConn(fd int) {
 		return
 	}
 	f := os.NewFile(uintptr(fd), "control-conn")
-	c, err := net.FileConn(f)
-	f.Close()
-	uc, ok := c.(*net.UnixConn)
-	if err != nil || !ok {
-		if err == nil {
-			c.Close()
-		}
+	uc, err := unixConn(f)
+	if err != nil {
 		l.refused.Add(1)
 		return
 	}
