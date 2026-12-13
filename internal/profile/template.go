@@ -7,8 +7,8 @@ import (
 )
 
 const templateBody = `#
-# Everything is commented out, so this profile grants nothing beyond the
-# defaults: the current folder read-write, read-only system folders, an
+# Everything below is commented out, so this profile grants nothing beyond
+# the defaults: the current folder read-write, read-only system folders, an
 # empty home folder and no network. Remove the '#' to use an entry.
 #
 # mounts: host paths the program can see, at the same path.
@@ -31,25 +31,29 @@ const templateBody = `#
 #  - GOFLAGS
 `
 
-// header returns the first line(s) of a new profile's text: the profile's
-// name, or the folder for the current folder's profile (quoted when it holds a
-// control character, so the header always stays comment lines).
-func header(name, physicalCwd string) string {
-	if name != "" {
-		return "# masen profile " + name + "\n"
-	}
+// header returns the first lines of a new profile's text: the folder, quoted
+// when it holds a control character, so the header always stays comment lines.
+func header(physicalCwd string) string {
 	folder := physicalCwd
-	if strings.IndexFunc(folder, unicode.IsControl) >= 0 {
+	if strings.IndexFunc(folder, func(r rune) bool { return r != ' ' && !unicode.IsPrint(r) }) >= 0 {
 		folder = strconv.Quote(folder)
 	}
 	return "# masen profile for " + folder + "\n" +
 		"# (the file name is a hash of that folder's path)\n"
 }
 
-// Template returns the commented template for a new profile. name is the
-// --profile value, or "" for the current folder's profile, in which case
-// physicalCwd is named in the header. Everything after the header is a comment,
-// so the text decodes to an empty profile.
-func Template(name, physicalCwd string) []byte {
-	return []byte(header(name, physicalCwd) + templateBody)
+// idLines returns the comment and the profileId line. strconv.Quote's output
+// is valid YAML double-quoted syntax, so the line is always one line.
+func idLines(physicalCwd string) string {
+	return "#\n" +
+		"# profileId names this profile in the clone list of masen --init. It is a\n" +
+		"# free label: masen never compares it with the folder.\n" +
+		"profileId: " + strconv.Quote(physicalCwd) + "\n"
+}
+
+// Template returns the commented template for a new profile of physicalCwd.
+// Everything except profileId is a comment, so the text decodes to a profile
+// with only ID set.
+func Template(physicalCwd string) []byte {
+	return []byte(header(physicalCwd) + idLines(physicalCwd) + templateBody)
 }

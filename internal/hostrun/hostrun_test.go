@@ -2,12 +2,13 @@ package hostrun
 
 import (
 	"bytes"
-	"errors"
+	"io"
 	"os"
 	"path/filepath"
 	"strings"
 	"testing"
 
+	"github.com/r4d01/masen/internal/profile"
 	"github.com/r4d01/masen/internal/spec"
 )
 
@@ -17,6 +18,8 @@ type env struct {
 	out, errb       *bytes.Buffer
 	runs            []runConfig
 	edits           []editConfig
+	inits           []editConfig
+	creates         []editConfig
 	overlay         []bool
 	bwrap, masen    string
 	environ         []string
@@ -55,14 +58,17 @@ func newEnv(t *testing.T) *env {
 		stderr:       e.errb,
 		run:          func(c runConfig) int { e.runs = append(e.runs, c); return 7 },
 		edit:         func(c editConfig) int { e.edits = append(e.edits, c); return 9 },
+		initProfile:  func(c editConfig) int { e.inits = append(e.inits, c); return 9 },
+		create:       func(c editConfig, _, _ io.Writer) int { e.creates = append(e.creates, c); return 9 },
 	}
 	return e
 }
 
-func (e *env) profile(t *testing.T, name, body string) {
+// profile writes the current folder's profile, with a profileId line first.
+func (e *env) profile(t *testing.T, body string) {
 	t.Helper()
-	p := filepath.Join(e.home, ".config", "masen", name+".yaml")
-	if err := os.WriteFile(p, []byte(body), 0o600); err != nil {
+	p := filepath.Join(e.home, ".config", "masen", profile.FileName(e.proj))
+	if err := os.WriteFile(p, []byte("profileId: test\n"+body), 0o600); err != nil {
 		t.Fatal(err)
 	}
 }
@@ -99,16 +105,10 @@ func TestHelp(t *testing.T) {
 }
 
 func TestUsageErrors(t *testing.T) {
-	for _, args := range [][]string{{"--bogus", "x"}, {}, {"--dry-run"}, {"--mount", "", "x"}, {"--profile", "../x", "true"}, {"--profile", "", "--bogus"}} {
+	for _, args := range [][]string{{"--bogus", "x"}, {}, {"--dry-run"}, {"--mount", "", "x"}, {"--profile", "p", "true"}, {"--profile=p", "--bogus"}} {
 		e := newEnv(t)
 		e.wantErr(t, e.main(args...), "usage: masen")
 	}
-}
-
-func TestRelativeHomeWithProfile(t *testing.T) {
-	e := newEnv(t)
-	e.d.getenv = func(string) string { return "rel" }
-	e.wantErr(t, e.main("--profile", "p", "true"), "$HOME")
 }
 
 func TestRunReceivesCheckedConfig(t *testing.T) {
@@ -188,16 +188,16 @@ func TestReplaceableExecutables(t *testing.T) {
 		for name, setup := range map[string]func(e *env, t *testing.T) []string{
 			"project": func(e *env, t *testing.T) []string { return nil },
 			"project with .: ro": func(e *env, t *testing.T) []string {
-				e.profile(t, "p", "mounts:\n  .: ro\n")
-				return []string{"--profile", "p"}
+				e.profile(t, "mounts:\n  .: ro\n")
+				return nil
 			},
 			"project with .: overlay": func(e *env, t *testing.T) []string {
-				e.profile(t, "p", "mounts:\n  .: overlay\n")
-				return []string{"--profile", "p"}
+				e.profile(t, "mounts:\n  .: overlay\n")
+				return nil
 			},
 			"profile rw mount": func(e *env, t *testing.T) []string {
-				e.profile(t, "p", "mounts:\n  "+filepath.Join(e.home, "tools")+": rw\n")
-				return []string{"--profile", "p"}
+				e.profile(t, "mounts:\n  "+filepath.Join(e.home, "tools")+": rw\n")
+				return nil
 			},
 			"cli rw mount": func(e *env, t *testing.T) []string {
 				return []string{"--mount", filepath.Join(e.home, "tools") + ":rw"}
@@ -248,11 +248,11 @@ func TestProfileFolderOverlap(t *testing.T) {
 	e := newEnv(t)
 	e.wantErr(t, e.main("--mount", cfg(e)+":rw", "true"), "profile folder")
 	e = newEnv(t)
-	e.profile(t, "p", "mounts:\n  .: ro\n  "+cfg(e)+": rw\n")
-	e.wantErr(t, e.main("--profile", "p", "true"), "profile folder")
+	e.profile(t, "mounts:\n  .: ro\n  "+cfg(e)+": rw\n")
+	e.wantErr(t, e.main("true"), "profile folder")
 	e = newEnv(t)
-	e.profile(t, "p", "mounts:\n  .: ro\n")
-	e.wantErr(t, e.main("--profile", "p", "--mount", cfg(e)+":rw", "true"), "profile folder")
+	e.profile(t, "mounts:\n  .: ro\n")
+	e.wantErr(t, e.main("--mount", cfg(e)+":rw", "true"), "profile folder")
 	// ro and overlay are fine
 	e = newEnv(t)
 	if c := e.main("--mount", cfg(e)+":ro", "true"); c != 7 {
@@ -268,8 +268,8 @@ func TestMergeAndDuplicates(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	e.profile(t, "p", "mounts:\n  "+a+": ro\n")
-	if c := e.main("--profile", "p", "--mount", b+":rw", "true"); c != 7 {
+	e.profile(t, "mounts:\n  "+a+": ro\n")
+	if c := e.main("--mount", b+":rw", "true"); c != 7 {
 		t.Fatalf("exit = %d; stderr:\n%s", c, e.errb)
 	}
 	origin := map[string]spec.Origin{}
@@ -280,8 +280,8 @@ func TestMergeAndDuplicates(t *testing.T) {
 		t.Errorf("origins: %v %v", origin[a], origin[b])
 	}
 	e = newEnv(t)
-	e.profile(t, "p", "mounts:\n  "+a+": ro\n")
-	e.wantErr(t, e.main("--profile", "p", "--mount", a+":rw", "true"), a)
+	e.profile(t, "mounts:\n  "+a+": ro\n")
+	e.wantErr(t, e.main("--mount", a+":rw", "true"), a)
 }
 
 func TestOverlayNeeded(t *testing.T) {
@@ -302,8 +302,8 @@ func TestOverlayNeeded(t *testing.T) {
 		t.Errorf("nested: exit %d, overlay %v\n%s", c, e.overlay, e.errb)
 	}
 	e = newEnv(t)
-	e.profile(t, "p", "mounts:\n  .: overlay\n")
-	if c := e.main("--profile", "p", "true"); c != 7 || !e.overlay[0] {
+	e.profile(t, "mounts:\n  .: overlay\n")
+	if c := e.main("true"); c != 7 || !e.overlay[0] {
 		t.Errorf(".: overlay: exit %d, overlay %v\n%s", c, e.overlay, e.errb)
 	}
 	e = newEnv(t)
@@ -313,13 +313,25 @@ func TestOverlayNeeded(t *testing.T) {
 
 func TestBareIPv6Allow(t *testing.T) {
 	e := newEnv(t)
-	e.profile(t, "p", "allow: ['::1']\n")
-	e.wantErr(t, e.main("--profile", "p", "true"), filepath.Join(e.home, ".config", "masen", "p.yaml"), "brackets")
+	e.profile(t, "allow: ['::1']\n")
+	e.wantErr(t, e.main("true"), filepath.Join(e.home, ".config", "masen", profile.FileName(e.proj)), "brackets")
 }
 
-func TestMissingNamedProfile(t *testing.T) {
+func TestProfileWithoutID(t *testing.T) {
+	for _, args := range [][]string{{"true"}, {"--dry-run", "true"}} {
+		e := newEnv(t)
+		e.d.lookupBwrap = func() (string, error) { t.Error("lookupBwrap called"); return "", nil }
+		p := filepath.Join(e.home, ".config", "masen", profile.FileName(e.proj))
+		if err := os.WriteFile(p, []byte("allow: [a.com]\n"), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		e.wantErr(t, e.main(args...), p, `add profileId: "`+e.proj+`" to `+p)
+	}
+}
+
+func TestProfileOptionRefused(t *testing.T) {
 	e := newEnv(t)
-	e.wantErr(t, e.main("--profile", "nope", "true"), "nope")
+	e.wantErr(t, e.main("--profile", "x", "true"), "usage: masen")
 }
 
 func TestColor(t *testing.T) {
@@ -343,59 +355,92 @@ func TestColor(t *testing.T) {
 	}
 }
 
-func TestEditUsageErrors(t *testing.T) {
-	for _, args := range [][]string{
-		{"--edit", "--mount", "x"}, {"--edit", "--dry-run"}, {"--edit", "--dry-run=false"}, {"--edit", "ls"},
+func TestExclusiveUsageErrors(t *testing.T) {
+	for _, tt := range []struct {
+		args []string
+		name string
+	}{
+		{[]string{"--edit", "--mount", "x"}, "edit"}, {[]string{"--edit", "--dry-run"}, "edit"}, {[]string{"--edit", "--dry-run=false"}, "edit"},
+		{[]string{"--edit", "ls"}, "edit"}, {[]string{"--init", "ls"}, "init"}, {[]string{"--create", "--mount", "x"}, "create"},
+		{[]string{"--init", "--create"}, "init"}, {[]string{"--create", "--edit"}, "create"},
 	} {
 		e := newEnv(t)
-		e.wantErr(t, e.main(args...), "masen: --edit takes only --profile\nusage: masen")
-		if len(e.edits) != 0 {
-			t.Errorf("%q reached edit", args)
+		e.wantErr(t, e.main(tt.args...), "masen: --"+tt.name+" takes no other option\nusage: masen")
+		if len(e.edits)+len(e.inits)+len(e.creates) != 0 {
+			t.Errorf("%q reached a command", tt.args)
 		}
-	}
-	e := newEnv(t)
-	e.wantErr(t, e.main("--edit", "--profile", "../x"), "usage: masen")
-	if len(e.edits) != 0 {
-		t.Error("bad profile name reached edit")
 	}
 }
 
-func TestEditDispatch(t *testing.T) {
-	e := newEnv(t)
-	e.d.getenv = func(k string) string {
-		if k == "HOME" {
-			return e.proj // the run refuses this folder as the current one
-		}
-		return ""
-	}
-	e.d.lookupBwrap = func() (string, error) { t.Error("lookupBwrap called"); return "", nil }
-	e.d.executable = func() (string, error) { t.Error("executable called"); return "", nil }
-	e.d.physicalCwd = func() (string, error) { return e.proj, nil }
-	if c := e.main("--edit"); c != 9 {
-		t.Fatalf("exit = %d; stderr:\n%s", c, e.errb)
-	}
-	if len(e.edits) != 1 || e.edits[0] != (editConfig{Home: e.proj, Cwd: e.proj}) || len(e.runs) != 0 {
-		t.Errorf("edits = %+v, runs = %d", e.edits, len(e.runs))
-	}
-
-	e = newEnv(t)
-	e.d.physicalCwd = func() (string, error) { t.Error("physicalCwd called"); return "", errors.New("x") }
-	if c := e.main("--edit", "--profile", "p"); c != 9 {
-		t.Fatalf("exit = %d; stderr:\n%s", c, e.errb)
-	}
-	if e.edits[0] != (editConfig{Home: e.home, Name: "p"}) {
-		t.Errorf("config = %+v", e.edits[0])
-	}
-}
-
-func TestEditHelp(t *testing.T) {
-	for _, args := range [][]string{{"-h", "--edit"}, {"--edit", "-h"}} {
+func TestDispatch(t *testing.T) {
+	for _, name := range []string{"edit", "init", "create"} {
 		e := newEnv(t)
-		if c := e.main(args...); c != 0 || len(e.edits) != 0 {
+		e.d.getenv = func(k string) string {
+			if k == "HOME" {
+				return e.home
+			}
+			return ""
+		}
+		e.d.lookupBwrap = func() (string, error) { t.Error("lookupBwrap called"); return "", nil }
+		e.d.executable = func() (string, error) { t.Error("executable called"); return "", nil }
+		if c := e.main("--" + name); c != 9 {
+			t.Fatalf("%s: exit = %d; stderr:\n%s", name, c, e.errb)
+		}
+		want := editConfig{Home: e.home, Cwd: e.proj}
+		got := append(append(e.edits, e.inits...), e.creates...)
+		if len(got) != 1 || got[0] != want || len(e.runs) != 0 {
+			t.Errorf("%s: calls %+v, runs %d", name, got, len(e.runs))
+		}
+	}
+	e := newEnv(t)
+	if c := e.main("ls", "--init"); c != 7 || len(e.inits) != 0 || len(e.runs) != 1 || e.runs[0].Argv[len(e.runs[0].Argv)-1] != "--init" {
+		t.Errorf("masen ls --init: exit %d, inits %d, runs %+v", c, len(e.inits), e.runs)
+	}
+}
+
+func TestRefusedFolders(t *testing.T) {
+	for _, name := range []string{"edit", "init", "create"} {
+		e := newEnv(t)
+		e.d.getenv = func(k string) string {
+			if k == "HOME" {
+				return e.proj // the run refuses this folder as the current one
+			}
+			return ""
+		}
+		e.wantErr(t, e.main("--"+name), "masen does not run in "+e.proj+"; work in a project folder below it\n")
+		if len(e.edits)+len(e.inits)+len(e.creates) != 0 {
+			t.Errorf("%s: reached the command", name)
+		}
+		e = newEnv(t)
+		e.d.physicalCwd = func() (string, error) { return "/etc", nil }
+		e.wantErr(t, e.main("--"+name), "masen does not run in /etc; work in a project folder below it")
+		e = newEnv(t)
+		e.d.physicalCwd = func() (string, error) { return "/a\nb", nil }
+		e.d.getenv = func(string) string { return "/a\nb" }
+		e.wantErr(t, e.main("--"+name), `masen does not run in /a\x0ab; work`)
+	}
+}
+
+func TestStubs(t *testing.T) {
+	var out, errb bytes.Buffer
+	if c := initProfile(editConfig{}); c != 125 { // prints to the real stderr
+		t.Errorf("init exit = %d", c)
+	}
+	if c := create(editConfig{}, &out, &errb); c != 125 || out.Len() != 0 || errb.String() != "masen: --create is not available yet\n" {
+		t.Errorf("create: %d %q %q", c, out.String(), errb.String())
+	}
+}
+
+func TestHelpListsCommands(t *testing.T) {
+	for _, args := range [][]string{{"-h", "--edit"}, {"--init", "-h"}, {"--create", "-h"}} {
+		e := newEnv(t)
+		if c := e.main(args...); c != 0 || len(e.edits)+len(e.inits)+len(e.creates) != 0 {
 			t.Errorf("%q exit = %d", args, c)
 		}
-		if !strings.Contains(e.out.String(), "       masen --edit [--profile NAME]\n") || e.errb.Len() != 0 {
-			t.Errorf("stdout %q stderr %q", e.out, e.errb)
+		for _, w := range []string{"       masen --init\n", "       masen --create\n", "       masen --edit\n"} {
+			if !strings.Contains(e.out.String(), w) || e.errb.Len() != 0 {
+				t.Errorf("stdout %q stderr %q", e.out, e.errb)
+			}
 		}
 	}
 }

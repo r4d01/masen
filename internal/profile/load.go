@@ -7,6 +7,7 @@ import (
 	"io"
 	"os"
 	"path/filepath"
+	"strconv"
 
 	"go.yaml.in/yaml/v3"
 	"golang.org/x/sys/unix"
@@ -18,23 +19,18 @@ const maxSize = 1 << 20
 type Result struct {
 	Profile Profile
 	Path    string // the profile file, or the expected path when !Found
-	Found   bool   // false only for a missing default profile
+	Found   bool   // false when the folder has no profile
 }
 
-// Load finds, checks and decodes a profile. name is the --profile value, or ""
-// for the default project profile, which is derived from physicalCwd (see
-// PhysicalCwd). A missing named profile is an error; a missing default profile
-// returns the empty profile with Found false and the expected path.
-func Load(home, name, physicalCwd string) (Result, error) {
-	return load(home, name, physicalCwd, os.Geteuid())
+// Load finds, checks and decodes the profile of physicalCwd (see PhysicalCwd).
+// A missing profile returns the empty profile with Found false and the
+// expected path. A profile without profileId is a *Refusal naming the fix.
+func Load(home, physicalCwd string) (Result, error) {
+	return load(home, physicalCwd, os.Geteuid())
 }
 
-func load(home, name, physicalCwd string, uid int) (Result, error) {
-	named := name != ""
-	if !named {
-		name = DefaultName(physicalCwd)
-	}
-	path, err := Path(home, name)
+func load(home, physicalCwd string, uid int) (Result, error) {
+	path, err := Path(home, physicalCwd)
 	if err != nil {
 		return Result{}, err
 	}
@@ -44,12 +40,12 @@ func load(home, name, physicalCwd string, uid int) (Result, error) {
 		return res, err
 	}
 	if !c.exists {
-		if named {
-			return res, fmt.Errorf("profile %q not found: create %s", name, path)
-		}
 		return res, nil
 	}
 	p, err := Parse(c.data)
+	if errors.Is(err, ErrNoProfileID) {
+		return res, &Refusal{path, "the profile has no profileId", "add profileId: " + strconv.Quote(physicalCwd) + " to " + path}
+	}
 	if err != nil {
 		return res, fmt.Errorf("%s: %w", path, err)
 	}
@@ -151,7 +147,14 @@ func Parse(data []byte) (Profile, error) {
 	if len(data) > maxSize {
 		return Profile{}, fmt.Errorf("%s. Fix: %s", errTooLargeProblem, errTooLargeFix)
 	}
-	return decode(bytes.NewReader(data))
+	p, err := decode(bytes.NewReader(data))
+	if err != nil {
+		return Profile{}, err
+	}
+	if err := p.findID(data); err != nil {
+		return Profile{}, err
+	}
+	return p, nil
 }
 
 func errSymlink(path string) error {

@@ -15,6 +15,9 @@ import (
 )
 
 // setup returns a home with a 0755 ~/.config/masen folder.
+// pid is a valid profileId line, for fixtures.
+const pid = "profileId: x\n"
+
 func setup(t *testing.T) (home, dir string) {
 	t.Helper()
 	home = t.TempDir()
@@ -62,56 +65,47 @@ func TestLocation(t *testing.T) {
 	if d != "/home/u/.config/masen" {
 		t.Errorf("Dir = %q", d)
 	}
-	p, err := Path("/home/u", "dev-1.x_y")
-	if err != nil || p != "/home/u/.config/masen/dev-1.x_y.yaml" {
+	sum := sha256.Sum256([]byte("/work/proj"))
+	want := "project-" + hex.EncodeToString(sum[:])[:32] + ".yaml"
+	if got := FileName("/work/proj"); got != want || len(got) != len("project-")+32+len(".yaml") {
+		t.Errorf("FileName = %q, want %q", got, want)
+	}
+	if FileName("/a") == FileName("/b") {
+		t.Error("collision")
+	}
+	p, err := Path("/home/u", "/work/proj")
+	if err != nil || p != "/home/u/.config/masen/"+want {
 		t.Errorf("Path = %q, %v", p, err)
 	}
-	for _, bad := range []string{"", ".hidden", "-x", "a/b", "../x", "a b", "a\x00", "é", "a\n"} {
-		if _, err := Path("/home/u", bad); err == nil {
-			t.Errorf("name %q accepted", bad)
-		}
-	}
-	sum := sha256.Sum256([]byte("/work/proj"))
-	want := "project-" + hex.EncodeToString(sum[:])[:32]
-	if got := DefaultName("/work/proj"); got != want || len(got) != len("project-")+32 {
-		t.Errorf("DefaultName = %q, want %q", got, want)
-	}
-	if DefaultName("/a") == DefaultName("/b") {
-		t.Error("collision")
+	if _, err := Path("rel", "/work/proj"); err == nil {
+		t.Error("relative HOME accepted")
 	}
 }
 
-func TestLoadDefaultMissing(t *testing.T) {
+func TestLoadMissing(t *testing.T) {
 	home, dir := setup(t)
-	r, err := Load(home, "", "/work/proj")
+	write(t, filepath.Join(dir, "claude.yaml"), "profileId: x\nallow: [a.com]\n", 0o600)
+	r, err := Load(home, "/work/proj")
 	if err != nil || r.Found {
 		t.Fatalf("got %+v, %v", r, err)
 	}
-	if r.Path != filepath.Join(dir, DefaultName("/work/proj")+".yaml") {
+	if r.Path != filepath.Join(dir, FileName("/work/proj")) {
 		t.Errorf("path %q", r.Path)
+	}
+	if len(r.Profile.Allow) != 0 {
+		t.Error("another file in the folder was read")
 	}
 	// Also with no profile folder at all.
 	home2 := t.TempDir()
 	os.Chmod(home2, 0o755)
-	if r, err := Load(home2, "", "/x"); err != nil || r.Found {
+	if r, err := Load(home2, "/x"); err != nil || r.Found {
 		t.Fatalf("got %+v, %v", r, err)
-	}
-}
-
-func TestLoadNamedMissing(t *testing.T) {
-	home, dir := setup(t)
-	_, err := Load(home, "nope", "/x")
-	if err == nil || !strings.Contains(err.Error(), filepath.Join(dir, "nope.yaml")) {
-		t.Fatalf("got %v", err)
-	}
-	if _, err := Load(home, "../x", "/x"); err == nil {
-		t.Error("bad name accepted")
 	}
 }
 
 func TestLoadOK(t *testing.T) {
 	home, dir := setup(t)
-	write(t, filepath.Join(dir, "a.yaml"), `
+	write(t, filepath.Join(dir, FileName("/x")), pid+`
 mounts:
   ~/go/pkg/mod: ro
   .env: hide
@@ -128,7 +122,7 @@ allow:
   - example.com.
 env: [GOFLAGS, _X1]
 `, 0o640)
-	r, err := Load(home, "a", "/x")
+	r, err := Load(home, "/x")
 	if err != nil || !r.Found {
 		t.Fatal(r, err)
 	}
@@ -148,8 +142,8 @@ env: [GOFLAGS, _X1]
 
 func TestLoadDefaultProfileFound(t *testing.T) {
 	home, dir := setup(t)
-	write(t, filepath.Join(dir, DefaultName("/w")+".yaml"), "allow: [a.com]\n", 0o600)
-	r, err := Load(home, "", "/w")
+	write(t, filepath.Join(dir, FileName("/w")), pid+"allow: [a.com]\n", 0o600)
+	r, err := Load(home, "/w")
 	if err != nil || !r.Found || len(r.Profile.Allow) != 1 {
 		t.Fatal(r, err)
 	}
@@ -157,9 +151,9 @@ func TestLoadDefaultProfileFound(t *testing.T) {
 
 func TestEmptyProfiles(t *testing.T) {
 	home, dir := setup(t)
-	for _, c := range []string{"", "# only a comment\n", "---\n", "{}\n", "mounts:\nallow:\nenv:\n"} {
-		write(t, filepath.Join(dir, "e.yaml"), c, 0o600)
-		r, err := Load(home, "e", "/x")
+	for _, c := range []string{"", "# only a comment\n", "mounts:\nallow:\nenv:\n"} {
+		write(t, filepath.Join(dir, FileName("/x")), pid+c, 0o600)
+		r, err := Load(home, "/x")
 		if err != nil || !r.Found || len(r.Profile.Mounts)+len(r.Profile.Allow)+len(r.Profile.Env) != 0 {
 			t.Errorf("%q: %+v, %v", c, r, err)
 		}
@@ -168,43 +162,43 @@ func TestEmptyProfiles(t *testing.T) {
 
 func TestFileChecks(t *testing.T) {
 	home, dir := setup(t)
-	p := filepath.Join(dir, "a.yaml")
+	p := filepath.Join(dir, FileName("/x"))
 
 	// Symlink.
-	write(t, filepath.Join(home, "real.yaml"), "", 0o600)
+	write(t, filepath.Join(home, "real.yaml"), pid, 0o600)
 	os.Symlink(filepath.Join(home, "real.yaml"), p)
-	_, err := Load(home, "a", "/x")
+	_, err := Load(home, "/x")
 	wantRefusal(t, err, p, "symlink", "replace the symlink with a regular file")
 	os.Remove(p)
 
 	// Dangling symlink is refused too, not treated as missing.
 	os.Symlink(filepath.Join(home, "gone.yaml"), p)
-	_, err = Load(home, "a", "/x")
+	_, err = Load(home, "/x")
 	wantRefusal(t, err, "symlink")
 	os.Remove(p)
 
 	// Not a regular file.
 	os.Mkdir(p, 0o755)
-	_, err = Load(home, "a", "/x")
+	_, err = Load(home, "/x")
 	wantRefusal(t, err, p, "regular file")
 	os.Remove(p)
 
 	// Hardlink.
-	write(t, p, "", 0o600)
+	write(t, p, pid, 0o600)
 	os.Link(p, filepath.Join(home, "other"))
-	_, err = Load(home, "a", "/x")
+	_, err = Load(home, "/x")
 	wantRefusal(t, err, p, "remove the extra hardlink")
 	os.Remove(filepath.Join(home, "other"))
 
 	// Modes.
 	for _, m := range []os.FileMode{0o620, 0o602, 0o666, 0o664} {
-		write(t, p, "", m)
-		_, err = Load(home, "a", "/x")
+		write(t, p, pid, m)
+		_, err = Load(home, "/x")
 		wantRefusal(t, err, "chmod go-w "+p)
 	}
 	for _, m := range []os.FileMode{0o600, 0o640, 0o644, 0o700, 0o755, 0o400} {
-		write(t, p, "", m)
-		if _, err = Load(home, "a", "/x"); err != nil {
+		write(t, p, pid, m)
+		if _, err = Load(home, "/x"); err != nil {
 			t.Errorf("mode %o refused: %v", m, err)
 		}
 	}
@@ -249,10 +243,10 @@ func TestSpecialFilesNotOpened(t *testing.T) {
 	for name, f := range mk {
 		t.Run(name, func(t *testing.T) {
 			home, dir := setup(t)
-			p := filepath.Join(dir, "a.yaml")
+			p := filepath.Join(dir, FileName("/x"))
 			f(t, p)
 			done := make(chan error, 1)
-			go func() { _, err := Load(home, "a", "/x"); done <- err }()
+			go func() { _, err := Load(home, "/x"); done <- err }()
 			select {
 			case err := <-done:
 				wantRefusal(t, err, p, "the profile is not a regular file", "replace it with a regular file")
@@ -265,7 +259,7 @@ func TestSpecialFilesNotOpened(t *testing.T) {
 
 func TestReadCheckedResult(t *testing.T) {
 	home, dir := setup(t)
-	p := filepath.Join(dir, "a.yaml")
+	p := filepath.Join(dir, FileName("/x"))
 	c, err := readChecked(home, p, os.Geteuid())
 	if err != nil || c.exists {
 		t.Fatalf("missing: %+v, %v", c, err)
@@ -283,32 +277,32 @@ func TestReadCheckedResult(t *testing.T) {
 
 func TestFolderChecks(t *testing.T) {
 	home, dir := setup(t)
-	write(t, filepath.Join(dir, "a.yaml"), "", 0o600)
+	write(t, filepath.Join(dir, FileName("/x")), pid, 0o600)
 	cfg := filepath.Dir(dir)
 	for _, d := range []string{dir, cfg, home} {
 		if err := os.Chmod(d, 0o775); err != nil {
 			t.Fatal(err)
 		}
-		_, err := Load(home, "a", "/x")
+		_, err := Load(home, "/x")
 		wantRefusal(t, err, d, "chmod go-w "+d)
 		os.Chmod(d, 0o700)
-		if _, err := Load(home, "a", "/x"); err != nil {
+		if _, err := Load(home, "/x"); err != nil {
 			t.Errorf("0700 %s refused: %v", d, err)
 		}
 		os.Chmod(d, 0o755)
 	}
 	// Owner of a folder.
-	_, err := load(home, "a", "/x", os.Geteuid()+1)
+	_, err := load(home, "/x", os.Geteuid()+1)
 	wantRefusal(t, err, "chown $USER")
 	// Missing folders are skipped.
 	os.RemoveAll(cfg)
-	if _, err := Load(home, "", "/x"); err != nil {
+	if _, err := Load(home, "/x"); err != nil {
 		t.Error(err)
 	}
 	// Only up to $HOME: a bad parent of home is ignored.
 	parent := filepath.Dir(home)
 	if st, err := os.Stat(parent); err == nil && st.Mode().Perm()&0o022 != 0 {
-		if _, err := Load(home, "", "/x"); err != nil {
+		if _, err := Load(home, "/x"); err != nil {
 			t.Error(err)
 		}
 	}
@@ -348,11 +342,11 @@ func TestDecodeErrors(t *testing.T) {
 		"syntax":          "allow: [\n",
 	}
 	for name, c := range cases {
-		write(t, filepath.Join(dir, "a.yaml"), c, 0o600)
-		_, err := Load(home, "a", "/x")
+		write(t, filepath.Join(dir, FileName("/x")), pid+c, 0o600)
+		_, err := Load(home, "/x")
 		if err == nil {
 			t.Errorf("%s: accepted", name)
-		} else if !strings.Contains(err.Error(), filepath.Join(dir, "a.yaml")) {
+		} else if !strings.Contains(err.Error(), filepath.Join(dir, FileName("/x"))) {
 			t.Errorf("%s: error lacks path: %v", name, err)
 		}
 	}
@@ -360,13 +354,13 @@ func TestDecodeErrors(t *testing.T) {
 
 func TestTooLarge(t *testing.T) {
 	home, dir := setup(t)
-	path := filepath.Join(dir, "a.yaml")
-	write(t, path, "# "+strings.Repeat("x", maxSize-2), 0o600)
-	if _, err := Load(home, "a", "/x"); err != nil {
+	path := filepath.Join(dir, FileName("/x"))
+	write(t, path, pid+"# "+strings.Repeat("x", maxSize-2-len(pid)), 0o600)
+	if _, err := Load(home, "/x"); err != nil {
 		t.Errorf("profile of exactly 1 MiB refused: %v", err)
 	}
-	write(t, path, "# "+strings.Repeat("x", maxSize-1), 0o600)
-	_, err := Load(home, "a", "/x")
+	write(t, path, pid+"# "+strings.Repeat("x", maxSize-1-len(pid)), 0o600)
+	_, err := Load(home, "/x")
 	var r *Refusal
 	if !errors.As(err, &r) {
 		t.Fatalf("want *Refusal, got %v", err)
@@ -396,9 +390,9 @@ func TestAllowBareIPv6(t *testing.T) {
 		}
 	}
 	home, dir := setup(t)
-	write(t, filepath.Join(dir, "a.yaml"), "allow: ['::1']\n", 0o600)
-	_, err := Load(home, "a", "/x")
-	if err == nil || !strings.Contains(err.Error(), filepath.Join(dir, "a.yaml")) || !strings.Contains(err.Error(), "brackets") {
+	write(t, filepath.Join(dir, FileName("/x")), "allow: ['::1']\n", 0o600)
+	_, err := Load(home, "/x")
+	if err == nil || !strings.Contains(err.Error(), filepath.Join(dir, FileName("/x"))) || !strings.Contains(err.Error(), "brackets") {
 		t.Errorf("Load: want an error naming the path and brackets, got %v", err)
 	}
 }
@@ -411,9 +405,9 @@ func TestAllowZone(t *testing.T) {
 		}
 	}
 	home, dir := setup(t)
-	write(t, filepath.Join(dir, "a.yaml"), "allow: ['[fe80::1%eth0]']\n", 0o600)
-	_, err := Load(home, "a", "/x")
-	if err == nil || !strings.Contains(err.Error(), filepath.Join(dir, "a.yaml")) || !strings.Contains(err.Error(), "zones") {
+	write(t, filepath.Join(dir, FileName("/x")), "allow: ['[fe80::1%eth0]']\n", 0o600)
+	_, err := Load(home, "/x")
+	if err == nil || !strings.Contains(err.Error(), filepath.Join(dir, FileName("/x"))) || !strings.Contains(err.Error(), "zones") {
 		t.Errorf("Load: want an error naming the path and zones, got %v", err)
 	}
 }

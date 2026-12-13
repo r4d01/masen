@@ -229,6 +229,7 @@ What both have in common:
 **Claude Code.** `~/.config/masen/claude.yaml` (create it with `masen --edit --profile claude`):
 
 ```yaml
+profileId: "/home/you/src/myproject"
 mounts:
   ~/.local/share/claude: ro          # the installed program
   ~/.local/bin/claude: ro            # its launcher
@@ -254,6 +255,7 @@ Not verified, and therefore unknown: whether the agent needs other files, such a
 **Codex.** `~/.config/masen/codex.yaml` (create it with `masen --edit --profile codex`):
 
 ```yaml
+profileId: "/home/you/src/myproject"
 mounts:
   ~/.nvm/versions/node/v24.0.0: ro   # example: the Node.js and the npm prefix that hold codex; adapt
   ~/.codex/auth.json: rw             # or overlay: see the trade-off above

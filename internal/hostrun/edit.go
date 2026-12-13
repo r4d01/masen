@@ -21,11 +21,9 @@ import (
 	"github.com/r4d01/masen/internal/summary"
 )
 
-// editConfig is what the --edit entry point needs. Cwd is only set when no
-// profile name is given.
+// editConfig is what the --edit, --init and --create entry points need.
 type editConfig struct {
 	Home string
-	Name string // --profile value, or "" for the current folder's profile
 	Cwd  string // physical current folder
 }
 
@@ -108,7 +106,7 @@ func editWith(cfg editConfig, env editEnv) (code int) {
 		fmt.Fprintf(env.stderr, "masen: "+format+"\n", a...)
 	}
 
-	orig, err := profile.ReadForEdit(cfg.Home, cfg.Name, cfg.Cwd)
+	orig, err := profile.ReadForEdit(cfg.Home, cfg.Cwd)
 	if err != nil {
 		say("%s", esc(err.Error()))
 		return 125
@@ -127,7 +125,7 @@ func editWith(cfg editConfig, env editEnv) (code int) {
 	initial := orig.Data
 	fromStarters := false
 	if !orig.Exists {
-		initial = profile.Template(cfg.Name, cfg.Cwd)
+		initial = profile.Template(cfg.Cwd)
 		if env.isTerminal(env.stdin) && env.isTerminal(env.stderr) {
 			title := "masen: new profile " + esc(orig.Path)
 			color := summary.UseColor(true, env.getenv("NO_COLOR"))
@@ -151,7 +149,7 @@ func editWith(cfg editConfig, env editEnv) (code int) {
 				if len(names) == 0 {
 					break
 				}
-				initial = profile.StarterText(cfg.Name, cfg.Cwd, names)
+				initial = profile.StarterText(cfg.Cwd, names)
 				fromStarters = true
 			}
 		}
