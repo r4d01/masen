@@ -10,6 +10,7 @@ import (
 type MountLine struct {
 	Path, Mode, Comment string
 	Adapt               bool // depends on the installation; Comment ends with "adapt"
+	ClaudeFolder        bool // Path + the Claude project name of the current folder
 }
 
 // AllowLine is one allow entry of a starter.
@@ -22,11 +23,12 @@ type EnvLine struct {
 	Commented      bool
 }
 
-// Starter is a built-in starting profile, offered by --edit for a new profile.
+// Starter is a built-in starting profile, offered by --init (and --edit without a profile) for a new profile.
 // It is copied into the editing text once and never read at run time.
 type Starter struct {
 	Name, Title string
 	Verified    bool
+	Notes       []string // comment lines at the start of its mounts block
 	Mounts      []MountLine
 	Allow       []AllowLine
 	Env         []EnvLine
@@ -35,10 +37,17 @@ type Starter struct {
 var starters = []Starter{
 	{
 		Name: "Claude", Title: "Claude Code",
+		Notes: []string{
+			"Claude's updater fails inside the sandbox; that is expected.",
+			"The session folder also holds Claude's auto-memory, which later Claude sessions on the host load: what the agent writes there reaches them.",
+		},
 		Mounts: []MountLine{
-			{"~/.local/share/claude", "ro", "the installed program; adapt", true},
-			{"~/.local/bin/claude", "ro", "its launcher; adapt", true},
-			{"~/.claude/.credentials.json", "rw", "credentials; rw keeps refreshes, overlay loses them", false},
+			{Path: "~/.local/share/claude", Mode: "ro", Comment: "the installed program; adapt", Adapt: true},
+			{Path: "~/.local/bin/claude", Mode: "ro", Comment: "its launcher; adapt", Adapt: true},
+			{Path: "~/.claude/.credentials.json", Mode: "rw", Comment: "credentials; rw keeps refreshes, overlay loses them"},
+			{Path: "~/.claude.json", Mode: "overlay", Comment: "stops the theme and trust prompts; overlay: holds mcpServers"},
+			{Path: "~/.claude/settings.json", Mode: "overlay", Comment: "e.g. permissions.defaultMode; overlay: holds hooks"},
+			{Path: "~/.claude/projects/", Mode: "rw", Comment: "this folder's sessions; must exist: mkdir -p it", ClaudeFolder: true},
 		},
 		Allow: []AllowLine{
 			{"api.anthropic.com", "model requests"},
@@ -54,8 +63,8 @@ var starters = []Starter{
 	{
 		Name: "Codex", Title: "Codex CLI",
 		Mounts: []MountLine{
-			{"~/.nvm/versions/node/v24.0.0", "ro", "the Node.js and the npm prefix that hold codex; adapt", true},
-			{"~/.codex/auth.json", "rw", "credentials; rw keeps refreshes, overlay loses them", false},
+			{Path: "~/.nvm/versions/node/v24.0.0", Mode: "ro", Comment: "the Node.js and the npm prefix that hold codex; adapt", Adapt: true},
+			{Path: "~/.codex/auth.json", Mode: "rw", Comment: "credentials; rw keeps refreshes, overlay loses them"},
 		},
 		Allow: []AllowLine{
 			{"api.openai.com", "API key login"},
@@ -66,6 +75,32 @@ var starters = []Starter{
 			{"OPENAI_API_KEY", "instead of the credentials file", true},
 		},
 	},
+	{
+		Name: "Git", Title: "git",
+		Mounts: []MountLine{
+			{Path: "~/.gitconfig", Mode: "ro", Comment: "your identity and settings; some setups use ~/.config/git/config; adapt", Adapt: true},
+		},
+		Allow: []AllowLine{
+			{"github.com", "git over HTTPS"},
+		},
+	},
+	{
+		Name: "GitHub CLI", Title: "gh",
+		Notes: []string{
+			"hosts.yml in ~/.config/gh/ can hold your GitHub token in plain text;",
+			"this mount makes it readable inside the sandbox (see GH_TOKEN below).",
+		},
+		Mounts: []MountLine{
+			{Path: "~/.config/gh/", Mode: "ro", Comment: "gh's settings and login; may hold the token"},
+		},
+		Allow: []AllowLine{
+			{"github.com", "git over HTTPS"},
+			{"api.github.com", "the GitHub API"},
+		},
+		Env: []EnvLine{
+			{"GH_TOKEN", "instead of mounting ~/.config/gh/", true},
+		},
+	},
 }
 
 // Starters returns the built-in starting profiles in menu order. The result is
@@ -73,6 +108,7 @@ var starters = []Starter{
 func Starters() []Starter {
 	out := make([]Starter, len(starters))
 	for i, s := range starters {
+		s.Notes = append([]string(nil), s.Notes...)
 		s.Mounts = append([]MountLine(nil), s.Mounts...)
 		s.Allow = append([]AllowLine(nil), s.Allow...)
 		s.Env = append([]EnvLine(nil), s.Env...)
@@ -113,6 +149,7 @@ type entry struct {
 // block is the entries of one starter under one key.
 type block struct {
 	title   string
+	notes   []string
 	entries []entry
 }
 
@@ -153,9 +190,9 @@ func render(sel []Starter, physicalCwd string) []byte {
 	b.WriteString("#\n")
 	b.WriteString(startersModes)
 
-	writeKey(&b, "mounts", section(sel, Starter.mountItems))
-	writeKey(&b, "allow", section(sel, Starter.allowItems))
-	writeKey(&b, "env", section(sel, Starter.envItems))
+	writeKey(&b, "mounts", section(sel, mountItems(physicalCwd), true))
+	writeKey(&b, "allow", section(sel, Starter.allowItems, false))
+	writeKey(&b, "env", section(sel, Starter.envItems, false))
 	return []byte(b.String())
 }
 
@@ -166,12 +203,32 @@ type item struct {
 	commented          bool
 }
 
-func (s Starter) mountItems() []item {
-	var out []item
-	for _, m := range s.Mounts {
-		out = append(out, item{key: m.Path, text: m.Path + ": " + m.Mode, comment: m.Comment})
+func mountItems(physicalCwd string) func(Starter) []item {
+	return func(s Starter) []item {
+		var out []item
+		for _, m := range s.Mounts {
+			path := m.Path
+			if m.ClaudeFolder {
+				path += claudeProject(physicalCwd)
+			}
+			out = append(out, item{key: path, text: path + ": " + m.Mode, comment: m.Comment})
+		}
+		return out
 	}
-	return out
+}
+
+// claudeProject returns the name Claude Code gives a folder's session folder:
+// every character that isn't an ASCII letter or digit becomes one "-".
+func claudeProject(folder string) string {
+	var b strings.Builder
+	for _, r := range folder {
+		if r < 0x80 && (r >= 'a' && r <= 'z' || r >= 'A' && r <= 'Z' || r >= '0' && r <= '9') {
+			b.WriteRune(r)
+		} else {
+			b.WriteByte('-')
+		}
+	}
+	return b.String()
 }
 
 func (s Starter) allowItems() []item {
@@ -195,13 +252,16 @@ func (s Starter) envItems() []item {
 // Only active lines count as listed: a commented alternative never hides a
 // later active line with the same key. The same key with another text (one
 // path with two modes) panics.
-func section(sel []Starter, items func(Starter) []item) []block {
+func section(sel []Starter, items func(Starter) []item, notes bool) []block {
 	type first struct{ by, text string }
 	active := map[string]first{} // keys listed active
 	shown := map[string]first{}  // keys shown in any form
 	var blocks []block
 	for _, s := range sel {
 		bl := block{title: s.Name + " (" + s.Title + ")"}
+		if notes {
+			bl.notes = s.Notes
+		}
 		for _, it := range items(s) {
 			f, ok := active[it.key]
 			if !ok && it.commented {
@@ -253,6 +313,9 @@ func writeKey(b *strings.Builder, key string, blocks []block) {
 			continue
 		}
 		b.WriteString("  # " + bl.title + "\n")
+		for _, n := range bl.notes {
+			b.WriteString("  # " + n + "\n")
+		}
 		for _, e := range bl.entries {
 			b.WriteString(e.text + strings.Repeat(" ", width+3-len(e.text)) + "# " + e.comment + "\n")
 		}

@@ -214,9 +214,9 @@ Merge by hand, then remove that folder. This is the only case where the editing 
 
 ### Running coding agents
 
-These two examples show what a profile for Claude Code and for Codex needs. **Neither has been run under masen yet.** Each is built from facts in the agent's documentation (Claude Code) or source code (Codex) as of 2026-12-09, and each lists below what is still unknown. Treat them as a starting point, start with `--dry-run`, and read the summary before every run. Don't take them as proof that the agent works under masen.
+These examples show what a profile for Claude Code, Codex, git and the GitHub CLI needs. **None has been run under masen yet.** Each is built from facts in the agent's documentation (Claude Code) or source code (Codex) as of 2026-12-09, and each lists below what is still unknown. Treat them as a starting point, start with `--dry-run`, and read the summary before every run. Don't take them as proof that the agent works under masen.
 
-`masen --edit` offers the same entries as built-in starting profiles, `Claude` and `Codex`, when you create a new profile (see [Editing profiles](#editing-profiles)). Both are marked unverified, like the examples.
+`masen --edit` offers the same entries as built-in starting profiles, `Claude`, `Codex`, `Git` and `GitHub CLI`, when you create a new profile (see [Editing profiles](#editing-profiles)). All are marked unverified, like the examples.
 
 What both have in common:
 
@@ -231,9 +231,12 @@ What both have in common:
 ```yaml
 profileId: "/home/you/src/myproject"
 mounts:
-  ~/.local/share/claude: ro          # the installed program
-  ~/.local/bin/claude: ro            # its launcher
+  ~/.local/share/claude: ro          # the installed program; adapt
+  ~/.local/bin/claude: ro            # its launcher; adapt
   ~/.claude/.credentials.json: rw    # or overlay: see the trade-off above
+  ~/.claude.json: overlay            # stops the theme and trust prompts; overlay: holds mcpServers
+  ~/.claude/settings.json: overlay   # e.g. permissions.defaultMode; overlay: holds hooks
+  ~/.claude/projects/-home-you-src-myproject: rw   # this folder's sessions; replace it for another folder; must exist: mkdir -p it
 allow:
   - api.anthropic.com                # model requests
   - platform.claude.com              # token exchange and refresh
@@ -244,13 +247,15 @@ env:
   # - ANTHROPIC_API_KEY              # or an API key, instead of the credentials file
 ```
 
+The session line is the only one that depends on the folder: Claude names a folder's session folder after its path, with every character that isn't an ASCII letter or digit replaced by `-`. For another folder, replace it (`--init` writes the right one). masen doesn't create it, so `mkdir -p` it on the host first. Claude's updater fails inside the sandbox, which is expected. The session folder also holds Claude's auto-memory, which later Claude sessions on the host load, so what the agent writes there reaches the host.
+
 ```sh
 cd ~/src/myproject
 masen --profile claude --dry-run claude
 masen --profile claude claude
 ```
 
-Not verified, and therefore unknown: whether the agent needs other files, such as `~/.claude.json`; whether `overlay` is enough for the credentials and any other file; whether a login inside the sandbox works; whether every code path of the agent (MCP servers, plugin and update checks) honours the proxy variables.
+Not verified, and therefore unknown: whether the agent needs other files; `overlay` is enough for the credentials and any other file; whether a login inside the sandbox works; whether every code path of the agent (MCP servers, plugin and update checks) honours the proxy variables.
 
 **Codex.** `~/.config/masen/codex.yaml` (create it with `masen --edit --profile codex`):
 
@@ -276,6 +281,45 @@ masen --profile codex codex
 For a login without a browser callback, run `codex login --device-auth` on the host. Node's own `fetch` honours the proxy variables only from Node 24.0.0 (and 22.21.0).
 
 Not verified, and therefore unknown: whether the agent needs other files; whether `overlay` is enough for `auth.json`; whether a login inside the sandbox works; whether Codex's own Linux sandbox can start inside masen's (it needs namespaces or Landlock inside bubblewrap's user namespace), or has to be turned off; whether every code path (the responses WebSocket, MCP servers, web search) honours the proxy variables.
+
+**Git.** `~/.config/masen/git.yaml`:
+
+```yaml
+profileId: "/home/you/src/myproject"
+mounts:
+  ~/.gitconfig: ro                   # your identity and settings; some setups use ~/.config/git/config; adapt
+allow:
+  - github.com                       # git over HTTPS
+```
+
+```sh
+cd ~/src/myproject
+masen --dry-run git status
+```
+
+Not verified, and therefore unknown: whether your setup needs more files (a credential helper, SSH keys for `git@` remotes, which this profile doesn't cover because it allows HTTPS only).
+
+**GitHub CLI.** `~/.config/masen/gh.yaml`:
+
+```yaml
+profileId: "/home/you/src/myproject"
+mounts:
+  ~/.config/gh/: ro                  # gh's settings and login; may hold the token
+allow:
+  - github.com                       # git over HTTPS
+  - api.github.com                   # the GitHub API
+env:
+  # - GH_TOKEN                       # instead of mounting ~/.config/gh/
+```
+
+```sh
+cd ~/src/myproject
+masen --dry-run gh pr list
+```
+
+`hosts.yml` in `~/.config/gh/` can hold your GitHub token in plain text, and this mount makes it readable inside the sandbox, by the agent and by any program it runs. The alternative is to leave the folder out and pass `GH_TOKEN` through `env` (the value stays in your host environment); the token is then readable just the same, but nothing else from the folder is.
+
+Not verified, and therefore unknown: whether `gh` works with a read-only configuration folder (it may want to write to it), and whether every command honours the proxy variables.
 
 After a run, look at the list of refused requests (see [Refused requests](#refused-requests)): a host the agent needs and you did not allow shows up there.
 

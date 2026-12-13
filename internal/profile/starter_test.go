@@ -41,7 +41,7 @@ func single(t *testing.T, name string) Profile {
 
 func TestStartersOrderAndFlags(t *testing.T) {
 	s := Starters()
-	if len(s) != 2 || s[0].Name != "Claude" || s[1].Name != "Codex" {
+	if len(s) != 4 || s[0].Name != "Claude" || s[1].Name != "Codex" || s[2].Name != "Git" || s[3].Name != "GitHub CLI" {
 		t.Fatalf("starters: %+v", s)
 	}
 	for _, x := range s {
@@ -99,6 +99,7 @@ func TestStarterContent(t *testing.T) {
 func TestStarterTextCombinations(t *testing.T) {
 	cwds := []struct{ cwd string }{
 		{"/ignored"}, {"/home/you/p"}, {"/home/you/a\nmounts: {x: rw}"}, {"/a\u2028b: c"},
+		{"/home/you/a: b"}, {"/home/you/a #b"}, {`/home/you/"q'`}, {"/home/you/é"},
 	}
 	all := Starters()
 	for _, sub := range subsets(starterNames()) {
@@ -107,6 +108,9 @@ func TestStarterTextCombinations(t *testing.T) {
 			p, err := Parse([]byte(text))
 			if err != nil {
 				t.Fatalf("%v %q: %v\n%s", sub, c.cwd, err, text)
+			}
+			if p.ID != c.cwd {
+				t.Errorf("%v %q: ID %q", sub, c.cwd, p.ID)
 			}
 			if err := specCheck(p); err != nil {
 				t.Errorf("%v: spec.Check: %v", sub, err)
@@ -129,8 +133,12 @@ func TestStarterTextCombinations(t *testing.T) {
 						continue
 					}
 					for _, m := range s.Mounts {
-						if add("m" + m.Path) {
-							wantM = append(wantM, Mount{m.Path, m.Mode})
+						path := m.Path
+						if m.ClaudeFolder {
+							path += claudeProject(c.cwd)
+						}
+						if add("m" + path) {
+							wantM = append(wantM, Mount{path, m.Mode})
 						}
 					}
 					for _, a := range s.Allow {
@@ -194,6 +202,79 @@ func TestStarterTextCombinations(t *testing.T) {
 	}
 }
 
+func TestClaudeProject(t *testing.T) {
+	for in, want := range map[string]string{
+		"/home/you/src/my_project": "-home-you-src-my-project",
+		"/home/you/é":              "-home-you--",
+		"/a\nb":                    "-a-b",
+		"/a b.c":                   "-a-b-c",
+		"/Ab9":                     "-Ab9",
+	} {
+		if got := claudeProject(in); got != want {
+			t.Errorf("claudeProject(%q) = %q, want %q", in, got, want)
+		}
+	}
+}
+
+func TestStarterGolden(t *testing.T) {
+	got := string(StarterText("/home/you/src/myproject", []string{"Claude", "Git", "GitHub CLI"}))
+	want := []string{
+		"# Started from the built-in profiles Claude (Claude Code), Git (git) and GitHub CLI (gh).",
+		"# UNVERIFIED: Claude, Git and GitHub CLI have not been tried under masen yet.",
+		"profileId: \"/home/you/src/myproject\"",
+		"mounts:",
+		"~/.local/share/claude: ro # the installed program; adapt",
+		"~/.local/bin/claude: ro # its launcher; adapt",
+		"~/.claude/.credentials.json: rw # credentials; rw keeps refreshes, overlay loses them",
+		"~/.claude.json: overlay # stops the theme and trust prompts; overlay: holds mcpServers",
+		"~/.claude/settings.json: overlay # e.g. permissions.defaultMode; overlay: holds hooks",
+		"~/.claude/projects/-home-you-src-myproject: rw # this folder's sessions; must exist: mkdir -p it",
+		"# Git (git)",
+		"~/.gitconfig: ro # your identity and settings; some setups use ~/.config/git/config; adapt",
+		"# GitHub CLI (gh)",
+		"# hosts.yml in ~/.config/gh/ can hold your GitHub token in plain text;",
+		"~/.config/gh/: ro # gh's settings and login; may hold the token",
+		"allow:",
+		"- api.anthropic.com # model requests",
+		"- platform.claude.com # token exchange and refresh",
+		"- claude.ai # account authentication",
+		"- github.com # git over HTTPS",
+		"# - github.com # (listed under Git)",
+		"- api.github.com # the GitHub API",
+		"env:",
+		"- CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC # optional: turns off updater, telemetry and the like",
+		"# - CLAUDE_CODE_OAUTH_TOKEN # instead of the credentials file (from `claude setup-token`)",
+		"# - ANTHROPIC_API_KEY # or an API key, instead of the credentials file",
+		"# - GH_TOKEN # instead of mounting ~/.config/gh/",
+	}
+	var lines []string
+	for _, l := range strings.Split(got, "\n") {
+		lines = append(lines, strings.Join(strings.Fields(strings.TrimSpace(l)), " "))
+	}
+	pos := 0
+	for _, w := range want {
+		found := false
+		for ; pos < len(lines); pos++ {
+			if lines[pos] == w {
+				found = true
+				pos++
+				break
+			}
+		}
+		if !found {
+			t.Fatalf("line %q missing or out of order:\n%s", w, got)
+		}
+	}
+	// Notes only in the mounts block.
+	if strings.Count(got, "hosts.yml in") != 1 || strings.Count(got, "updater fails") != 1 {
+		t.Errorf("notes:\n%s", got)
+	}
+	// A note of a starter that isn't picked is absent.
+	if strings.Contains(string(StarterText("/x", []string{"Codex"})), "updater fails") {
+		t.Error("Claude note in Codex text")
+	}
+}
+
 func TestStarterTextSharedAndCommentedKey(t *testing.T) {
 	// Claude alone: env has an active entry. Codex alone: env is commented out.
 	codex := string(StarterText("", []string{"Codex"}))
@@ -207,11 +288,11 @@ func TestStarterTextSharedAndCommentedKey(t *testing.T) {
 
 func TestRenderSharedEntries(t *testing.T) {
 	a := Starter{Name: "A", Title: "Tool A",
-		Mounts: []MountLine{{"~/shared", "ro", "x", false}, {"~/a", "rw", "x", false}},
+		Mounts: []MountLine{{Path: "~/shared", Mode: "ro", Comment: "x"}, {Path: "~/a", Mode: "rw", Comment: "x"}},
 		Allow:  []AllowLine{{"h.example", "x"}},
 		Env:    []EnvLine{{"TOK", "x", true}}}
 	b := Starter{Name: "B", Title: "Tool B", Verified: true,
-		Mounts: []MountLine{{"~/shared", "ro", "x", false}},
+		Mounts: []MountLine{{Path: "~/shared", Mode: "ro", Comment: "x"}},
 		Allow:  []AllowLine{{"h.example", "x"}, {"i.example", "x"}},
 		Env:    []EnvLine{{"TOK", "x", true}}}
 	text := string(render([]Starter{a, b}, "/x"))
@@ -280,8 +361,8 @@ func TestStarterTextPanics(t *testing.T) {
 	mustPanic(t, "unknown", func() { StarterText("", []string{"Nope"}) })
 	mustPanic(t, "conflict", func() {
 		render([]Starter{
-			{Name: "A", Mounts: []MountLine{{"~/p", "ro", "x", false}}},
-			{Name: "B", Mounts: []MountLine{{"~/p", "rw", "x", false}}},
+			{Name: "A", Mounts: []MountLine{{Path: "~/p", Mode: "ro", Comment: "x"}}},
+			{Name: "B", Mounts: []MountLine{{Path: "~/p", Mode: "rw", Comment: "x"}}},
 		}, "")
 	})
 }
@@ -314,12 +395,17 @@ func readmeBlock(t *testing.T, marker string) string {
 }
 
 func TestStartersMatchREADME(t *testing.T) {
-	for marker, name := range map[string]string{"**Claude Code.**": "Claude", "**Codex.**": "Codex"} {
+	const readmeCwd = "/home/you/src/myproject"
+	for marker, name := range map[string]string{"**Claude Code.**": "Claude", "**Codex.**": "Codex", "**Git.**": "Git", "**GitHub CLI.**": "GitHub CLI"} {
 		r, err := Parse([]byte(readmeBlock(t, marker)))
 		if err != nil {
 			t.Fatalf("%s: README block: %v", name, err)
 		}
-		s := single(t, name)
+		sp, err := Parse(StarterText(readmeCwd, []string{name}))
+		if err != nil {
+			t.Fatal(err)
+		}
+		s := sp
 		if len(r.Mounts) != len(s.Mounts) {
 			t.Fatalf("%s: mounts README %+v starter %+v", name, r.Mounts, s.Mounts)
 		}
