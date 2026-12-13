@@ -44,17 +44,22 @@ masen is never setuid. It refuses to run when its own binary, or the `bwrap` it 
 ## Usage
 
 ```
-masen [--profile NAME] [--mount PATH[:MODE]]... [--dry-run] PROGRAM [ARGS...]
-masen --edit [--profile NAME]
+masen [--mount PATH[:MODE]]... [--dry-run] PROGRAM [ARGS...]
+masen --init
+masen --create
+masen --edit
 ```
 
 | Option | Meaning |
 |---|---|
-| `--profile NAME` | Use `~/.config/masen/NAME.yaml`. A missing named profile is an error. Without it, masen uses the profile of the current folder (see below). |
 | `--mount PATH[:MODE]` | Add a mount for this run only; repeatable. `MODE` is `hide`, `ro` (the default), `overlay`, `rw` or `dev` (device nodes only). Same checks as profile mounts. |
 | `--dry-run` | Run every check and refusal exactly as for a real run, print the warning, the summary and the `bwrap` command line, and exit 0 without starting anything. |
-| `--edit` | Edit the profile in your editor; see [Editing profiles](#editing-profiles). Takes only `--profile`. |
+| `--init` | Create the current folder's profile in your editor, from a starter or a clone of another folder's profile; see [Creating and editing profiles](#creating-and-editing-profiles). Takes no other option. |
+| `--create` | Write the empty profile template and print its path; no terminal needed. Takes no other option. |
+| `--edit` | Edit the current folder's existing profile in your editor. Takes no other option. |
 | `-h`, `--help` | Show usage, exit 0. |
+
+`--init`, `--create` and `--edit` take no other option: with `--mount`, `--dry-run`, another of the three or a program, it is a usage error (125).
 
 Parsing stops at the first argument that is not an option, so everything after `PROGRAM` goes to it unchanged. Only mounts have a command-line form; the allowlist and environment variables are set only in the profile, so network and environment access is always written down.
 
@@ -64,19 +69,19 @@ Example:
 
 ```sh
 cd ~/src/myproject
-masen --profile go --mount ~/notes:ro --dry-run go build ./...   # check everything, print the summary, start nothing
-masen --profile go go build ./...                                # run under the named profile ~/.config/masen/go.yaml
-masen go build ./...                                             # run under this folder's default profile
+masen --mount ~/notes:ro --dry-run go build ./...   # check everything, print the summary, start nothing
+masen go build ./...                                # run under this folder's profile
+masen --init                                        # create this folder's profile
 ```
 
-Without a profile file for the current folder, the summary starts with `Profile: none, defaults (expected <path>)`, so you can see where to create it (with `masen --edit`, see [Editing profiles](#editing-profiles)).
+Without a profile file for the current folder, masen runs with the defaults, and the summary starts with `Profile: none for this folder, using the defaults; masen --init (or masen --create) creates <path>`, so you can see where the profile goes. With one, the line is `Profile: <path> (profileId <id>)`. See [Creating and editing profiles](#creating-and-editing-profiles).
 
 The `--dry-run` summary looks like this (shortened):
 
 ```
 DO NOT MOUNT SENSITIVE DATA YOU DON'T WANT TO SHARE WITH THE AGENT. DO NOT MOUNT FOLDERS WITH LINKS TO SENSITIVE DATA.
 
-Profile: /home/you/.config/masen/go.yaml
+Profile: /home/you/.config/masen/project-0123456789abcdef0123456789abcdef.yaml (profileId /home/you/src/myproject)
 Mounts:
   /home/you/.gitconfig  ro  profile
   /home/you/notes  ro  command line
@@ -101,42 +106,63 @@ bwrap --unshare-all --die-with-parent --new-session --clearenv ...
 
 `rw` mounts and sockets are highlighted, and so are environment names that look secret (`*TOKEN*`, `*SECRET*`, `*PASSWORD*`, `*KEY*`, `*CREDENTIAL*`). Read the summary every time.
 
-### Editing profiles
+### Creating and editing profiles
 
-`masen --edit` opens a profile in your editor, checks it when you save, and writes it. It is the way to create a profile.
+Three commands write profiles, and only they do: `masen --init` creates the current folder's profile in your editor, `masen --create` writes the empty template without one, and `masen --edit` changes an existing profile. All three work on the current folder's `project-<hash>.yaml` (see [Profiles](#profiles); the physical path is used), take no other option (usage error, 125), and refuse the folders and files a run refuses (see [Required permissions](#required-permissions) and [Folders masen refuses to start in](#folders-masen-refuses-to-start-in)): the message is the same, the exit code is 125 and no editor starts. None needs `bwrap`.
 
 ```sh
 cd ~/src/myproject
-masen --edit                                  # this folder's profile
-masen --edit --profile go                     # ~/.config/masen/go.yaml, from any folder
-VISUAL="code --wait" masen --edit --profile go
+masen --init                       # create this folder's profile
+masen --edit                       # change it later
+VISUAL="code --wait" masen --edit
+$EDITOR "$(masen --create)"        # no terminal needed for --create
 ```
 
-**Which profile.** `--profile NAME` edits `~/.config/masen/NAME.yaml`. Without it, masen edits the current folder's `project-<hash>.yaml` (see [Profiles](#profiles); the physical path is used). `--edit` takes only `--profile`: with `--mount`, `--dry-run` or a program it is a usage error (125). It runs no check on the current folder and needs no `bwrap`, so it also works in your home folder and in the folders masen refuses to run in.
-
-**Before the editor.** masen applies the same file and folder checks as a run (see [Required permissions](#required-permissions)). A refusal prints the same message, exits 125, and no editor starts. An existing profile is opened even when its content is invalid, so you can fix it.
-
-**The editor.** masen uses `$VISUAL`, else `$EDITOR`, else `vi`; blank values are skipped. The value is split on white space and no shell is involved, so `VISUAL="code --wait"` works, while quotes and `$` mean nothing. An editor path that contains a space needs a wrapper script or a symlink. The path of the editing copy is added as the last argument. The editor runs on the host, outside the sandbox, with masen's terminal and environment. If it is not found:
+**`masen --init`.** It needs a terminal on stdin and on stderr. Without one it prints `masen: --init needs a terminal; <path> not changed` and exits 125; use `masen --create` in scripts. If the profile already exists, masen first asks:
 
 ```
-masen: editor "hx" (from $EDITOR) not found: install it or set VISUAL or EDITOR
+/home/you/.config/masen/project-0123456789abcdef0123456789abcdef.yaml already exists and will be overwritten. Continue? [y/N]
 ```
 
-**A new profile: the starting-profile menu.** When the profile does not exist yet and both stdin and stderr are terminals, masen first shows a menu of built-in starting profiles. Without a terminal (a pipe, a script) there is no menu and you get the empty template described below, as before. An existing profile never gets the menu.
+Only `y` or `yes` goes on. Anything else prints `<path> not changed` and exits 125. The old file is replaced only when you save a valid profile; if the editor fails or you cancel, it stays as it was.
+
+masen then looks at the profiles of other folders (only `project-*.yaml` files). A profile that fails masen's checks or has no `profileId` is left out, and masen says so:
 
 ```
-masen: new profile /home/you/.config/masen/go.yaml
+masen: not offered for cloning (fails masen's checks or has no profileId): project-0123456789abcdef0123456789abcdef.yaml
+```
+
+When at least one profile can be cloned, masen asks `Clone existing? [y/n]`. `y`, `yes`, `n` and `no` are accepted in any case. Anything else, and the end of input, prints `masen: cancelled; <path> not changed` and exits 125. Without a profile to clone there is no question and you get the starter menu.
+
+*Cloning.* `y` shows a list with one row per `profileId`, sorted; when several profiles share an id, the file name is added to the rows:
+
+```
+masen: new profile /home/you/.config/masen/project-0123456789abcdef0123456789abcdef.yaml
+Clone (arrows move, Enter picks, Esc cancels):
+> /home/you/src/other
+  /home/you/src/third
+```
+
+Up and Down move, Enter picks, and Esc cancels. masen prints `masen: cloning <profileId>` and opens the editor on the other profile's text with these changes only: `profileId` becomes `<original id>-<this folder>`, and a few comment lines are added at the top (the header and a note about the clone). Every other line is unchanged, so check the folder-specific ones before you save: for example Claude's session line (`~/.claude/projects/...`) still points to the source folder, and an `rw` line there gives this folder's program the source project's sessions and auto-memory. If the list is taller than the window, it looks garbled while the keys still work: enlarge the window, or keep fewer profiles.
+
+*The starter menu.* Without a clone, masen shows the built-in starting profiles:
+
+```
+masen: new profile /home/you/.config/masen/project-0123456789abcdef0123456789abcdef.yaml
 Start from (arrows move, Space selects, Enter confirms, Esc cancels):
 > [ ] Claude  Claude Code (unverified)
   [ ] Codex  Codex CLI (unverified)
+  [ ] Git  git (unverified)
+  [ ] GitHub CLI  gh (unverified)
 ```
 
-Up and Down move, Space selects or unselects a row, and Enter confirms. Esc, Ctrl-C, Ctrl-\, Ctrl-D and the end of input cancel. The menu is replaced by one line, for example `masen: starting from Claude`; Enter with nothing selected gives the empty template (`masen: starting from the empty template`). Keys typed while the menu is open are discarded when it closes, so they do not reach the editor.
+Up and Down move, Space selects or unselects a row, and Enter confirms. Esc, Ctrl-C, Ctrl-\, Ctrl-D and the end of input cancel. The menu is replaced by one line, for example `masen: starting from Claude`; Enter with nothing selected gives the empty template (`masen: starting from the empty template`). Keys typed while a menu is open are discarded when it closes, so they do not reach the editor or a later question.
 
 The editor then opens on the merged text of the selected starters: one block per starter in each of `mounts`, `allow` and `env`, headed by the starter's name; an entry that a later starter repeats is written as a comment ending in `(listed under <first starter>)`; a header that says `UNVERIFIED` (the starters have not been tried under masen); and the note `adapt` on every line that depends on your installation (install paths, version numbers), which you must change to match your machine. For `Claude` and `Codex` together, the text starts like this:
 
 ```
-# masen profile go
+# masen profile for /home/you/src/myproject
+# (the file name is a hash of that folder's path)
 #
 # Started from the built-in profiles Claude (Claude Code) and Codex (Codex CLI).
 # UNVERIFIED: Claude and Codex have not been tried under masen yet.
@@ -149,28 +175,52 @@ mounts:
   ~/.local/share/claude: ro          # the installed program; adapt
 ```
 
-The entries are those of the examples in [Running coding agents](#running-coding-agents). Cancelling prints `masen: cancelled; /home/you/.config/masen/go.yaml not changed`, exits 125 and creates nothing.
+The entries are those of the examples in [Running coding agents](#running-coding-agents). The empty template is commented out throughout, so a profile saved from it grants only the defaults; saving it unchanged creates the profile without a question.
 
-**The editing copy.** You never edit the profile itself. masen writes a copy, `NAME.yaml` (mode 0600), into a private 0700 folder under `$TMPDIR` (or `/tmp`, so one of them must be writable), and removes the folder when it exits. For an existing profile the copy holds its bytes. For a new profile it holds the text from the menu, or else a template that starts like this and is commented out throughout, so saving it unchanged grants nothing:
+If the text came from a clone or from starters and you save it unchanged, masen asks first, because the entries may need your changes:
 
 ```
-# masen profile go
-#
-# Everything is commented out, so this profile grants nothing beyond the
+save it unchanged? [y/N]
 ```
 
-(For a folder's default profile the first line is `# masen profile for <folder>`.)
+`y` or `yes` saves it with the usual checks. Anything else, or the end of input, prints `masen: no changes, <path> not saved`, exits 0 and creates nothing.
+
+*Cancelling.* Esc (or Ctrl-C, Ctrl-\, Ctrl-D) in a menu prints `masen: cancelled; <path> not changed`, exits 125 and creates nothing. If masen is killed with `SIGKILL` during a menu, the terminal may stay in raw mode: run `reset`.
+
+**`masen --create`.** It writes only the empty template (with `profileId`) as the current folder's profile and prints only the path on stdout, so `$EDITOR "$(masen --create)"` works. It needs no terminal and takes no other option. It never overwrites: for an existing profile it prints the following and exits 125.
+
+```
+masen: /home/you/.config/masen/project-0123456789abcdef0123456789abcdef.yaml already exists; edit it with masen --edit, or overwrite it with masen --init
+```
+
+The file gets mode 0600, and missing folders up to `~/.config/masen/` get 0700. Other failures print `masen: <reason>` and exit 125; the exit code is 0 only when the profile was written.
+
+**`masen --edit`.** It edits the current folder's existing profile; it never creates one. Without a profile it prints the following and exits 125:
+
+```
+masen: no profile for /home/you/src/myproject; run masen --init
+```
+
+It applies the same file and folder checks as a run, so it no longer works in the folders masen refuses to run in (it used to). An existing profile is opened even when its content is invalid, so you can fix it. If you remove the `profileId` line, the save fails with the `profileId is missing` error and masen asks `edit again?` like for any other invalid text.
+
+**The editor.** masen uses `$VISUAL`, else `$EDITOR`, else `vi`; blank values are skipped. The value is split on white space and no shell is involved, so `VISUAL="code --wait"` works, while quotes and `$` mean nothing. An editor path that contains a space needs a wrapper script or a symlink. The path of the editing copy is added as the last argument. The editor runs on the host, outside the sandbox, with masen's terminal and environment. If it is not found:
+
+```
+masen: editor "hx" (from $EDITOR) not found: install it or set VISUAL or EDITOR
+```
+
+**The editing copy.** You never edit the profile itself. masen writes a copy (same file name, mode 0600) into a private 0700 folder under `$TMPDIR` (or `/tmp`, so one of them must be writable), and removes the folder when it exits. For `--edit` the copy holds the profile's bytes; for `--init` it holds the clone, the starters' text or the template.
 
 **After the editor.** If the editor exits with a non-zero status or is killed by a signal, masen stops, as `git commit` does: nothing is saved, there is no offer to edit again, and the exit code is 125.
 
 ```
-masen: editor exited with status 1; /home/you/.config/masen/go.yaml not changed
+masen: editor exited with status 1; /home/you/.config/masen/project-0123456789abcdef0123456789abcdef.yaml not changed
 ```
 
 If you did not change the text, nothing is written, not even for a new profile (so `:q` on a new profile creates nothing), and the exit code is 0:
 
 ```
-masen: no changes, /home/you/.config/masen/go.yaml not saved
+masen: no changes, /home/you/.config/masen/project-0123456789abcdef0123456789abcdef.yaml not saved
 ```
 
 If the text came from starting profiles and you save it unchanged, masen asks first, because the entries are unverified and may need your changes:
@@ -186,7 +236,7 @@ save it unchanged? [y/N]
 If the text is invalid, masen prints the error and asks:
 
 ```
-masen: /home/you/.config/masen/go.yaml: mounts: mode "bogus" of "~/x" is not one of hide, ro, overlay, rw, dev
+masen: /home/you/.config/masen/project-0123456789abcdef0123456789abcdef.yaml: mounts: mode "bogus" of "~/x" is not one of hide, ro, overlay, rw, dev
 edit again? [y/N]
 ```
 
@@ -195,28 +245,28 @@ edit again? [y/N]
 **Saving.** A valid text is saved with one line, exit code 0, and no warning or summary:
 
 ```
-saved /home/you/.config/masen/go.yaml
+saved /home/you/.config/masen/project-0123456789abcdef0123456789abcdef.yaml
 ```
 
 A new profile gets mode 0600, and missing folders up to `~/.config/masen/` get 0700. An existing profile is replaced atomically and keeps its permissions. If the profile changed on the host while you were editing, masen does not overwrite it. It keeps your text and exits 125:
 
 ```
-masen: /home/you/.config/masen/go.yaml changed while you were editing; your text is in /tmp/masen-edit-1234567890/go.yaml
+masen: /home/you/.config/masen/project-0123456789abcdef0123456789abcdef.yaml changed while you were editing; your text is in /tmp/masen-edit-1234567890/project-0123456789abcdef0123456789abcdef.yaml
 ```
 
 Merge by hand, then remove that folder. This is the only case where the editing folder stays (and after `kill -9`).
 
 **Signals.** While the editor runs, Ctrl-C and Ctrl-\ belong to the editor. `SIGTERM` and `SIGHUP` are passed to the editor, and masen then aborts: `masen: received SIGTERM; <path> not changed`, exit 125. At the `edit again?` and `save it unchanged?` prompts any of the four aborts at once the same way. A save in progress is never interrupted. During the menu the terminal is raw, so Ctrl-C and Ctrl-\ are keys that cancel it (exit 125, see above); a signal from elsewhere (`kill`, a `SIGHUP` from a closed terminal) ends the menu with `masen: received SIGHUP; <path> not changed`, exit 125, and nothing is created. If masen is killed with `SIGKILL` during the menu, the terminal may stay in raw mode: run `reset`.
 
-**Exit codes.** 0 after a save and when there are no changes (also when you decline `save it unchanged?`); 125 for everything else. The output of `--edit` goes to stderr, like all of masen's output.
+**Exit codes.** For `--init` and `--edit`: 0 after a save and when there are no changes (also when you decline `save it unchanged?`); 125 for everything else, including every refusal and cancel. `--create` exits 0 after writing the profile and 125 otherwise. The output of all three goes to stderr, like all of masen's output, except the path `--create` prints on stdout.
 
-**Inside the sandbox.** The profile folder is not there unless you mount it, and then only `ro` or `overlay`. So `masen --edit` run inside the sandbox can't change your profiles: a save to a `ro` folder fails, and with `overlay` or no mount the profile stays in memory and is gone after the run.
+**Inside the sandbox.** The profile folder is not there unless you mount it, and then only `ro` or `overlay`. So `masen --init` or `masen --edit` run inside the sandbox can't change your profiles: a save to a `ro` folder fails, and with `overlay` or no mount the profile stays in memory and is gone after the run.
 
 ### Running coding agents
 
 These examples show what a profile for Claude Code, Codex, git and the GitHub CLI needs. **None has been run under masen yet.** Each is built from facts in the agent's documentation (Claude Code) or source code (Codex) as of 2026-12-09, and each lists below what is still unknown. Treat them as a starting point, start with `--dry-run`, and read the summary before every run. Don't take them as proof that the agent works under masen.
 
-`masen --edit` offers the same entries as built-in starting profiles, `Claude`, `Codex`, `Git` and `GitHub CLI`, when you create a new profile (see [Editing profiles](#editing-profiles)). All are marked unverified, like the examples.
+The built-in starting profiles `Claude`, `Codex`, `Git` and `GitHub CLI` hold the same entries, and `masen --init` offers them when you create a profile (see [Creating and editing profiles](#creating-and-editing-profiles)). All are marked unverified, like the examples. In each case below, `cd` into the project folder, run `masen --init` and pick the starter, or save the block as that folder's profile.
 
 What both have in common:
 
@@ -226,7 +276,7 @@ What both have in common:
 - Alternative: do not mount the credentials file, and pass a token through `env` (the name goes in the profile, the value stays in your host environment). The token is then readable by the agent just the same; the summary shows its name highlighted.
 - Log in on the host first. A browser login inside the sandbox redirects to a callback on the sandbox's own loopback, which your browser can't reach. If you must log in inside, use a device-code or pasted-code flow.
 
-**Claude Code.** `~/.config/masen/claude.yaml` (create it with `masen --edit --profile claude`):
+**Claude Code.** The profile of the project folder:
 
 ```yaml
 profileId: "/home/you/src/myproject"
@@ -247,17 +297,17 @@ env:
   # - ANTHROPIC_API_KEY              # or an API key, instead of the credentials file
 ```
 
-The session line is the only one that depends on the folder: Claude names a folder's session folder after its path, with every character that isn't an ASCII letter or digit replaced by `-`. For another folder, replace it (`--init` writes the right one). masen doesn't create it, so `mkdir -p` it on the host first. Claude's updater fails inside the sandbox, which is expected. The session folder also holds Claude's auto-memory, which later Claude sessions on the host load, so what the agent writes there reaches the host.
+The session line is the only one that depends on the folder: Claude names a folder's session folder after its path, with every character that isn't an ASCII letter or digit replaced by `-`. For another folder, replace it: `--init` writes the right one for the folder it runs in, while a clone keeps the source folder's line. masen doesn't create it, so `mkdir -p` it on the host first. Claude's updater fails inside the sandbox, which is expected. The session folder also holds Claude's auto-memory, which later Claude sessions on the host load, so what the agent writes there reaches the host.
 
 ```sh
 cd ~/src/myproject
-masen --profile claude --dry-run claude
-masen --profile claude claude
+masen --dry-run claude
+masen claude
 ```
 
 Not verified, and therefore unknown: whether the agent needs other files; `overlay` is enough for the credentials and any other file; whether a login inside the sandbox works; whether every code path of the agent (MCP servers, plugin and update checks) honours the proxy variables.
 
-**Codex.** `~/.config/masen/codex.yaml` (create it with `masen --edit --profile codex`):
+**Codex.** The profile of the project folder:
 
 ```yaml
 profileId: "/home/you/src/myproject"
@@ -274,15 +324,15 @@ env:
 
 ```sh
 cd ~/src/myproject
-masen --profile codex --dry-run codex
-masen --profile codex codex
+masen --dry-run codex
+masen codex
 ```
 
 For a login without a browser callback, run `codex login --device-auth` on the host. Node's own `fetch` honours the proxy variables only from Node 24.0.0 (and 22.21.0).
 
 Not verified, and therefore unknown: whether the agent needs other files; whether `overlay` is enough for `auth.json`; whether a login inside the sandbox works; whether Codex's own Linux sandbox can start inside masen's (it needs namespaces or Landlock inside bubblewrap's user namespace), or has to be turned off; whether every code path (the responses WebSocket, MCP servers, web search) honours the proxy variables.
 
-**Git.** `~/.config/masen/git.yaml`:
+**Git.** The profile of the project folder:
 
 ```yaml
 profileId: "/home/you/src/myproject"
@@ -299,7 +349,7 @@ masen --dry-run git status
 
 Not verified, and therefore unknown: whether your setup needs more files (a credential helper, SSH keys for `git@` remotes, which this profile doesn't cover because it allows HTTPS only).
 
-**GitHub CLI.** `~/.config/masen/gh.yaml`:
+**GitHub CLI.** The profile of the project folder:
 
 ```yaml
 profileId: "/home/you/src/myproject"
@@ -331,11 +381,11 @@ After a run, look at the list of refused requests (see [Refused requests](#refus
 | 128+N | The program was killed by signal N. |
 | 126 | The program was found but cannot be executed. |
 | 127 | The program was not found on the sandbox's `PATH`. |
-| 125 | masen's own error: usage error, bad or unsafe profile, missing path, refused mount, unsafe current folder, replaceable executable, missing `bwrap`, or the sandbox could not be set up (bubblewrap's error output is shown). Also every `--edit` outcome except a save or no changes, including a cancelled menu. |
+| 125 | masen's own error: usage error, bad or unsafe profile, missing path, refused mount, unsafe current folder, replaceable executable, missing `bwrap`, or the sandbox could not be set up (bubblewrap's error output is shown). Also every `--init`, `--create` and `--edit` outcome except a save, a written profile or no changes, including a refusal, a declined question and a cancelled menu. |
 
-`masen --edit` exits 0 after a save and when there are no changes, and 125 for everything else (see [Editing profiles](#editing-profiles)).
+`masen --init` and `masen --edit` exit 0 after a save and when there are no changes (also when you decline `save it unchanged?`), and 125 for everything else; `masen --create` exits 0 after writing the profile (see [Creating and editing profiles](#creating-and-editing-profiles)).
 
-Because 125 is masen's, scripts can tell masen's errors from the program's. In a run, `SIGINT`, `SIGTERM`, `SIGHUP` and `SIGQUIT` sent to masen are forwarded to the program. `--edit` handles them as described in [Editing profiles](#editing-profiles).
+Because 125 is masen's, scripts can tell masen's errors from the program's. In a run, `SIGINT`, `SIGTERM`, `SIGHUP` and `SIGQUIT` sent to masen are forwarded to the program. `--init` and `--edit` handle them as described in [Creating and editing profiles](#creating-and-editing-profiles).
 
 The names `__init` and `__connect` are reserved for masen's internal roles inside the sandbox, so a program literally named `__init` or `__connect` cannot be started directly.
 
@@ -345,15 +395,16 @@ The home folder and every folder above it, `/`, `/usr`, `/etc`, `/proc`, `/dev`,
 
 ## Profiles
 
-A profile is one YAML file written by you under `~/.config/masen/`; create or change it with `masen --edit`. It holds mounts, the network allowlist and the names of environment variables to pass, and never holds secrets or values. A run only reads profiles; it never creates, changes or mounts them (only `masen --edit` writes one), and nothing of them is visible inside the sandbox unless you mount them (`ro` or `overlay` only).
+A profile is one YAML file written by you under `~/.config/masen/`; create it with `masen --init` or `masen --create` and change it with `masen --edit`. It holds mounts, the network allowlist and the names of environment variables to pass, and never holds secrets or values. A run only reads profiles; it never creates, changes or mounts them (only `--init`, `--create` and `--edit` write one), and nothing of them is visible inside the sandbox unless you mount them (`ro` or `overlay` only).
 
-- `--profile NAME` selects `~/.config/masen/NAME.yaml`. `NAME` matches `[A-Za-z0-9][A-Za-z0-9._-]*`. Named profiles can be reused across projects and survive moving a folder.
-- Without `--profile`, masen uses `~/.config/masen/project-<hash>.yaml`, where `<hash>` is the first 32 hex characters of the SHA-256 of the current folder's absolute physical path. If that file does not exist, masen runs with the defaults (the current folder, no extra mounts, no network, no extra environment), and the summary prints the path it expected; create it with `masen --edit` in that folder. Moving or renaming the project folder loses its default profile.
+- There is one profile per folder: `~/.config/masen/project-<hash>.yaml`, where `<hash>` is the first 32 hex characters of the SHA-256 of the current folder's absolute physical path. If that file does not exist, masen runs with the defaults (the current folder, no extra mounts, no network, no extra environment), and the summary prints the path it expected.
+- `profileId` is required, on one line (`profileId: "/home/you/src/myproject"`). It is free text that names the profile in the summary and in the clone list of `masen --init`; it may repeat. Without it masen refuses to start (`the profile has no profileId`) and names the fix: `add profileId: "<folder>" to <path>`.
 - `$HOME` must be absolute; `XDG_CONFIG_HOME` is not used.
 
 Format:
 
 ```yaml
+profileId: "/home/you/src/myproject"   # required, one line, free text
 mounts:                 # path -> mode; mode is hide | ro | overlay | rw | dev (ro if empty; dev for device nodes only)
   ~/go/pkg/mod: ro
   ~/.cache/go-build: overlay
@@ -369,6 +420,12 @@ env:                    # names of host variables to pass in (values are never s
   - GIT_AUTHOR_NAME
 ```
 
+**Migration note.** Older masen versions used profiles without `profileId` and named profiles.
+
+- Existing `project-<hash>.yaml` profiles need a `profileId` line added; the refusal names the fix.
+- `--profile` and named profiles are gone. Old named profiles (`NAME.yaml`) are no longer read and are not offered for cloning: copy their content into the folder's profile by hand if you want it.
+- A moved or renamed folder has a new `<hash>`, so it needs `masen --init` again; cloning the old profile is quick.
+
 The file must be exactly one YAML document. These are errors, and masen does not start: unknown fields, an invalid mode, two mount entries for the same path (after expanding `~`, resolving relative paths and cleaning, so `~/x` and `/home/you/x` clash), the same path in the profile and on the command line, and an `env` entry naming a variable masen sets itself (`HOME`, `MASEN`, `HTTP_PROXY`, `HTTPS_PROXY`, `http_proxy`, `https_proxy`, `NO_PROXY`, `no_proxy`, `NODE_USE_ENV_PROXY`). A name under `env` that is not set on the host is skipped and shown as `(unset)` in the summary.
 
 ### Required permissions
@@ -378,8 +435,8 @@ Every refusal names the path and the fix. masen refuses a profile that:
 - is a symlink (replace the symlink with a regular file),
 - is not a regular file,
 - has more than one hardlink (remove the extra hardlink),
-- is not owned by you (`chown $USER ~/.config/masen/NAME.yaml`),
-- is writable by group or others (`chmod go-w ~/.config/masen/NAME.yaml`),
+- is not owned by you (`chown $USER ~/.config/masen/project-<hash>.yaml`),
+- is writable by group or others (`chmod go-w ~/.config/masen/project-<hash>.yaml`),
 - is larger than 1 MiB (shorten it to 1 MiB or less).
 
 So mode 0644 or stricter (0600, 0640, ...) is accepted. Likewise `~/.config/masen`, `~/.config` and `$HOME` itself (those that exist) must be owned by you and not writable by group or others (`chmod go-w ~/.config/masen`, and so on). Folders above `$HOME` are not checked. With a umask of 002 you will need a one-time `chmod`.
@@ -403,7 +460,7 @@ masen also refuses to start when the profile folder `~/.config/masen/` (existing
 
 Everything else is invisible until you mount it. The program has its own user, PID, IPC, UTS, cgroup and network namespaces. Its environment is empty except `TERM`, `COLORTERM`, `LANG`, `LANGUAGE`, `LC_*`, `TZ`, `PATH`, `USER`, `LOGNAME`, `SHELL` and `NO_COLOR` (if set on the host), the variables you name under `env`, and the ones masen sets: `HOME`, `MASEN=1` (so programs can tell they run in masen), and the proxy variables (`HTTP_PROXY`, `HTTPS_PROXY`, `NO_PROXY`, `NODE_USE_ENV_PROXY=1` and lowercase forms). No host sockets (SSH agent, gpg-agent, D-Bus, X11/Wayland, Docker/Podman) are reachable unless you mount them; abstract Unix sockets belong to the host's network namespace and are unreachable too.
 
-A run never creates files or folders on the host; only `masen --edit` writes, and only the profile you save (see [Editing profiles](#editing-profiles)). A configured path that does not exist is an error. Because the home folder is fresh and in memory, sessions, history and settings written there are lost after the run unless they live in an `rw` mount, and large writes there use RAM.
+A run never creates files or folders on the host; only `masen --init`, `masen --create` and `masen --edit` write, and only the profile you save (see [Creating and editing profiles](#creating-and-editing-profiles)). A configured path that does not exist is an error. Because the home folder is fresh and in memory, sessions, history and settings written there are lost after the run unless they live in an `rw` mount, and large writes there use RAM.
 
 ### Mounts
 
@@ -446,7 +503,7 @@ masen --mount /dev/ttyACM0:dev PROGRAM
 - **Host permissions still decide.** The user and groups of your masen process (for example `dialout` for serial ports, `kvm`) decide whether the program may open the device. masen adds no groups and changes no permissions.
 - **Devices inside a mounted folder stay unusable.** A folder mounted `ro` or `rw` that contains device nodes shows them, but they cannot be opened; mount each one with `dev`.
 - **The summary** lists a `dev` entry highlighted with its type, `character device` or `block device`, and, when any is shown, one note: `dev: a mode does not limit a device; the program can read and write it as far as your permissions allow`, plus `a block device exposes the whole disk or partition` when one is a block device.
-- Like other host-dependent checks, the `dev` rules run at the next run (and for `--dry-run`), not when `masen --edit` saves.
+- Like other host-dependent checks, the `dev` rules run at the next run (and for `--dry-run`), not when `masen --init` or `masen --edit` saves.
 
 **Default paths.** An entry at a default path replaces the default, and the summary marks it "replaces default". The default paths are `$HOME`, the current folder, `/usr`, `/etc`, `/bin`, `/sbin`, `/lib`, `/lib64`, `/lib32`, `/libx32` and the hidden `/etc` entries. For example, `$HOME: ro` shows your real home folder read-only instead of the empty one; `.: ro` or `.: overlay` keeps the program from changing the current folder on the host; `/etc/machine-id: ro` un-hides that file. The checks on the current folder stay as strict when its mode is replaced.
 
@@ -504,7 +561,11 @@ When any of stdin, stdout or stderr is a terminal, masen allocates a new pseudo-
 - **Links.** A hardlink in the current folder or a mount exposes its target's content; a mounted symlink exposes its target; a symlink the program creates in the current folder or an `rw` mount is followed by host tools after the run.
 - **Anything in the current folder** can be read, changed or deleted. Commit or back up first.
 - **Code in the current folder that later runs on the host:** git hooks (also in submodules), `.git/config` settings such as `core.hooksPath` or `core.fsmonitor`, `.envrc`, build files (`Makefile`, `package.json` scripts), editor tasks. Review the changes (`git diff`, plus `.git/hooks/` and `.git/config`, which `git diff` does not show) before running anything in the project on the host. The same goes for anything mounted `rw`.
-- **The configuration, if you mount it.** Mounting `~/.config/masen/` (or `~/.config`, or `$HOME`) `ro` or `overlay` makes your profiles readable inside. `rw` is refused. `masen --edit` inside the sandbox can't change the host's profiles: with a `ro` folder the save fails, and with `overlay` or no mount it stays in memory.
+- **The configuration, if you mount it.** Mounting `~/.config/masen/` (or `~/.config`, or `$HOME`) `ro` or `overlay` makes your profiles readable inside. `rw` is refused. `masen --init` and `masen --edit` inside the sandbox can't change the host's profiles: with a `ro` folder the save fails, and with `overlay` or no mount it stays in memory.
+- **The `GitHub CLI` starter's token.** It mounts `~/.config/gh/hosts.yml`'s folder, which may hold your GitHub token in plain text; the sandboxed program can read it and send it to every allowed host.
+- **A cloned `Claude` session line.** A clone keeps the source folder's `~/.claude/projects/...: rw` line, which gives the new folder's agent `rw` access to the source project's sessions and auto-memory. Check it before saving.
+- **A moved folder.** Moving or renaming a folder leaves its profile behind: the new path has none, and the old file stays under its old name.
+- **Profiles of refused folders.** A profile written for a folder masen refuses (for example the home folder) by an older `--edit` no longer opens with `--edit`.
 - **Terminal escape sequences.** The program's output reaches your terminal unchanged. Depending on the emulator it can write to the clipboard (OSC 52), set the window title, show misleading hyperlinks (OSC 8), trigger notifications or exploit emulator bugs. **Disable OSC 52 clipboard writes in your terminal if you can.** masen does not filter output in v1.
 - **Data sent to allowlisted hosts.** An allowed host or tunnel can carry any data out.
 - **Domain fronting.** Inside a tunnel to an allowed host the program can address another site served by the same front end; masen does not look inside tunnels.
