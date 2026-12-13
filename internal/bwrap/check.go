@@ -99,8 +99,13 @@ func less(a, b version) bool {
 
 func fmtVer(v version) string { return fmt.Sprintf("%d.%d.%d", v[0], v[1], v[2]) }
 
+// mustParse parses a version constant of this package. It panics when the
+// constant is malformed, so it is only called with constants.
 func mustParse(s string) version {
-	v, _ := parseNumbers(s)
+	v, ok := parseNumbers(s)
+	if !ok {
+		panic("bwrap: bad version constant " + strconv.Quote(s))
+	}
 	return v
 }
 
