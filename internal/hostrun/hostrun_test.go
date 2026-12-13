@@ -440,3 +440,23 @@ func TestHelpListsCommands(t *testing.T) {
 		}
 	}
 }
+
+func TestSummaryProfileID(t *testing.T) {
+	e := newEnv(t)
+	e.profile(t, "")
+	if c := e.main("--dry-run", "true"); c != 0 {
+		t.Fatalf("exit = %d; stderr:\n%s", c, e.errb)
+	}
+	if !strings.Contains(e.errb.String(), "(profileId test)") {
+		t.Errorf("summary lacks the profileId:\n%s", e.errb)
+	}
+
+	e = newEnv(t)
+	if c := e.main("--dry-run", "true"); c != 0 {
+		t.Fatalf("exit = %d; stderr:\n%s", c, e.errb)
+	}
+	s := e.errb.String()
+	if !strings.Contains(s, "Profile: none for this folder") || strings.Contains(s, "profileId") {
+		t.Errorf("summary for no profile:\n%s", s)
+	}
+}
