@@ -14,7 +14,7 @@ import (
 	"fmt"
 	"os"
 	"path"
-	"sort"
+	"slices"
 	"strconv"
 	"strings"
 	"syscall"
@@ -49,14 +49,6 @@ func Args(s spec.Spec, cwd string, program []string) (argv []string, files []*os
 		}
 	}()
 	a := func(x ...string) { argv = append(argv, x...) }
-	// data adds a descriptor and returns its number as an argument.
-	data := func(f *os.File, e error) (string, error) {
-		if e != nil {
-			return "", e
-		}
-		files = append(files, f)
-		return strconv.Itoa(firstDataFD + len(files) - 1), nil
-	}
 
 	a("--unshare-all", "--die-with-parent", "--new-session", "--clearenv")
 	for _, v := range s.Env {
@@ -66,67 +58,22 @@ func Args(s spec.Spec, cwd string, program []string) (argv []string, files []*os
 
 	var remount []string
 	for _, m := range s.Mounts {
-		switch {
-		case m.Symlink != "":
-			a("--symlink", m.Symlink, m.Dest)
-		case m.Generated:
-			fd, e := data(generatedConfig(m.Source))
-			if e != nil {
-				return nil, files, fmt.Errorf("mount %s: %v", m.Dest, e)
-			}
-			a("--ro-bind-data", fd, m.Dest)
-		case m.SelfBind:
-			switch m.Mode {
-			case spec.ModeRW:
-				a("--bind", m.Source, m.Dest)
-			case spec.ModeOverlay:
-				a("--overlay-src", m.Source, "--tmp-overlay", m.Dest)
-			default:
-				return nil, files, fmt.Errorf("mount %s: a self-bind cannot have mode %q", m.Dest, m.Mode)
-			}
-		case m.Dest == s.Home && m.Origin == spec.OriginDefault && m.Mode == spec.ModeHide && !m.Replaced:
-			a("--tmpfs", m.Dest)
-		default:
-			switch m.Mode {
-			case spec.ModeRO:
-				a("--ro-bind", m.Source, m.Dest)
-			case spec.ModeRW:
-				a("--bind", m.Source, m.Dest)
-			case spec.ModeDev:
-				a("--dev-bind", m.Source, m.Dest)
-			case spec.ModeOverlay:
-				if m.Dir {
-					a("--overlay-src", m.Source, "--tmp-overlay", m.Dest)
-					break
-				}
-				fd, e := data(openOverlayFile(m.Source))
-				if e != nil {
-					return nil, files, fmt.Errorf("mount %s: %v", m.Dest, e)
-				}
-				a("--bind-data", fd, m.Dest)
-			case spec.ModeHide:
-				if m.Dir {
-					a("--tmpfs", m.Dest)
-					remount = append(remount, m.Dest)
-					break
-				}
-				fd, e := data(emptyPipe())
-				if e != nil {
-					return nil, files, fmt.Errorf("mount %s: %v", m.Dest, e)
-				}
-				a("--ro-bind-data", fd, m.Dest)
-			default:
-				return nil, files, fmt.Errorf("mount %s: unknown mode %q", m.Dest, m.Mode)
-			}
+		margs, mfiles, ro, err := mountArgs(m, s.Home, len(files))
+		if err != nil {
+			return nil, files, fmt.Errorf("mount %s: %w", m.Dest, err)
+		}
+		a(margs...)
+		files = append(files, mfiles...)
+		if ro {
+			remount = append(remount, m.Dest)
 		}
 	}
 
-	sort.SliceStable(remount, func(i, j int) bool {
-		di, dj := depth(remount[i]), depth(remount[j])
-		if di != dj {
-			return di > dj
+	slices.SortStableFunc(remount, func(x, y string) int {
+		if dx, dy := depth(x), depth(y); dx != dy {
+			return dy - dx
 		}
-		return remount[i] < remount[j]
+		return strings.Compare(x, y)
 	})
 	for _, p := range remount {
 		a("--remount-ro", p)
@@ -135,6 +82,71 @@ func Args(s spec.Spec, cwd string, program []string) (argv []string, files []*os
 	a("--chdir", cwd, spec.MasenDest, "__init", "--")
 	a(program...)
 	return argv, files, nil
+}
+
+// mountArgs returns the arguments for one mount and the data files they name;
+// the first file gets descriptor firstDataFD+fileCount. remountRO reports
+// that Dest is a hidden folder that must be remounted read-only at the end.
+// The error does not name the mount; the caller adds that.
+func mountArgs(m spec.Mount, home string, fileCount int) (argv []string, files []*os.File, remountRO bool, err error) {
+	// dataArg opens a data file and returns its descriptor number as an argument.
+	dataArg := func(f *os.File, e error) (string, error) {
+		if e != nil {
+			return "", e
+		}
+		files = append(files, f)
+		return strconv.Itoa(firstDataFD + fileCount + len(files) - 1), nil
+	}
+
+	switch {
+	case m.Symlink != "":
+		return []string{"--symlink", m.Symlink, m.Dest}, nil, false, nil
+	case m.Generated:
+		fd, err := dataArg(generatedConfig(m.Source))
+		if err != nil {
+			return nil, nil, false, err
+		}
+		return []string{"--ro-bind-data", fd, m.Dest}, files, false, nil
+	case m.SelfBind:
+		// Only the modes that give the sandbox something to write to.
+		switch m.Mode {
+		case spec.ModeRW:
+			return []string{"--bind", m.Source, m.Dest}, nil, false, nil
+		case spec.ModeOverlay:
+			return []string{"--overlay-src", m.Source, "--tmp-overlay", m.Dest}, nil, false, nil
+		}
+		return nil, nil, false, fmt.Errorf("a self-bind cannot have mode %q", m.Mode)
+	case m.Dest == home && m.Origin == spec.OriginDefault && m.Mode == spec.ModeHide && !m.Replaced:
+		return []string{"--tmpfs", m.Dest}, nil, false, nil
+	}
+
+	switch m.Mode {
+	case spec.ModeRO:
+		return []string{"--ro-bind", m.Source, m.Dest}, nil, false, nil
+	case spec.ModeRW:
+		return []string{"--bind", m.Source, m.Dest}, nil, false, nil
+	case spec.ModeDev:
+		return []string{"--dev-bind", m.Source, m.Dest}, nil, false, nil
+	case spec.ModeOverlay:
+		if m.Dir {
+			return []string{"--overlay-src", m.Source, "--tmp-overlay", m.Dest}, nil, false, nil
+		}
+		fd, err := dataArg(openOverlayFile(m.Source))
+		if err != nil {
+			return nil, nil, false, err
+		}
+		return []string{"--bind-data", fd, m.Dest}, files, false, nil
+	case spec.ModeHide:
+		if m.Dir {
+			return []string{"--tmpfs", m.Dest}, nil, true, nil
+		}
+		fd, err := dataArg(emptyPipe())
+		if err != nil {
+			return nil, nil, false, err
+		}
+		return []string{"--ro-bind-data", fd, m.Dest}, files, false, nil
+	}
+	return nil, nil, false, fmt.Errorf("unknown mode %q", m.Mode)
 }
 
 func depth(p string) int { return strings.Count(path.Clean(p), "/") }
