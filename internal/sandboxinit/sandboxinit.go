@@ -85,7 +85,9 @@ func Main(args []string) int {
 	if err != nil {
 		return fail("%v", err)
 	}
-	go Relay(l, sb)
+	// Relay's only error is a failed Accept after setup; the program keeps
+	// running without published ports, so there is nobody to report it to.
+	go func() { _ = Relay(l, sb) }()
 
 	if err := sb.SendStarted(); err != nil {
 		return fail("%v", err)
@@ -163,19 +165,28 @@ func runProgram(sb *control.Sandbox, prog []string, tty int) int {
 		for {
 			sig, err := sb.RecvSignal()
 			if err != nil {
-				syscall.Kill(-pgid, syscall.SIGKILL)
+				// The control channel is gone: kill the program. An error
+				// means the group has already exited.
+				_ = unix.Kill(-pgid, unix.SIGKILL)
 				return
 			}
-			syscall.Kill(-pgid, syscall.Signal(sig))
+			// An error means the group has already exited.
+			_ = unix.Kill(-pgid, unix.Signal(sig))
 		}
 	}()
 
-	cmd.Wait()
-	ws := cmd.ProcessState.Sys().(syscall.WaitStatus)
-	if ws.Signaled() {
+	// Wait's error only repeats a non-zero exit, which statusCode reports.
+	_ = cmd.Wait()
+	return statusCode(cmd.ProcessState)
+}
+
+// statusCode is the exit code for a finished program: 128+N when signal N
+// ended it, otherwise its own exit code.
+func statusCode(ps *os.ProcessState) int {
+	if ws, ok := ps.Sys().(syscall.WaitStatus); ok && ws.Signaled() {
 		return 128 + int(ws.Signal())
 	}
-	return ws.ExitStatus()
+	return ps.ExitCode()
 }
 
 func startFailure(name string, err error) int {
