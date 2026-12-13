@@ -4,9 +4,12 @@ package hostrun
 
 import (
 	"bufio"
+	"bytes"
 	"fmt"
+	"github.com/r4d01/masen/internal/profile"
 	"io"
 	"os"
+	"path/filepath"
 	"strconv"
 	"strings"
 	"syscall"
@@ -170,5 +173,80 @@ func TestRefusalPrintedAfterRun(t *testing.T) {
 	}
 	if out := readAll(t, env.stdout); !strings.Contains(out, "403") {
 		t.Errorf("the sandbox did not get a 403: %q", out)
+	}
+}
+
+// fakeMain runs main with the real run and this test binary as bwrap. The
+// marker file records that run was reached.
+func fakeMain(t *testing.T, mode string, args ...string) (code int, stderr string, started bool) {
+	t.Helper()
+	base, err := filepath.EvalSymlinks(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	home := filepath.Join(base, "home")
+	proj := filepath.Join(home, "proj")
+	extra := filepath.Join(home, "extra")
+	for _, d := range []string{filepath.Join(home, ".config", "masen"), proj, extra} {
+		if err := os.MkdirAll(d, 0o700); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if mode == "noid" {
+		p := filepath.Join(home, ".config", "masen", profile.FileName(proj))
+		if err := os.WriteFile(p, []byte("allow: [a.com]\n"), 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	marker := filepath.Join(base, "started")
+	bw := filepath.Join(base, "bwrap")
+	if err := os.WriteFile(bw, []byte("x"), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv(fakeEnv, "exit:0")
+	var out, errb bytes.Buffer
+	d := deps{
+		getenv:       func(k string) string { return map[string]string{"HOME": home}[k] },
+		environ:      func() []string { return []string{"HOME=" + home, "PATH=/usr/bin"} },
+		physicalCwd:  func() (string, error) { return proj, nil },
+		executable:   func() (string, error) { return os.Args[0], nil },
+		lookupBwrap:  func() (string, error) { return bw, nil },
+		checkVersion: func(string, bool) error { return nil },
+		stdout:       &out,
+		stderr:       &errb,
+		run: func(c runConfig) int {
+			c.Bwrap = os.Args[0]
+			os.WriteFile(marker, nil, 0o600)
+			return run(c)
+		},
+	}
+	args = append(args[:len(args):len(args)], "true")
+	for i, a := range args {
+		args[i] = strings.ReplaceAll(a, "EXTRA", extra)
+	}
+	code = main(append([]string{"masen"}, args...), d)
+	_, err = os.Stat(marker)
+	return code, errb.String(), err == nil
+}
+
+func TestNoProfileRunsWithDefaults(t *testing.T) {
+	code, stderr, started := fakeMain(t, "none", "--mount", "EXTRA:ro")
+	if code != 0 || !started {
+		t.Fatalf("exit = %d, started = %v; stderr:\n%s", code, started, stderr)
+	}
+	for _, want := range []string{"Profile: none for this folder, using the defaults; masen --init (or masen --create) creates ", "extra"} {
+		if !strings.Contains(stderr, want) {
+			t.Errorf("stderr lacks %q:\n%s", want, stderr)
+		}
+	}
+}
+
+func TestProfileWithoutIDNeverStartsBwrap(t *testing.T) {
+	code, stderr, started := fakeMain(t, "noid")
+	if code != 125 || started {
+		t.Fatalf("exit = %d, started = %v; stderr:\n%s", code, started, stderr)
+	}
+	if !strings.Contains(stderr, "add profileId:") {
+		t.Errorf("stderr lacks the fix:\n%s", stderr)
 	}
 }

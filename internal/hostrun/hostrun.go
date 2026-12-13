@@ -144,7 +144,7 @@ func main(args []string, d deps) int {
 	}
 
 	color := summary.UseColor(d.stderrIsTerminal, d.getenv("NO_COLOR"))
-	summary.Print(d.stderr, summary.Info{ProfilePath: res.Path, ProfileFound: res.Found, Spec: sp}, color)
+	summary.Print(d.stderr, summary.Info{ProfilePath: res.Path, ProfileFound: res.Found, ProfileID: res.Profile.ID, Spec: sp}, color)
 
 	if opts.dryRun {
 		for _, f := range files {
