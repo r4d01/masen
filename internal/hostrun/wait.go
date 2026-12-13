@@ -4,6 +4,8 @@ import (
 	"os"
 	"os/exec"
 	"syscall"
+
+	"golang.org/x/sys/unix"
 )
 
 // wait runs cmd.Wait in a goroutine and closes the returned channel when it
@@ -30,4 +32,15 @@ func statusCode(state *os.ProcessState) int {
 		return code
 	}
 	return 1
+}
+
+// signalName is the name of a signal such as "SIGTERM", or sig.String() when
+// the signal has no known name.
+func signalName(sig os.Signal) string {
+	if s, ok := sig.(syscall.Signal); ok {
+		if name := unix.SignalName(s); name != "" {
+			return name
+		}
+	}
+	return sig.String()
 }

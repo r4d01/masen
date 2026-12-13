@@ -55,7 +55,7 @@ func (s *session) startSignals() (stop func()) {
 }
 
 func (s *session) abort(sig os.Signal) int {
-	s.say("received %s; %s not changed", unix.SignalName(sig.(syscall.Signal)), s.esc(s.orig.Path))
+	s.say("received %s; %s not changed", signalName(sig), s.esc(s.orig.Path))
 	return 125
 }
 
