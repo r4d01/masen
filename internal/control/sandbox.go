@@ -15,15 +15,9 @@ type Sandbox struct {
 
 // NewSandbox takes the sandbox end of a Pair and takes ownership of it.
 func NewSandbox(f *os.File) (*Sandbox, error) {
-	c, err := net.FileConn(f)
-	f.Close()
+	uc, err := unixConn(f)
 	if err != nil {
-		return nil, fmt.Errorf("control: %w", err)
-	}
-	uc, ok := c.(*net.UnixConn)
-	if !ok {
-		c.Close()
-		return nil, fmt.Errorf("control: not a unix socket")
+		return nil, err
 	}
 	return &Sandbox{conn: uc}, nil
 }
@@ -50,10 +44,9 @@ func (s *Sandbox) SendConn() (net.Conn, error) {
 		return nil, fmt.Errorf("control: send connection: %w", err)
 	}
 	f := os.NewFile(uintptr(fds[1]), "control-local")
-	c, err := net.FileConn(f)
-	f.Close()
+	c, err := unixConn(f)
 	if err != nil {
-		return nil, fmt.Errorf("control: %w", err)
+		return nil, err
 	}
 	return c, nil
 }
