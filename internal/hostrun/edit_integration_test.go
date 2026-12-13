@@ -42,6 +42,7 @@ type editFixture struct {
 	menuFn              func(title string, rows []string, color bool, signals <-chan os.Signal) (menu.Result, error)
 	menuCalls           int
 	menuTitle           string
+	menuMode            menu.Mode
 	menuRows            []string
 	menuColor           bool
 	menuSignals         <-chan os.Signal
@@ -58,13 +59,13 @@ func (f *editFixture) envFor(stdin, stdout, stderr *os.File, notify func(chan<- 
 		isTerminal: func(x *os.File) bool {
 			return x == stdin && f.stdinTTY || x == stderr && f.stderrTTY
 		},
-		menu: func(_, _ *os.File, title string, rows []string, color bool, signals <-chan os.Signal) (menu.Result, error) {
+		menu: func(_, _ *os.File, mode menu.Mode, title string, rows []string, color bool, signals <-chan os.Signal) (menu.Result, error) {
 			f.menuCalls++
 			if f.menuFn == nil {
 				f.t.Error("the menu was called")
 				return menu.Result{}, nil
 			}
-			f.menuTitle, f.menuRows, f.menuColor, f.menuSignals = title, rows, color, signals
+			f.menuMode, f.menuTitle, f.menuRows, f.menuColor, f.menuSignals = mode, title, rows, color, signals
 			f.menuNotified = f.sigch != nil
 			return f.menuFn(title, rows, color, signals)
 		},
@@ -785,7 +786,10 @@ func TestEditMenuClaudeStartsFromStarterText(t *testing.T) {
 	f.wantNothingCreatedTmp()
 	// The menu was given the rows, the title, the colour decision and the
 	// fixture's channel, after notify.
-	if f.menuTitle != "masen: new profile "+f.profilePath {
+	if f.menuMode != menu.Checkbox {
+		t.Errorf("mode = %v", f.menuMode)
+	}
+	if want := "masen: new profile " + f.profilePath + "\nStart from (arrows move, Space selects, Enter confirms, Esc cancels):"; f.menuTitle != want {
 		t.Errorf("title = %q", f.menuTitle)
 	}
 	rows := starterRows(profile.Starters())

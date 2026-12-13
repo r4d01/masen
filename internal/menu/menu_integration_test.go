@@ -32,7 +32,9 @@ type fixture struct {
 	masterClosed bool
 }
 
-func start(t *testing.T) *fixture {
+func start(t *testing.T) *fixture { return startMode(t, Checkbox) }
+
+func startMode(t *testing.T, mode Mode) *fixture {
 	t.Helper()
 	m, s, err := term.OpenPTY()
 	if err != nil {
@@ -51,10 +53,10 @@ func start(t *testing.T) *fixture {
 	}
 	f.before = *tio
 	go func() {
-		r, err := Run(s, s, "masen: new profile /x", testRows, false, f.signals)
+		r, err := Run(s, s, mode, testTitle, testRows, false, f.signals)
 		f.done <- runOut{r, err}
 	}()
-	f.expect("[ ] Codex")
+	f.expect("Codex")
 	return f
 }
 
@@ -234,7 +236,55 @@ func TestRunRawModeFailure(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer f.Close()
-	if _, err := Run(f, f, "t", testRows, false, nil); err == nil {
+	if _, err := Run(f, f, Checkbox, "t", testRows, false, nil); err == nil {
 		t.Fatal("want an error when input is not a terminal")
 	}
+}
+
+func TestRunSingle(t *testing.T) {
+	f := startMode(t, Single)
+	if bytes.Contains(f.seen, []byte("[ ]")) {
+		t.Fatalf("boxes in Single mode: %q", f.seen)
+	}
+	f.write("\x1b[B \rabc")
+	r := f.result()
+	if r.err != nil || r.res.Cancelled || r.res.Signal != nil || !slices.Equal(r.res.Selected, []int{1}) {
+		t.Fatalf("got %+v, %v", r.res, r.err)
+	}
+	f.expectNoFinalLine()
+	f.after()
+}
+
+func TestRunSingleEnterFirst(t *testing.T) {
+	f := startMode(t, Single)
+	f.write("\r")
+	r := f.result()
+	if r.err != nil || !slices.Equal(r.res.Selected, []int{0}) {
+		t.Fatalf("got %+v, %v", r.res, r.err)
+	}
+	f.after()
+}
+
+func TestRunSingleCancel(t *testing.T) {
+	for _, k := range []string{"\x1b", "\x03", "\x1c", "\x04"} {
+		t.Run(fmt.Sprintf("%#x", k), func(t *testing.T) {
+			f := startMode(t, Single)
+			f.write("\x1b[B" + k)
+			r := f.result()
+			if r.err != nil || !r.res.Cancelled || len(r.res.Selected) != 0 {
+				t.Fatalf("got %+v, %v", r.res, r.err)
+			}
+			f.after()
+		})
+	}
+}
+
+func TestRunSingleSignal(t *testing.T) {
+	f := startMode(t, Single)
+	f.signals <- syscall.SIGTERM
+	r := f.result()
+	if r.err != nil || r.res.Signal != syscall.SIGTERM {
+		t.Fatalf("got %+v, %v", r.res, r.err)
+	}
+	f.after()
 }
