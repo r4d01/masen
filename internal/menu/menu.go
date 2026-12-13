@@ -1,4 +1,5 @@
-// Package menu shows the checkbox menu that --edit offers for a new profile.
+// Package menu shows the terminal menus of --edit and --init: a checkbox menu
+// (several rows) and a single-choice menu (exactly one row).
 //
 // It knows nothing about profiles: it shows rows and returns the selected
 // indexes. At the end it erases its lines and leaves the cursor at the start
@@ -18,6 +19,17 @@ import (
 	"golang.org/x/term"
 )
 
+// Mode is the kind of menu.
+type Mode int
+
+const (
+	// Checkbox lets Space toggle rows; Enter returns the toggled rows.
+	Checkbox Mode = iota
+	// Single has no boxes and ignores Space; Enter returns the cursor row.
+	// Rows must not be empty.
+	Single
+)
+
 // Result is the outcome of Run.
 type Result struct {
 	Selected  []int     // selected rows, in row order
@@ -30,8 +42,10 @@ const escTimeoutMS = 100
 // Run shows the menu on out and reads keys from in. Both are normally the
 // terminal. A value on signals ends the menu with Result.Signal set. The
 // terminal is restored before Run returns. An error means the terminal
-// failed; end of input is not an error but a cancel.
-func Run(in, out *os.File, title string, rows []string, color bool, signals <-chan os.Signal) (res Result, err error) {
+// failed; end of input is not an error but a cancel. The title may hold
+// several lines; Run draws no help line of its own, so the caller's title
+// carries the key help.
+func Run(in, out *os.File, mode Mode, title string, rows []string, color bool, signals <-chan os.Signal) (res Result, err error) {
 	infd := int(in.Fd())
 	saved, err := term.MakeRaw(infd)
 	if err != nil {
@@ -77,11 +91,11 @@ func Run(in, out *os.File, title string, rows []string, color bool, signals <-ch
 		}
 		return 80
 	}
-	if _, err := out.WriteString(frame(title, rows, st, width(), color, true)); err != nil {
+	if _, err := out.WriteString(frame(title, rows, st, mode, width(), color, true)); err != nil {
 		return Result{}, err
 	}
 	finish := func() error {
-		_, err := out.WriteString(erase(len(rows)))
+		_, err := out.WriteString(erase(lines(title, len(rows))))
 		return err
 	}
 
@@ -134,13 +148,13 @@ func Run(in, out *os.File, title string, rows []string, color bool, signals <-ch
 		for _, k := range keys {
 			switch k {
 			case KeyEnter:
-				sel := st.indexes()
+				sel := st.result(mode)
 				return Result{Selected: sel}, finish()
 			case KeyEsc, KeyCancel:
 				return Result{Cancelled: true}, finish()
 			}
-			st.apply(k)
-			if _, err := out.WriteString(frame(title, rows, st, width(), color, false)); err != nil {
+			st.apply(k, mode)
+			if _, err := out.WriteString(frame(title, rows, st, mode, width(), color, false)); err != nil {
 				return Result{}, err
 			}
 		}

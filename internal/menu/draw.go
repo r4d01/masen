@@ -5,8 +5,6 @@ import (
 	"strings"
 )
 
-const hint = "Start from (arrows move, Space selects, Enter confirms, Esc cancels):"
-
 // state is the cursor and the selected rows.
 type state struct {
 	cursor   int
@@ -16,8 +14,8 @@ type state struct {
 func newState(n int) state { return state{selected: make([]bool, n)} }
 
 // apply changes the state for a key. Up on the first row and Down on the last
-// row stay put.
-func (s *state) apply(k Key) {
+// row stay put. Space does nothing in Single mode.
+func (s *state) apply(k Key, mode Mode) {
 	switch k {
 	case KeyUp:
 		if s.cursor > 0 {
@@ -28,10 +26,19 @@ func (s *state) apply(k Key) {
 			s.cursor++
 		}
 	case KeySpace:
-		if s.cursor < len(s.selected) {
+		if mode == Checkbox && s.cursor < len(s.selected) {
 			s.selected[s.cursor] = !s.selected[s.cursor]
 		}
 	}
+}
+
+// result returns what Enter selects: the checked rows in row order in
+// Checkbox mode, exactly the cursor row in Single mode.
+func (s state) result(mode Mode) []int {
+	if mode == Single {
+		return []int{s.cursor}
+	}
+	return s.indexes()
 }
 
 // indexes returns the selected rows in row order.
@@ -65,29 +72,39 @@ func cut(line string, width int) string {
 	return line
 }
 
-// up moves to the start of the line n lines above; n is at least 2 (the title
-// and the hint).
+// up moves to the start of the line n lines above; n is at least 2 (a title
+// line and a row).
 func up(n int) string { return fmt.Sprintf("\r\x1b[%dA", n) }
 
+// lines is the number of lines of a frame: the title lines plus the rows.
+func lines(title string, nrows int) int { return strings.Count(title, "\n") + 1 + nrows }
+
 // frame is the whole drawing as one string. Unless first, it begins by moving
-// up over the previous frame. Each line is erased to its end and followed by
-// "\r\n" because raw mode turns output processing off.
-func frame(title string, rows []string, st state, width int, color bool, first bool) string {
+// up over the previous frame. The title may hold several lines. Each line is
+// cut to the width, erased to its end and followed by "\r\n" because raw mode
+// turns output processing off.
+func frame(title string, rows []string, st state, mode Mode, width int, color bool, first bool) string {
 	var b strings.Builder
 	if !first {
-		b.WriteString(up(len(rows) + 2))
+		b.WriteString(up(lines(title, len(rows))))
 	}
-	b.WriteString(cut(title, width) + "\x1b[K\r\n")
-	b.WriteString(cut(hint, width) + "\x1b[K\r\n")
+	for _, t := range strings.Split(title, "\n") {
+		b.WriteString(cut(t, width) + "\x1b[K\r\n")
+	}
 	for i, row := range rows {
-		mark, box := " ", "[ ]"
+		mark := " "
 		if i == st.cursor {
 			mark = ">"
 		}
-		if st.selected[i] {
-			box = "[x]"
+		text := mark + " " + row
+		if mode == Checkbox {
+			box := "[ ]"
+			if st.selected[i] {
+				box = "[x]"
+			}
+			text = mark + " " + box + " " + row
 		}
-		line := cut(mark+" "+box+" "+row, width)
+		line := cut(text, width)
 		if i == st.cursor && color {
 			line = "\x1b[7m" + line + "\x1b[0m"
 		}
@@ -96,8 +113,7 @@ func frame(title string, rows []string, st state, width int, color bool, first b
 	return b.String()
 }
 
-// erase removes a drawn frame and leaves the cursor on its first line.
-func erase(nrows int) string {
-	n := nrows + 2
+// erase removes a drawn frame of n lines and leaves the cursor on its first line.
+func erase(n int) string {
 	return up(n) + strings.Repeat("\x1b[K\n", n) + up(n)
 }

@@ -38,7 +38,7 @@ type editEnv struct {
 	notify                func(chan<- os.Signal, ...os.Signal)
 	stopNotify            func(chan<- os.Signal)
 	isTerminal            func(*os.File) bool
-	menu                  func(in, out *os.File, title string, rows []string, color bool, signals <-chan os.Signal) (menu.Result, error)
+	menu                  func(in, out *os.File, mode menu.Mode, title string, rows []string, color bool, signals <-chan os.Signal) (menu.Result, error)
 }
 
 // edit runs masen --edit and returns masen's exit code.
@@ -127,10 +127,10 @@ func editWith(cfg editConfig, env editEnv) (code int) {
 	if !orig.Exists {
 		initial = profile.Template(cfg.Cwd)
 		if env.isTerminal(env.stdin) && env.isTerminal(env.stderr) {
-			title := "masen: new profile " + esc(orig.Path)
+			title := "masen: new profile " + esc(orig.Path) + "\nStart from (arrows move, Space selects, Enter confirms, Esc cancels):"
 			color := summary.UseColor(true, env.getenv("NO_COLOR"))
 			starters := profile.Starters()
-			res, err := env.menu(env.stdin, env.stderr, title, starterRows(starters), color, sigs)
+			res, err := env.menu(env.stdin, env.stderr, menu.Checkbox, title, starterRows(starters), color, sigs)
 			switch {
 			case err != nil:
 				say("%s; %s not changed", esc(err.Error()), esc(orig.Path))
