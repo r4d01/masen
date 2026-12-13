@@ -79,17 +79,25 @@ func up(n int) string { return fmt.Sprintf("\r\x1b[%dA", n) }
 // lines is the number of lines of a frame: the title lines plus the rows.
 func lines(title string, nrows int) int { return strings.Count(title, "\n") + 1 + nrows }
 
-// frame is the whole drawing as one string. Unless first, it begins by moving
-// up over the previous frame. The title may hold several lines. Each line is
+// frameOpts are the drawing settings of frame.
+type frameOpts struct {
+	mode   Mode
+	width  int
+	color  bool
+	redraw bool // move up over the previous frame first
+}
+
+// frame is the whole drawing as one string. With opts.redraw, it begins by
+// moving up over the previous frame. The title may hold several lines. Each line is
 // cut to the width, erased to its end and followed by "\r\n" because raw mode
 // turns output processing off.
-func frame(title string, rows []string, st state, mode Mode, width int, color bool, first bool) string {
+func frame(title string, rows []string, st state, opts frameOpts) string {
 	var b strings.Builder
-	if !first {
+	if opts.redraw {
 		b.WriteString(up(lines(title, len(rows))))
 	}
 	for _, t := range strings.Split(title, "\n") {
-		b.WriteString(cut(t, width) + "\x1b[K\r\n")
+		b.WriteString(cut(t, opts.width) + "\x1b[K\r\n")
 	}
 	for i, row := range rows {
 		mark := " "
@@ -97,15 +105,15 @@ func frame(title string, rows []string, st state, mode Mode, width int, color bo
 			mark = ">"
 		}
 		text := mark + " " + row
-		if mode == Checkbox {
+		if opts.mode == Checkbox {
 			box := "[ ]"
 			if st.selected[i] {
 				box = "[x]"
 			}
 			text = mark + " " + box + " " + row
 		}
-		line := cut(text, width)
-		if i == st.cursor && color {
+		line := cut(text, opts.width)
+		if i == st.cursor && opts.color {
 			line = "\x1b[7m" + line + "\x1b[0m"
 		}
 		b.WriteString(line + "\x1b[K\r\n")

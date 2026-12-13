@@ -47,7 +47,7 @@ func TestStateEmptyRows(t *testing.T) {
 func TestFrame(t *testing.T) {
 	st := newState(2)
 	st.apply(KeySpace, Checkbox)
-	f := frame(testTitle, testRows, st, Checkbox, 80, false, true)
+	f := frame(testTitle, testRows, st, frameOpts{mode: Checkbox, width: 80})
 	want := "title\x1b[K\r\n" + testHint + "\x1b[K\r\n" +
 		"> [x] Claude   Claude Code (unverified)\x1b[K\r\n" +
 		"  [ ] Codex    Codex CLI (unverified)\x1b[K\r\n"
@@ -57,14 +57,14 @@ func TestFrame(t *testing.T) {
 	if strings.Contains(f, "\x1b[7m") {
 		t.Fatal("reverse video without colour")
 	}
-	if g := frame(testTitle, testRows, st, Checkbox, 80, false, false); g != "\r\x1b[4A"+want {
+	if g := frame(testTitle, testRows, st, frameOpts{mode: Checkbox, width: 80, redraw: true}); g != "\r\x1b[4A"+want {
 		t.Fatalf("redraw %q", g)
 	}
 }
 
 func TestFrameColor(t *testing.T) {
 	st := newState(2)
-	f := frame("t", testRows, st, Checkbox, 80, true, true)
+	f := frame("t", testRows, st, frameOpts{mode: Checkbox, width: 80, color: true})
 	if strings.Count(f, "\x1b[7m") != 1 || strings.Count(f, "\x1b[0m") != 1 {
 		t.Fatalf("want reverse video on one row: %q", f)
 	}
@@ -75,14 +75,14 @@ func TestFrameColor(t *testing.T) {
 
 func TestFrameCut(t *testing.T) {
 	st := newState(2)
-	f := frame("a long title line\nsecond long title line", testRows, st, Checkbox, 10, false, true)
+	f := frame("a long title line\nsecond long title line", testRows, st, frameOpts{mode: Checkbox, width: 10})
 	for _, l := range strings.Split(strings.TrimSuffix(f, "\r\n"), "\r\n") {
 		l = strings.TrimSuffix(l, "\x1b[K")
 		if n := len([]rune(l)); n > 9 {
 			t.Errorf("line %q has %d columns, max 9", l, n)
 		}
 	}
-	f = frame("title", testRows, st, Checkbox, 1, true, false)
+	f = frame("title", testRows, st, frameOpts{mode: Checkbox, width: 1, color: true, redraw: true})
 	// Width 1: every line is empty (colour codes may wrap an empty line).
 	for _, l := range strings.Split(strings.TrimSuffix(f, "\r\n"), "\r\n") {
 		l = strings.TrimPrefix(l, "\r\x1b[3A")
@@ -157,14 +157,14 @@ func TestStateSingle(t *testing.T) {
 func TestFrameSingle(t *testing.T) {
 	st := newState(2)
 	st.apply(KeyDown, Single)
-	f := frame("t", testRows, st, Single, 80, false, true)
+	f := frame("t", testRows, st, frameOpts{mode: Single, width: 80})
 	want := "t\x1b[K\r\n" +
 		"  Claude   Claude Code (unverified)\x1b[K\r\n" +
 		"> Codex    Codex CLI (unverified)\x1b[K\r\n"
 	if f != want {
 		t.Fatalf("got %q\nwant %q", f, want)
 	}
-	c := frame("t", testRows, st, Single, 80, true, false)
+	c := frame("t", testRows, st, frameOpts{mode: Single, width: 80, color: true, redraw: true})
 	if c != "\r\x1b[3At\x1b[K\r\n  Claude   Claude Code (unverified)\x1b[K\r\n\x1b[7m> Codex    Codex CLI (unverified)\x1b[0m\x1b[K\r\n" {
 		t.Fatalf("colour redraw %q", c)
 	}
@@ -172,7 +172,7 @@ func TestFrameSingle(t *testing.T) {
 
 func TestFrameMultiLineTitleCut(t *testing.T) {
 	st := newState(2)
-	f := frame("abcdefghij\nklmnopqrst\nuv", testRows, st, Single, 6, false, false)
+	f := frame("abcdefghij\nklmnopqrst\nuv", testRows, st, frameOpts{mode: Single, width: 6, redraw: true})
 	if !strings.HasPrefix(f, "\r\x1b[5A") {
 		t.Fatalf("up count: %q", f)
 	}
