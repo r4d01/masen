@@ -2,63 +2,6 @@
 
 ## Open features
 
-### P2
-
-#### 077-hostrun-run-cleanup
-- **Status:** to do
-- **Depends on:** 076-hostrun-child-wait
-- **Touches:** internal/hostrun/run.go, internal/hostrun/run_test.go, internal/hostrun/run_integration_test.go
-- **Goal:** `runWith` cleans up in one place instead of by hand on each error path.
-- **Acceptance criteria:**
-  - The four error paths before `cmd.Start` no longer repeat the cleanup: deferred cleanup with an ownership handoff (for example a `defer` that closes `sbx` and `cfg.Files` unless they were handed to the started process) (item 11).
-  - The `recover`/`Restore`/re-`panic` block is gone; the deferred `relay.Restore()` already runs while a panic unwinds (item 28).
-  - Every descriptor is still closed on every path, and `sbx` and `cfg.Files` are still closed right after `cmd.Start` (before the wait), so the control channel ends when the sandbox does. The run integration tests pass unchanged, with `-count=20`.
-  - Messages and exit codes are unchanged.
-- **Tests:** Lint, Unit, Integration (`-count=20` for `internal/hostrun`), End-to-end, Race (CI).
-- **Plan:**
-  1. Right after `control.Pair`, wrap the child's descriptors in one closer, for example `closeChild := sync.OnceFunc(func() { sbx.Close(); closeFiles(cfg.Files) })` with `defer closeChild()`. Call `closeChild()` right after `cmd.Start`, where `sbx.Close()` and `closeFiles(cfg.Files)` are today. The error paths before `Start` then only print and return (`host` still needs its own `Close` when `term.Start` fails, since `NewListener` hasn't taken it yet).
-  2. Remove the `recover` block. `defer relay.Restore()` stays.
-  3. Leave the shutdown after the wait (relay, proxy, listener, refusals) and the `Start` failure path in their current order; only the repeated closing of `sbx` and `cfg.Files` goes.
-
-#### 078-hostrun-edit-session
-- **Status:** to do
-- **Depends on:** 076-hostrun-child-wait
-- **Touches:** internal/hostrun/session.go, internal/hostrun/init.go, internal/hostrun/edit.go, internal/hostrun/edit_test.go, internal/hostrun/init_test.go, internal/hostrun/edit_integration_test.go, internal/hostrun/init_integration_test.go
-- **Goal:** Split the 130-line editing loop into named steps and remove the aliases and duplicated helpers around it.
-- **Acceptance criteria:**
-  - `session` is built by `newSession(cfg, env, orig) (*session, func())`, which also subscribes to the signals, so `sigs` is never nil (item 7). `startSignals` is gone.
-  - `edit` has no local aliases of receiver fields or methods (item 9), and is split at its steps into methods such as `runEditor`, `checkText` and `save` (item 10).
-  - The inline step numbers are dropped ("Step 4: the editor." becomes "The editor.", or the comment goes when the method name says it), and the doc comment of `edit` describes what it does without the architecture's numbering ("steps 5 to 9") (item 43, changed by the user's rule).
-  - `yes` and `cloneAnswer` share one y/yes parser (item 19).
-  - Escaping is done one way: `summary.Escape` directly, no `s.esc` method and no local `esc` alias (item 20).
-  - init.go uses `slices.SortStableFunc` with `cmp.Or` instead of `sort.SliceStable`, `slices.Sort` instead of `sort.Strings`, and `slices.DeleteFunc` for the candidate filter if it stays readable (the loop also collects the names it drops into `left`; a `DeleteFunc` with that side effect is not clearer, so then the loop stays) (item 21).
-  - Every message and exit code is unchanged: the hostrun unit and integration tests and the `--edit`/`--init` end-to-end tests pass unchanged, with `-count=20`.
-- **Tests:** Lint, Unit, Integration (`-count=20` for `internal/hostrun`), End-to-end, Race (CI).
-- **Plan:**
-  1. Add `newSession(cfg editConfig, env editEnv, orig profile.Original) (*session, func())` in session.go; it makes `sigs` and calls `env.notify`, and the returned func calls `env.stopNotify`. In edit.go and init.go write `s, stop := newSession(cfg, env, orig)` and `defer stop()` where `defer s.startSignals()()` is today. The deferred stop must still be registered before `edit`'s deferred `os.RemoveAll`, so the signals stay caught until the folder is gone (the comment in `edit` explains this; keep it true).
-  2. Remove the `esc` method and the `esc` aliases; call `summary.Escape`. Keep `say` (079 replaces its 125 uses with `failf`).
-  3. Split `edit`'s loop body into methods, one per step: run the editor, read the result, check the text (including the reopen question), save. Each returns what the loop needs, for example `(code int, done bool)` or a small `next` value for "again", "stop with code". The loop in `edit` then reads as the sequence of steps, with the signal checks at the same boundaries as today. Remove the local aliases of `s.env`, `s.cfg`, `s.orig`, `s.say`, `s.pending` and `s.abort`.
-  4. Drop "Step 4" to "Step 7" from the comments, and rewrite `edit`'s doc comment to say what it does (makes the editing copy, runs the editor until the text is valid or the user stops, saves).
-  5. Write one parser, for example `yesNo(line string) (yes, ok bool)`; `yes(line)` and `cloneAnswer` use it, or call it directly.
-  6. Switch init.go to `slices` and `cmp`.
-
-#### 082-bwrap-mount-args
-- **Status:** to do
-- **Depends on:** none (fixes 072-bwrap-args, see *Closed features*)
-- **Touches:** internal/bwrap/bwrap.go, internal/bwrap/args_test.go
-- **Goal:** Finish 072: the mount code writes each argument list once and its returns are short. Today `mountArgs` returns four values, so most returns read `..., nil, false, nil`; the `rw` and directory `overlay` lists are still written in both the self-bind and the default branch; and the data-file error check appears three times.
-- **Acceptance criteria:**
-  - No function in the mount code returns more than two values. Either a small builder (for example `type args struct { argv []string; files []*os.File; remount []string }` with a method per mount, appending as it goes) or a result struct; the Developer picks the one that reads better.
-  - The `rw` bind and the directory overlay argument lists are each written once, used by the self-bind and the default branch (review item 16).
-  - Opening a data file, adding it to the files and naming its descriptor is one helper with one error check, used by the generated `ssh_config`, the overlay file and the hidden file.
-  - Error texts and `%w` wrapping stay as 072 left them (`mount <dest>: ...`).
-  - The argument golden tests in args_test.go pass unchanged; a test may be added, none changed.
-- **Tests:** Lint, Unit, End-to-end, Race (CI).
-- **Plan:**
-  1. Replace `mountArgs`' four results, for example with a builder that `Args` creates once (holding `home`, `argv`, `files` and the `remount` list) and a method `mount(m spec.Mount) error`.
-  2. Add a helper such as `data(flag string, open func() (*os.File, error), dest string) error` that opens, appends the file, and appends `flag <fd> dest`.
-  3. Add `bindRW(m)` and `tmpOverlay(m)` (or similar) for the two lists written twice, and use them in both branches. Keep the order of arguments and descriptors exactly as today.
-
 ### P3
 
 #### 080-menu-options
@@ -72,6 +15,11 @@
   - Every call site uses named fields (`menu.Options{Mode: menu.Single, Title: ..., Rows: ..., Color: ..., Signals: ...}`).
   - Drawing, keys and results stay byte for byte the same: the menu and hostrun integration tests pass with only the call sites changed, with `-count=20`, and the `--init` end-to-end tests pass unchanged.
 - **Tests:** Lint, Unit, Integration (`-count=20` for `internal/menu` and `internal/hostrun`), End-to-end, Race (CI).
+- **Plan:**
+  1. In menu.go, add `type Options struct { Mode Mode; Title string; Rows []string; Color bool; Signals <-chan os.Signal }` with a doc comment per field (as the architecture lists them), and change `Run` to `Run(in, out *os.File, opts Options)`. Inside, read the fields from `opts`; 070's `frameOpts` stays the drawing's own type.
+  2. Update the calls in menu_integration_test.go (`Run(s, s, mode, testTitle, testRows, false, f.signals)` and the like) to named fields.
+  3. In session.go change `editEnv.menu` to `func(in, out *os.File, opts menu.Options) (menu.Result, error)`; `defaultEditEnv` keeps `menu.Run`. In init.go the two calls (clone list, `menu.Single`; starter menu, `menu.Checkbox`) pass `menu.Options{...}` with named fields.
+  4. Update the menu fakes in edit_integration_test.go and init_integration_test.go to the new signature; where a fake checks the mode, title or rows, it reads them from `opts`.
 
 #### 081-refusals-struct
 - **Status:** to do
@@ -87,6 +35,12 @@
   - The one output change is accepted by the user: with 100 or more proxy entries and a non-zero `Control`, the list now shows 100 proxy entries plus the control entry (before: 99 plus the control entry), and `and N more` counts requests. `DONE.md` mentions this edge change for the changelog. The README's sentence on the list (at most 100 entries, `and N more`, an extra `- control channel` entry) stays true and doesn't change.
   - All other output stays byte for byte the same.
 - **Tests:** Lint, Unit, Integration (`-count=20` for `internal/hostrun`), End-to-end, Race (CI).
+- **Plan:**
+  1. In summary/refusals.go add `type Refusals struct { List []Refusal; Others, Control int }` and change `PrintRefusals(w io.Writer, r Refusals, color bool)`. Cut `List` at the cap and add the cut entries' `Count`s (not their number, as today) to N. Print the control entry after the list, from a `controlReason` constant with today's text and the same line format as other entries (`  - control channel: <reason> (xN)`, no port). Print nothing when all three are empty. Update the doc comment.
+  2. Rewrite the summary tests: the 150-entry case, `Control` with a full list, `Control` alone, all empty, and `Count: 1` in `TestRefusals`' entries. Keep the existing output checks byte for byte where the case didn't change.
+  3. In hostrun/run.go make `toSummary` (or an inline mapping) fill `summary.Refusals{List: ..., Others: others, Control: l.Refused()}`; remove `maxListed`, `connRefusedReason` and the cap logic. Replace `TestToSummaryCapWithControl`, `TestToSummaryBelowCap` and `TestToSummaryCapWithoutControl` with the summary tests; keep a mapping test (`TestToSummary`, `TestToSummaryRefusedConns` adjusted) in run_test.go.
+  4. In proxy/refusals.go add the comment on `maxRefusals`: it bounds memory and is independent of `summary`'s output cap.
+  5. Write the edge change in `DONE.md` under *Changelog note*.
 
 ### P4
 
@@ -97,7 +51,7 @@
 - **Goal:** One helper prints masen's error lines, and `deps` has one shape for the three profile commands.
 - **Acceptance criteria:**
   - One `failf(w io.Writer, format string, a ...any) int` writes `masen: ` + the formatted text + newline and returns 125. `fail`, `createFail`, the inline `Fprintf(... "masen: %s\n" ...)` + `return 125` pairs, and `s.say` + `return 125` use it (item 31). Values that come from the profile, the file system or errors are passed through `summary.Escape` at the call site, as today.
-  - `main`'s `fail` escapes the error like every other hostrun path (item 30). This is the one intended output change besides 068: an error text with control characters is now printed escaped, which is what the README says for strings from the profile. A test checks it.
+  - `main`'s `fail` escapes the error like every other hostrun path (item 30). This is the one intended output change besides 068 and 081: an error text with control characters is now printed escaped, which is what the README says for strings from the profile. A test checks it.
   - Every other message is byte for byte the same; the README's quoted messages and the tests that check them don't change.
   - `deps.create` takes `editConfig` like `edit` and `initProfile`; stdout and stderr come from `create`'s own environment (item 24).
 - **Tests:** Lint, Unit, Integration (`-count=20` for `internal/hostrun`), End-to-end, Race (CI).
@@ -270,6 +224,9 @@
 - **P1's deviations are accepted.** 068: the wake pipe is also `O_NONBLOCK`, which ignoring `EAGAIN` in `Wake` needs. 070: `frameOpts` has `redraw`, the inverse of `first`, so the zero value is the first frame. 071: a missing checked value in `Rewrite` clears the outgoing host, so the transport fails the request with 502 instead of a panic; it can't happen in practice. 072: `mountArgs(m, home, fileCount)` with the `remountRO` result and no test change; superseded by 082. 073: `syscall` stays for the checked `WaitStatus` assertion and `SysProcAttr`. 076: `statusCode` has no `started` parameter (`runWith` returns 125 itself, so the "not started gives 125" test case went), edit_integration_test.go changed one line outside *Touches* (it called `signalName`), and `signalName(os.Signal)` stays as a thin wrapper in wait.go around `unix.SignalName` that checks the signal type (04dd337) instead of an unchecked `syscall.Signal` assertion in `abort`; this meets item 38. None of them changes 077, 078, 079, 080 or 081: 078 still removes `startSignals` and the step numbers (session.go no longer holds `signalName` or `waitEditor`'s status code), and 080 updates the menu fake in edit_integration_test.go as planned.
 - **078's `slices.DeleteFunc` criterion is softened before it starts.** The candidate filter in init.go also collects the dropped names into `left`; a `DeleteFunc` with that side effect reads worse than the loop, so the loop may stay.
 - **Release status after P1: `main` is releasable at 209c460.** Every merged feature is verified, and behaviour is unchanged except one fix. Changelog note: 068 (masen no longer closes its own stdin when stdout or stderr is a terminal but stdin isn't, for example `echo x | masen prog`). 069 to 076 are internal. Conditions: the CI run for 209c460 (Race included) must be green, and the release must be built with go1.27.5 or newer (see the GO-2026-7052 decision).
+- **P2 (077, 078, 082) verified on `main` (2026-12-13, at 5c191d0; 077 merged in 8156f55, 078 in 5ea82fa, 082 in 5c191d0).** Run by the Planner with go1.27.4: Lint (the architecture's command), Unit (`-count=1`), Integration (`-count=1`, and `-count=20` for `internal/hostrun` and `internal/bwrap`), Cross-build and End-to-end (`-count=1 -v`, bubblewrap 0.12.0; every test passes, only `TestRefOwnership` skips both subtests, see the 017 decision). Vulnerabilities with `GOTOOLCHAIN=go1.27.5`: exit 0, no called vulnerability. All criteria are met: `runWith` closes the child's descriptors through one `sync.OnceFunc` (deferred, and called right after `cmd.Start`) and has no `recover`; `edit` is a short loop over `runEditor`, `readResult`, `checkText` and `save` with no aliases, step numbers or `esc`, and `newSession` replaces `startSignals`; bwrap's `builder` has `mount`, `data`, `bindRW` and `tmpOverlay`, no function returns more than two values, and the golden tests are unchanged. With 082, 072's open criteria are met.
+- **P2's deviations are accepted.** 077: `runWith` loses its unused named result `(code int)`. 078: the candidate filter in init.go stays a loop (allowed by the softened criterion); `yes` and `cloneAnswer` stay as one-line wrappers over the shared `yesNo`, so the existing tests pass unchanged; a small `flow` type (`proceed`, `reopen`, `finish`) joins the step methods. 082: none. None of them changes P3 or P4: 080 still changes the two `menu.Run` calls and `editEnv.menu` (init.go's menu calls and `menuOutcome` are untouched by 078); 081 still finds `toSummary`, `maxListed` and `connRefusedReason` in run.go; 079 now finds the `masen: ` + 125 pairs of `--edit` and `--init` as `s.say(...)` + `return 125` inside the step methods (and `125, finish` returns), plus `runWith`'s `fail` closure, which 077 kept.
+- **No release after P2 (user's decision, 2026-12-13).** `main` at 5c191d0 would be releasable (every merged feature verified; 068's changelog note still pending), but the user doesn't want a release now.
 
 ## Closed features
 - 001-project-skeleton: done (merged in c18696d)
@@ -348,3 +305,6 @@
 - 074-connect-target: done (merged in bdd42b5)
 - 075-no-doc-references-in-code: done (merged in c99955b)
 - 076-hostrun-child-wait: done (merged in 209c460)
+- 077-hostrun-run-cleanup: done (merged in 8156f55)
+- 078-hostrun-edit-session: done (merged in 5ea82fa)
+- 082-bwrap-mount-args: done (merged in 5c191d0; finishes 072-bwrap-args)
