@@ -8,6 +8,7 @@ import (
 	"os"
 	"os/exec"
 	"os/signal"
+	"sync"
 	"syscall"
 	"time"
 
@@ -57,7 +58,7 @@ func closeFiles(files []*os.File) {
 	}
 }
 
-func runWith(cfg runConfig, env runEnv) (code int) {
+func runWith(cfg runConfig, env runEnv) int {
 	fail := func(err error) int {
 		fmt.Fprintf(env.stderr, "masen: %s\n", summary.Escape(err.Error()))
 		return 125
@@ -68,24 +69,21 @@ func runWith(cfg runConfig, env runEnv) (code int) {
 		closeFiles(cfg.Files)
 		return fail(err)
 	}
+	// The child's descriptors are closed once, right after the start or on
+	// any earlier return.
+	closeChild := sync.OnceFunc(func() {
+		sbx.Close()
+		closeFiles(cfg.Files)
+	})
+	defer closeChild()
 	relay, err := term.Start(env.stdin, env.stdout, env.stderr)
 	if err != nil {
 		host.Close()
-		sbx.Close()
-		closeFiles(cfg.Files)
 		return fail(err)
 	}
 	defer relay.Restore()
-	defer func() {
-		if r := recover(); r != nil {
-			relay.Restore()
-			panic(r)
-		}
-	}()
 	l, err := control.NewListener(host) // l owns host from here on
 	if err != nil {
-		sbx.Close()
-		closeFiles(cfg.Files)
 		return fail(err)
 	}
 	p := proxy.New(cfg.Spec.Allow, env.resolver)
@@ -108,8 +106,7 @@ func runWith(cfg runConfig, env runEnv) (code int) {
 		SysProcAttr: &syscall.SysProcAttr{Setpgid: true},
 	}
 	startErr := cmd.Start()
-	sbx.Close()
-	closeFiles(cfg.Files)
+	closeChild()
 	if startErr != nil {
 		p.Close()
 		<-serveErr
