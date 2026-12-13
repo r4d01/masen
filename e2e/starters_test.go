@@ -8,6 +8,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"regexp"
 	"strings"
 	"syscall"
 	"testing"
@@ -171,12 +172,13 @@ func TestStartClaude(t *testing.T) {
 	editEmpty(t, r.tmp)
 
 	// The starter's mount paths, so the missing-path check passes.
-	for _, d := range []string{".local/share/claude", ".local/bin", ".claude"} {
+	proj := regexp.MustCompile(`[^A-Za-z0-9]`).ReplaceAllString(e.Project, "-")
+	for _, d := range []string{".local/share/claude", ".local/bin", ".claude/projects/" + proj} {
 		if err := os.MkdirAll(filepath.Join(e.Home, d), 0o700); err != nil {
 			t.Fatal(err)
 		}
 	}
-	for _, f := range []string{".local/bin/claude", ".claude/.credentials.json"} {
+	for _, f := range []string{".local/bin/claude", ".claude/.credentials.json", ".claude.json", ".claude/settings.json"} {
 		if err := os.WriteFile(filepath.Join(e.Home, f), nil, 0o600); err != nil {
 			t.Fatal(err)
 		}
