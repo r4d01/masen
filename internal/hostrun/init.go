@@ -88,7 +88,7 @@ func initWith(cfg editConfig, env editEnv) int {
 			}
 			sorted, rows := cloneRows(cands)
 			title := "masen: new profile " + summary.Escape(path) + "\nClone (arrows move, Enter picks, Esc cancels):"
-			res, err := env.menu(env.stdin, env.stderr, menu.Single, title, rows, color, s.sigs)
+			res, err := env.menu(env.stdin, env.stderr, menu.Options{Mode: menu.Single, Title: title, Rows: rows, Color: color, Signals: s.sigs})
 			if code, done := s.menuOutcome(res, err, path); done {
 				return code
 			}
@@ -103,7 +103,7 @@ func initWith(cfg editConfig, env editEnv) int {
 	}
 	title := "masen: new profile " + summary.Escape(path) + "\nStart from (arrows move, Space selects, Enter confirms, Esc cancels):"
 	starters := profile.Starters()
-	res, err := env.menu(env.stdin, env.stderr, menu.Checkbox, title, starterRows(starters), color, s.sigs)
+	res, err := env.menu(env.stdin, env.stderr, menu.Options{Mode: menu.Checkbox, Title: title, Rows: starterRows(starters), Color: color, Signals: s.sigs})
 	if code, done := s.menuOutcome(res, err, path); done {
 		return code
 	}

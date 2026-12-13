@@ -72,15 +72,15 @@ func (f *editFixture) envFor(stdin, stdout, stderr *os.File, notify func(chan<- 
 		isTerminal: func(x *os.File) bool {
 			return x == stdin && f.stdinTTY || x == stderr && f.stderrTTY
 		},
-		menu: func(_, _ *os.File, mode menu.Mode, title string, rows []string, color bool, signals <-chan os.Signal) (menu.Result, error) {
+		menu: func(_, _ *os.File, opts menu.Options) (menu.Result, error) {
 			f.menuCalls++
 			if f.menuFn == nil {
 				f.t.Error("the menu was called")
 				return menu.Result{}, nil
 			}
-			f.menuMode, f.menuTitle, f.menuRows, f.menuColor, f.menuSignals = mode, title, rows, color, signals
+			f.menuMode, f.menuTitle, f.menuRows, f.menuColor, f.menuSignals = opts.Mode, opts.Title, opts.Rows, opts.Color, opts.Signals
 			f.menuNotified = f.sigch != nil
-			return f.menuFn(title, rows, color, signals)
+			return f.menuFn(opts.Title, opts.Rows, opts.Color, opts.Signals)
 		},
 	}
 }
