@@ -2,46 +2,6 @@
 
 ## Open features
 
-### P3
-
-#### 080-menu-options
-- **Status:** to do
-- **Depends on:** 070-menu-loop, 078-hostrun-edit-session
-- **Touches:** internal/menu/menu.go, internal/menu/menu_integration_test.go, internal/hostrun/session.go, internal/hostrun/init.go, internal/hostrun/edit_integration_test.go, internal/hostrun/init_integration_test.go
-- **Goal:** `menu.Run(in, out *os.File, opts menu.Options) (Result, error)` with the fields `Mode`, `Title`, `Rows`, `Color` and `Signals`, as `docs/ARCHITECTURE.md` (`internal/menu`) describes it (review item 22).
-- **Acceptance criteria:**
-  - `menu.Options` has exactly the fields `Mode` (zero value `Checkbox`), `Title`, `Rows`, `Color` and `Signals <-chan os.Signal` (nil: no signal wakes the menu), and `Run` takes it after `in` and `out`.
-  - `editEnv.menu` has the same signature as `menu.Run`; `defaultEditEnv` still sets it to `menu.Run`, and the fakes in edit_integration_test.go (and init_integration_test.go if it has any) use the new signature.
-  - Every call site uses named fields (`menu.Options{Mode: menu.Single, Title: ..., Rows: ..., Color: ..., Signals: ...}`).
-  - Drawing, keys and results stay byte for byte the same: the menu and hostrun integration tests pass with only the call sites changed, with `-count=20`, and the `--init` end-to-end tests pass unchanged.
-- **Tests:** Lint, Unit, Integration (`-count=20` for `internal/menu` and `internal/hostrun`), End-to-end, Race (CI).
-- **Plan:**
-  1. In menu.go, add `type Options struct { Mode Mode; Title string; Rows []string; Color bool; Signals <-chan os.Signal }` with a doc comment per field (as the architecture lists them), and change `Run` to `Run(in, out *os.File, opts Options)`. Inside, read the fields from `opts`; 070's `frameOpts` stays the drawing's own type.
-  2. Update the calls in menu_integration_test.go (`Run(s, s, mode, testTitle, testRows, false, f.signals)` and the like) to named fields.
-  3. In session.go change `editEnv.menu` to `func(in, out *os.File, opts menu.Options) (menu.Result, error)`; `defaultEditEnv` keeps `menu.Run`. In init.go the two calls (clone list, `menu.Single`; starter menu, `menu.Checkbox`) pass `menu.Options{...}` with named fields.
-  4. Update the menu fakes in edit_integration_test.go and init_integration_test.go to the new signature; where a fake checks the mode, title or rows, it reads them from `opts`.
-
-#### 081-refusals-struct
-- **Status:** to do
-- **Depends on:** 075-no-doc-references-in-code, 077-hostrun-run-cleanup
-- **Touches:** internal/summary/refusals.go, internal/summary/summary_test.go, internal/hostrun/run.go, internal/hostrun/run_test.go, internal/hostrun/run_integration_test.go (only if a check of the list output needs it), internal/proxy/refusals.go
-- **Goal:** `summary.Refusals{List, Others, Control}` and `PrintRefusals(w io.Writer, r Refusals, color bool)` as `docs/ARCHITECTURE.md` (`internal/summary`) describes them (review item 35). `summary` prints the control-channel entry and owns the 100-line cap; `hostrun` maps field by field and knows no cap.
-- **Acceptance criteria:**
-  - `PrintRefusals` prints the first 100 entries of `List` in order; then, when `Control` isn't zero, `- control channel: connection from the sandbox refused (invalid descriptor or over 256 open connections)` with `(xN)` like any other entry; then `and N more` when N isn't zero, with N = `Others` plus the `Count`s of the entries cut from `List`. The control entry is never cut and never counted in N. Nothing is printed when all three fields are empty. The cap and the control entry's reason are unexported constants in `summary`; the reason text is unchanged.
-  - `maxListed` and `connRefusedReason` are gone from hostrun. `toSummary` is a plain mapping (proxy records into `List`, the proxy's unrecorded count into `Others`, `l.Refused()` into `Control`), with no cap logic.
-  - `TestToSummaryCapWithControl` and `TestToSummaryBelowCap` (and any other cap case in run_test.go) are replaced by summary tests that cover the Unit scope's case: 150 entries print 100 and `and N more` with N the cut entries' counts plus `Others`; a non-zero `Control` prints its entry after the 100, not cut and not in N; nothing printed when all three are empty.
-  - The entries in summary's `TestRefusals` get `Count: 1` (the architecture says `Count` is at least 1).
-  - proxy's `maxRefusals` stays, with a comment saying it limits memory, independent of `summary`'s output cap.
-  - The one output change is accepted by the user: with 100 or more proxy entries and a non-zero `Control`, the list now shows 100 proxy entries plus the control entry (before: 99 plus the control entry), and `and N more` counts requests. `DONE.md` mentions this edge change for the changelog. The README's sentence on the list (at most 100 entries, `and N more`, an extra `- control channel` entry) stays true and doesn't change.
-  - All other output stays byte for byte the same.
-- **Tests:** Lint, Unit, Integration (`-count=20` for `internal/hostrun`), End-to-end, Race (CI).
-- **Plan:**
-  1. In summary/refusals.go add `type Refusals struct { List []Refusal; Others, Control int }` and change `PrintRefusals(w io.Writer, r Refusals, color bool)`. Cut `List` at the cap and add the cut entries' `Count`s (not their number, as today) to N. Print the control entry after the list, from a `controlReason` constant with today's text and the same line format as other entries (`  - control channel: <reason> (xN)`, no port). Print nothing when all three are empty. Update the doc comment.
-  2. Rewrite the summary tests: the 150-entry case, `Control` with a full list, `Control` alone, all empty, and `Count: 1` in `TestRefusals`' entries. Keep the existing output checks byte for byte where the case didn't change.
-  3. In hostrun/run.go make `toSummary` (or an inline mapping) fill `summary.Refusals{List: ..., Others: others, Control: l.Refused()}`; remove `maxListed`, `connRefusedReason` and the cap logic. Replace `TestToSummaryCapWithControl`, `TestToSummaryBelowCap` and `TestToSummaryCapWithoutControl` with the summary tests; keep a mapping test (`TestToSummary`, `TestToSummaryRefusedConns` adjusted) in run_test.go.
-  4. In proxy/refusals.go add the comment on `maxRefusals`: it bounds memory and is independent of `summary`'s output cap.
-  5. Write the edge change in `DONE.md` under *Changelog note*.
-
 ### P4
 
 #### 079-hostrun-failf
@@ -55,6 +15,14 @@
   - Every other message is byte for byte the same; the README's quoted messages and the tests that check them don't change.
   - `deps.create` takes `editConfig` like `edit` and `initProfile`; stdout and stderr come from `create`'s own environment (item 24).
 - **Tests:** Lint, Unit, Integration (`-count=20` for `internal/hostrun`), End-to-end, Race (CI).
+- **Plan:**
+  1. Add `failf(w io.Writer, format string, a ...any) int` to hostrun.go, next to `main`: it writes `"masen: " + fmt.Sprintf(format, a...) + "\n"` to `w` and returns 125. Callers escape their arguments with `summary.Escape`, as they do today; `failf` itself escapes nothing, because some formats quote with `%q`.
+  2. hostrun.go: replace `main`'s `fail` closure with `failf(d.stderr, "%s", summary.Escape(err.Error()))` (or a one-line local wrapper around it). This is the escaping change (item 30); add a test in hostrun_test.go that makes `physicalCwd` (or another injected step) fail with an error containing `\x1b` and checks the escaped line. Leave the refused-folder message without the `masen: ` prefix and `usageError` (flags.go, which also prints the usage text) as they are.
+  3. run.go: replace `runWith`'s `fail` closure and the setup-failure `Fprintf` + `return 125` with `failf`. The `masen: proxy: ...` line isn't followed by a return of 125; it may stay a plain `Fprintf`.
+  4. edit.go and init.go: replace each `Fprintf(env.stderr, "masen: ...")` + `return 125` pair with `return failf(env.stderr, ...)`.
+  5. session.go and init.go: where `s.say(...)` is followed by `return 125` (or `return 125, finish`, `125, true`, `nil, 125, finish`), call `failf(s.env.stderr, ...)` and return its result, for example `return failf(s.env.stderr, "cancelled; %s not changed", summary.Escape(path)), true`. `say` stays for the lines that don't end the command ("not offered for cloning ...", "no changes, ... not saved", the check messages before the reopen question). `abort` uses `failf`.
+  6. create.go: remove `createFail`; `createExists` uses `failf`. Move stdout and stderr into `createEnv` with a `defaultCreateEnv()` (as `defaultEditEnv`), so `create(cfg editConfig) int` matches `edit` and `initProfile`, and `deps.create` becomes `func(editConfig) int` (item 24). Update the fake in hostrun_test.go and `createWith`'s callers in create_test.go and create_integration_test.go.
+  7. Check with `grep -n 'masen: ' internal/hostrun/*.go` that every remaining literal `masen: ` is either inside `failf`, `say`, `usageError`, a menu title, a starting line or the proxy line.
 
 ## Decisions
 - **`go.mod` and `go.sum` are written once, by 001.** All three allowed modules are pinned up front, so no later feature edits these shared files. Later features must not run `go mod tidy` or change module versions. If one has to, it records this under *Deviations*. Because nothing imported them yet, 001 left the three `require` lines marked `// indirect`. The Planner checked on 2026-12-05, on 001's branch, that a package importing all three builds and vets without any change to `go.mod` or `go.sum` (`go.sum` already has the full module hashes), and that `go mod tidy` then only removes the `// indirect` comments. That cosmetic cleanup was done once, by 011-hostrun-cli: verified on `main` (0981c49), its `go.mod` change removes only the three comments, with no version, `go` line or `go.sum` change (011's `DONE.md` calls it "golang.org/x/term added", which is inaccurate: the module was already required). No later feature changes `go.mod` or `go.sum`.
@@ -227,6 +195,10 @@
 - **P2 (077, 078, 082) verified on `main` (2026-12-13, at 5c191d0; 077 merged in 8156f55, 078 in 5ea82fa, 082 in 5c191d0).** Run by the Planner with go1.27.4: Lint (the architecture's command), Unit (`-count=1`), Integration (`-count=1`, and `-count=20` for `internal/hostrun` and `internal/bwrap`), Cross-build and End-to-end (`-count=1 -v`, bubblewrap 0.12.0; every test passes, only `TestRefOwnership` skips both subtests, see the 017 decision). Vulnerabilities with `GOTOOLCHAIN=go1.27.5`: exit 0, no called vulnerability. All criteria are met: `runWith` closes the child's descriptors through one `sync.OnceFunc` (deferred, and called right after `cmd.Start`) and has no `recover`; `edit` is a short loop over `runEditor`, `readResult`, `checkText` and `save` with no aliases, step numbers or `esc`, and `newSession` replaces `startSignals`; bwrap's `builder` has `mount`, `data`, `bindRW` and `tmpOverlay`, no function returns more than two values, and the golden tests are unchanged. With 082, 072's open criteria are met.
 - **P2's deviations are accepted.** 077: `runWith` loses its unused named result `(code int)`. 078: the candidate filter in init.go stays a loop (allowed by the softened criterion); `yes` and `cloneAnswer` stay as one-line wrappers over the shared `yesNo`, so the existing tests pass unchanged; a small `flow` type (`proceed`, `reopen`, `finish`) joins the step methods. 082: none. None of them changes P3 or P4: 080 still changes the two `menu.Run` calls and `editEnv.menu` (init.go's menu calls and `menuOutcome` are untouched by 078); 081 still finds `toSummary`, `maxListed` and `connRefusedReason` in run.go; 079 now finds the `masen: ` + 125 pairs of `--edit` and `--init` as `s.say(...)` + `return 125` inside the step methods (and `125, finish` returns), plus `runWith`'s `fail` closure, which 077 kept.
 - **No release after P2 (user's decision, 2026-12-13).** `main` at 5c191d0 would be releasable (every merged feature verified; 068's changelog note still pending), but the user doesn't want a release now.
+- **P3 (080, 081) verified on `main` (2026-12-13, at f883a2c; 080 merged in 1d4072e, 081 in f883a2c).** Run by the Planner with go1.27.4: Lint (the architecture's command), Unit (`-count=1`), Integration (`-count=1`, and `-count=20` for `internal/hostrun`, `internal/menu`, `internal/summary` and `internal/proxy`), Cross-build and End-to-end (`-count=1 -v`, bubblewrap 0.12.0; every test passes, only `TestRefOwnership` skips both subtests, see the 017 decision). Vulnerabilities with `GOTOOLCHAIN=go1.27.5`: exit 0, no called vulnerability. All criteria are met: `menu.Options` has exactly `Mode`, `Title`, `Rows`, `Color` and `Signals`, `Run` and `editEnv.menu` take it, and both calls in init.go use named fields; `summary.Refusals{List, Others, Control}` and `PrintRefusals(w, r, color)` print the 100 entries, then the control entry, then `and N more` with the cut entries' counts plus `Others` (`TestRefusalsCap`, `TestRefusalsControl`); hostrun's `toSummary` is a plain mapping with no cap, `maxListed` and `connRefusedReason` are gone, and proxy's `maxRefusals` has its memory comment. 081's `DONE.md` has the changelog note for the edge change.
+- **P3's deviations are accepted.** 080: the edit fixture's `menuFn` keeps its own signature and only the fake reads from `opts`; init_integration_test.go needed no change. 081: the cap tests use `Count: 2` entries so they check that the cut entries' counts are summed, not their number; `TestRefusals` keeps its one-entry escaping case (`Count: 3`), so every test entry has a `Count` of at least 1, which is what the criterion was for; run_integration_test.go needed no change. Neither changes 079.
+- **079 is planned in detail now that it is next.** `say` stays for lines that don't end the command; only the "print, then 125" pairs move to `failf`. `usageError` (flags.go, outside 079's *Touches*) stays, because it also prints the usage text. `create` gets its writers from `createEnv`, like `edit` and `initProfile` get theirs from `editEnv`.
+- **No release after P3 (user's decision, 2026-12-13).** New changelog note, for whenever a release comes: 081 (with 100 or more refused proxy entries and refused control-channel connections, the list shows 100 proxy entries plus the control entry, and `and N more` counts requests). 068's note is still pending.
 
 ## Closed features
 - 001-project-skeleton: done (merged in c18696d)
@@ -308,3 +280,5 @@
 - 077-hostrun-run-cleanup: done (merged in 8156f55)
 - 078-hostrun-edit-session: done (merged in 5ea82fa)
 - 082-bwrap-mount-args: done (merged in 5c191d0; finishes 072-bwrap-args)
+- 080-menu-options: done (merged in 1d4072e)
+- 081-refusals-struct: done (merged in f883a2c)
