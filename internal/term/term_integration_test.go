@@ -284,3 +284,46 @@ func TestRelayStopWithFullInputQueue(t *testing.T) {
 		t.Fatalf("host descriptor closed: %v", err)
 	}
 }
+
+// A relay with a terminal output but a piped stdin must leave descriptor 0
+// of the process alone when it stops.
+func TestRelayStopKeepsDescriptorZeroWhenStdinIsNotTerminal(t *testing.T) {
+	_, hs := fakeHost(t)
+	pr, pw, err := os.Pipe()
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer pr.Close()
+	defer pw.Close()
+
+	// Make sure descriptor 0 is open, and restore it afterwards.
+	saved, err := unix.Dup(0)
+	if err == nil {
+		defer func() { _ = unix.Dup2(saved, 0); _ = unix.Close(saved) }()
+	}
+	if err := unix.Dup2(int(pr.Fd()), 0); err != nil {
+		t.Fatal(err)
+	}
+	before := fdIdentity(t, 0)
+
+	r, err := Start(pr, hs, hs)
+	if err != nil {
+		t.Fatal(err)
+	}
+	r.Stop()
+
+	if after := fdIdentity(t, 0); after != before {
+		t.Fatalf("descriptor 0 changed: %v, was %v", after, before)
+	}
+}
+
+type fileID struct{ dev, ino uint64 }
+
+func fdIdentity(t *testing.T, fd int) fileID {
+	t.Helper()
+	var st unix.Stat_t
+	if err := unix.Fstat(fd, &st); err != nil {
+		t.Fatalf("descriptor %d is not open: %v", fd, err)
+	}
+	return fileID{uint64(st.Dev), uint64(st.Ino)}
+}

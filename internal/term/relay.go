@@ -30,21 +30,20 @@ const settleTime = 100 * time.Millisecond
 type Relay struct {
 	stdin, stdout, stderr *os.File // what to give to the sandbox
 
-	active bool
 	master *os.File
 	slave  *os.File
 	host   *os.File // terminal used for window size and flush
 	out    *os.File // terminal that receives the output
 	in     *os.File // host stdin when it is a terminal, else nil
 
-	state     *xterm.State
-	restoreMu sync.Once
+	state       *xterm.State
+	restoreOnce sync.Once
 
-	stopPipeR, stopPipeW int
-	winch                chan os.Signal
-	winchDone            chan struct{}
-	inDone, outDone      chan struct{}
-	stopOnce             sync.Once
+	wake            *wakePipe // stops the input copier; nil without terminal input
+	winch           chan os.Signal
+	winchDone       chan struct{}
+	inDone, outDone chan struct{}
+	stopOnce        sync.Once
 }
 
 // Start sets up the relay for the given host descriptors. It never reads
@@ -84,21 +83,20 @@ func Start(stdin, stdout, stderr *os.File) (*Relay, error) {
 	}
 	if inTTY {
 		r.in = stdin
-		var p [2]int
-		if err := unix.Pipe2(p[:], unix.O_CLOEXEC); err != nil {
+		wake, err := newWakePipe()
+		if err != nil {
 			r.closePTY()
 			return nil, err
 		}
-		r.stopPipeR, r.stopPipeW = p[0], p[1]
+		r.wake = wake
 		st, err := xterm.MakeRaw(int(stdin.Fd()))
 		if err != nil {
-			r.closePipe()
+			r.wake.Close()
 			r.closePTY()
 			return nil, err
 		}
 		r.state = st
 	}
-	r.active = true
 	if inTTY {
 		r.stdin = slave
 	}
@@ -166,7 +164,7 @@ func (r *Relay) copyOut() {
 	}
 }
 
-// copyIn copies host input to the master until the stop pipe is closed. It
+// copyIn copies host input to the master until the wake pipe is woken. It
 // polls instead of blocking in read, so it can stop without closing the
 // host's stdin.
 func (r *Relay) copyIn() {
@@ -176,7 +174,7 @@ func (r *Relay) copyIn() {
 	for {
 		fds := []unix.PollFd{
 			{Fd: int32(fd), Events: unix.POLLIN},
-			{Fd: int32(r.stopPipeR), Events: unix.POLLIN},
+			{Fd: int32(r.wake.Fd()), Events: unix.POLLIN},
 		}
 		if _, err := unix.Poll(fds, -1); err != nil {
 			if errors.Is(err, unix.EINTR) {
@@ -217,21 +215,20 @@ func (r *Relay) Stop() {
 }
 
 func (r *Relay) stop() {
-	if !r.active {
+	if r.master == nil {
 		return
 	}
 	start := time.Now()
 	// Stop host input first, without closing the host's stdin.
 	if r.inDone != nil {
-		_ = unix.Close(r.stopPipeW)
-		r.stopPipeW = -1
+		r.wake.Wake()
 		// Stopping never waits on a blocked write: if the program stopped
 		// reading, the input copier may be blocked writing to the master.
 		// The master is non-blocking and in Go's poller, so a deadline in
 		// the past wakes a pending Write at once. Undelivered input is
 		// dropped, as the flush below would drop it anyway. Waits that
 		// follow are bounded: inDone by this deadline (the copier's poll
-		// wakes on the stop pipe), outDone by the read deadline below.
+		// wakes on the wake pipe), outDone by the read deadline below.
 		_ = r.master.SetWriteDeadline(time.Now())
 		<-r.inDone
 	}
@@ -249,7 +246,7 @@ func (r *Relay) stop() {
 	close(r.winch)
 	<-r.winchDone // bounded: the loop only runs one ioctl per signal, then sees the closed channel
 	_ = r.master.Close()
-	r.closePipe()
+	r.wake.Close()
 	r.Restore()
 }
 
@@ -257,7 +254,7 @@ func (r *Relay) stop() {
 // It is idempotent and safe to call from any goroutine, including a signal
 // handler and a deferred recover.
 func (r *Relay) Restore() {
-	r.restoreMu.Do(func() {
+	r.restoreOnce.Do(func() {
 		if r.state != nil {
 			_ = xterm.Restore(int(r.in.Fd()), r.state)
 		}
@@ -267,11 +264,4 @@ func (r *Relay) Restore() {
 func (r *Relay) closePTY() {
 	_ = r.master.Close()
 	_ = r.slave.Close()
-}
-
-func (r *Relay) closePipe() {
-	_ = unix.Close(r.stopPipeR)
-	if r.stopPipeW >= 0 {
-		_ = unix.Close(r.stopPipeW)
-	}
 }
