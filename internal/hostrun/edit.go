@@ -28,7 +28,7 @@ func editWith(cfg editConfig, env editEnv) int {
 		fmt.Fprintf(env.stderr, "masen: no profile for %s; run masen --init\n", summary.Escape(cfg.Cwd))
 		return 125
 	}
-	s := &session{cfg: cfg, env: env, orig: orig}
-	defer s.startSignals()()
+	s, stop := newSession(cfg, env, orig)
+	defer stop()
 	return s.edit(orig.Data, fromExisting)
 }

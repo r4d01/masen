@@ -40,22 +40,20 @@ type session struct {
 	sigs chan os.Signal
 }
 
-func (s *session) esc(str string) string { return summary.Escape(str) }
+// newSession catches the four signals, which are never restored and never
+// ignored, until the returned stop is called.
+func newSession(cfg editConfig, env editEnv, orig profile.Original) (s *session, stop func()) {
+	s = &session{cfg: cfg, env: env, orig: orig, sigs: make(chan os.Signal, 8)}
+	env.notify(s.sigs, syscall.SIGINT, syscall.SIGQUIT, syscall.SIGTERM, syscall.SIGHUP)
+	return s, func() { env.stopNotify(s.sigs) }
+}
 
 func (s *session) say(format string, a ...any) {
 	fmt.Fprintf(s.env.stderr, "masen: "+format+"\n", a...)
 }
 
-// startSignals catches the four signals until the returned stop is called.
-// They are never restored and never ignored.
-func (s *session) startSignals() (stop func()) {
-	s.sigs = make(chan os.Signal, 8)
-	s.env.notify(s.sigs, syscall.SIGINT, syscall.SIGQUIT, syscall.SIGTERM, syscall.SIGHUP)
-	return func() { s.env.stopNotify(s.sigs) }
-}
-
 func (s *session) abort(sig os.Signal) int {
-	s.say("received %s; %s not changed", signalName(sig), s.esc(s.orig.Path))
+	s.say("received %s; %s not changed", signalName(sig), summary.Escape(s.orig.Path))
 	return 125
 }
 
@@ -83,21 +81,40 @@ func (s *session) askLine(prompt string) (line string, sig os.Signal) {
 	}
 }
 
-// yes reports whether a line answers y or yes.
-func yes(line string) bool {
+// yesNo reads an answer: y or yes gives (true, true), n or no gives
+// (false, true), any case; anything else gives ok false.
+func yesNo(line string) (yes, ok bool) {
 	a := strings.TrimSpace(line)
-	return strings.EqualFold(a, "y") || strings.EqualFold(a, "yes")
+	switch {
+	case strings.EqualFold(a, "y"), strings.EqualFold(a, "yes"):
+		return true, true
+	case strings.EqualFold(a, "n"), strings.EqualFold(a, "no"):
+		return false, true
+	}
+	return false, false
 }
 
-// edit runs steps 5 to 9: the editing copy, the editor, the checks and the save.
-func (s *session) edit(initial []byte, from origin) int {
-	env, cfg, orig, esc, say := s.env, s.cfg, s.orig, s.esc, s.say
-	sigs := s.sigs
-	pending, abort := s.pending, s.abort
+// yes reports whether a line answers y or yes.
+func yes(line string) bool {
+	answer, _ := yesNo(line)
+	return answer
+}
 
+// flow tells the editing loop what to do after a step.
+type flow int
+
+const (
+	proceed flow = iota // go on with the next step
+	reopen              // run the editor again
+	finish              // stop with the step's exit code
+)
+
+// edit makes the editing copy of the profile, runs the editor on it until the
+// text is valid or the user stops, and saves it. It returns masen's exit code.
+func (s *session) edit(initial []byte, from origin) int {
 	dir, err := os.MkdirTemp("", "masen-edit-")
 	if err != nil {
-		say("cannot create the editing folder: %s", esc(err.Error()))
+		s.say("cannot create the editing folder: %s", summary.Escape(err.Error()))
 		return 125
 	}
 	keep := false
@@ -111,114 +128,147 @@ func (s *session) edit(initial []byte, from origin) int {
 		}
 	}()
 
-	copyPath := filepath.Join(dir, filepath.Base(orig.Path))
+	copyPath := filepath.Join(dir, filepath.Base(s.orig.Path))
 	if err := writeCopy(copyPath, initial); err != nil {
-		say("cannot write the editing copy: %s", esc(err.Error()))
+		s.say("cannot write the editing copy: %s", summary.Escape(err.Error()))
 		return 125
 	}
 
 	for {
-		if sg, ok := pending(); ok {
-			return abort(sg)
+		if code, f := s.runEditor(copyPath); f == finish {
+			return code
 		}
-		// Step 4: the editor.
-		argv, source := editorCommand(env.getenv)
-		found, err := env.lookPath(argv[0])
-		if err != nil {
-			if source == "default" {
-				say("editor %q (default) not found: install it or set VISUAL or EDITOR", argv[0])
-			} else {
-				say("editor %q (from %s) not found: install it or set VISUAL or EDITOR", argv[0], source)
-			}
-			return 125
+		data, code, f := s.readResult(copyPath, initial, from)
+		if f == finish {
+			return code
 		}
-		cmd := &exec.Cmd{
-			Path:   found,
-			Args:   append(argv, copyPath),
-			Stdin:  env.stdin,
-			Stdout: env.stdout,
-			Stderr: env.stderr,
+		code, f = s.checkText(data)
+		if f == reopen {
+			continue
 		}
-		if err := cmd.Start(); err != nil {
-			say("cannot start editor %q: %s", argv[0], esc(err.Error()))
-			return 125
+		if f == finish {
+			return code
 		}
-		got, status := waitEditor(cmd, sigs)
-		if got != nil {
-			return abort(got)
-		}
-		if status != 0 {
-			say("editor exited with status %d; %s not changed", status, esc(orig.Path))
-			return 125
-		}
+		code, keep = s.save(data, copyPath)
+		return code
+	}
+}
 
-		// Step 5: read the result.
-		if sg, ok := pending(); ok {
-			return abort(sg)
+// runEditor runs the editor on the copy and waits for it.
+func (s *session) runEditor(copyPath string) (code int, f flow) {
+	if sig, ok := s.pending(); ok {
+		return s.abort(sig), finish
+	}
+	argv, source := editorCommand(s.env.getenv)
+	found, err := s.env.lookPath(argv[0])
+	if err != nil {
+		if source == "default" {
+			s.say("editor %q (default) not found: install it or set VISUAL or EDITOR", argv[0])
+		} else {
+			s.say("editor %q (from %s) not found: install it or set VISUAL or EDITOR", argv[0], source)
 		}
-		data, err := readCopy(copyPath)
-		if err != nil {
-			say("%s; %s not changed", esc(err.Error()), esc(orig.Path))
-			return 125
-		}
-		if bytes.Equal(data, initial) {
-			save := from == fromTemplate
-			if from == fromStarters || from == fromClone {
-				line, sig := s.askLine("save it unchanged? [y/N] ")
-				if sig != nil {
-					return abort(sig)
-				}
-				save = yes(line)
-			}
-			if !save {
-				say("no changes, %s not saved", esc(orig.Path))
-				return 0
-			}
-		}
+		return 125, finish
+	}
+	cmd := &exec.Cmd{
+		Path:   found,
+		Args:   append(argv, copyPath),
+		Stdin:  s.env.stdin,
+		Stdout: s.env.stdout,
+		Stderr: s.env.stderr,
+	}
+	if err := cmd.Start(); err != nil {
+		s.say("cannot start editor %q: %s", argv[0], summary.Escape(err.Error()))
+		return 125, finish
+	}
+	got, status := waitEditor(cmd, s.sigs)
+	if got != nil {
+		return s.abort(got), finish
+	}
+	if status != 0 {
+		s.say("editor exited with status %d; %s not changed", status, summary.Escape(s.orig.Path))
+		return 125, finish
+	}
+	return 0, proceed
+}
 
-		// Step 6: check the text.
-		if sg, ok := pending(); ok {
-			return abort(sg)
+// readResult reads the edited copy. When the text is unchanged it finishes
+// with 0, unless the profile came from the empty template or the user wants
+// it saved anyway (asked for starters and clones).
+func (s *session) readResult(copyPath string, initial []byte, from origin) (data []byte, code int, f flow) {
+	if sig, ok := s.pending(); ok {
+		return nil, s.abort(sig), finish
+	}
+	data, err := readCopy(copyPath)
+	if err != nil {
+		s.say("%s; %s not changed", summary.Escape(err.Error()), summary.Escape(s.orig.Path))
+		return nil, 125, finish
+	}
+	if !bytes.Equal(data, initial) {
+		return data, 0, proceed
+	}
+	save := from == fromTemplate
+	if from == fromStarters || from == fromClone {
+		line, sig := s.askLine("save it unchanged? [y/N] ")
+		if sig != nil {
+			return nil, s.abort(sig), finish
 		}
-		p, err := profile.Parse(data)
-		if err == nil {
-			err = spec.Check(specMounts(p.Mounts), p.Allow, p.Env, cfg.Home)
-		}
-		if err != nil {
-			text := err.Error()
-			if errors.Is(err, profile.ErrNoProfileID) {
-				text = "profileId is missing: add profileId: " + strconv.Quote(cfg.Cwd)
-			}
-			say("%s: %s", esc(orig.Path), esc(text))
-			line, sig := s.askLine("edit again? [y/N] ")
-			if sig != nil {
-				return abort(sig)
-			}
-			if yes(line) {
-				continue
-			}
-			fmt.Fprintf(env.stderr, "%s not changed\n", esc(orig.Path))
-			return 125
-		}
+		save = yes(line)
+	}
+	if !save {
+		s.say("no changes, %s not saved", summary.Escape(s.orig.Path))
+		return nil, 0, finish
+	}
+	return data, 0, proceed
+}
 
-		// Step 7: save. Never interrupted.
-		if sg, ok := pending(); ok {
-			return abort(sg)
-		}
-		err = profile.Save(cfg.Home, orig, data)
-		var conflict *profile.Conflict
-		switch {
-		case err == nil:
-			fmt.Fprintf(env.stderr, "saved %s\n", esc(orig.Path))
-			return 0
-		case errors.As(err, &conflict):
-			keep = true
-			say("%s changed while you were editing; your text is in %s", esc(orig.Path), esc(copyPath))
-			return 125
-		default:
-			say("%s", esc(err.Error()))
-			return 125
-		}
+// checkText parses and checks the text. When it fails, it asks whether to edit
+// again.
+func (s *session) checkText(data []byte) (code int, f flow) {
+	if sig, ok := s.pending(); ok {
+		return s.abort(sig), finish
+	}
+	p, err := profile.Parse(data)
+	if err == nil {
+		err = spec.Check(specMounts(p.Mounts), p.Allow, p.Env, s.cfg.Home)
+	}
+	if err == nil {
+		return 0, proceed
+	}
+	text := err.Error()
+	if errors.Is(err, profile.ErrNoProfileID) {
+		text = "profileId is missing: add profileId: " + strconv.Quote(s.cfg.Cwd)
+	}
+	s.say("%s: %s", summary.Escape(s.orig.Path), summary.Escape(text))
+	line, sig := s.askLine("edit again? [y/N] ")
+	if sig != nil {
+		return s.abort(sig), finish
+	}
+	if yes(line) {
+		return 0, reopen
+	}
+	fmt.Fprintf(s.env.stderr, "%s not changed\n", summary.Escape(s.orig.Path))
+	return 125, finish
+}
+
+// save writes the checked text to the profile. It is never interrupted once
+// started. kept reports that the editing copy must stay, because it holds the
+// only copy of the user's text.
+func (s *session) save(data []byte, copyPath string) (code int, kept bool) {
+	if sig, ok := s.pending(); ok {
+		return s.abort(sig), false
+	}
+	err := profile.Save(s.cfg.Home, s.orig, data)
+	var conflict *profile.Conflict
+	switch {
+	case err == nil:
+		fmt.Fprintf(s.env.stderr, "saved %s\n", summary.Escape(s.orig.Path))
+		return 0, false
+	case errors.As(err, &conflict):
+		s.say("%s changed while you were editing; your text is in %s", summary.Escape(s.orig.Path), summary.Escape(copyPath))
+		return 125, true
+	default:
+		s.say("%s", summary.Escape(err.Error()))
+		return 125, false
 	}
 }
 
