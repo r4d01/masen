@@ -79,7 +79,7 @@ The `--dry-run` summary looks like this (shortened):
 ```
 DO NOT MOUNT SENSITIVE DATA YOU DON'T WANT TO SHARE WITH THE AGENT. DO NOT MOUNT FOLDERS WITH LINKS TO SENSITIVE DATA.
 
-Profile: /home/you/.config/masen/project-0123456789abcdef0123456789abcdef.yaml 
+Profile: /home/you/.config/masen/project-0123456789abcdef0123456789abcdef.yaml
 Mounts:
   /home/you/.gitconfig  ro  profile
   /home/you/notes  ro  command line
