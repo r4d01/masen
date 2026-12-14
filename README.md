@@ -111,8 +111,11 @@ bwrap --unshare-all --die-with-parent --new-session --clearenv ...
 ```sh
 cd ~/src/myproject
 masen --import ./agents.yaml.tmpl
-masen --import https://example.com/templates/agents.yaml.tmpl
+masen --import ~/opt/masen-src/templates/starter.yaml.tmpl
+masen --import https://raw.githubusercontent.com/r4d01/masen/main/templates/starter.yaml.tmpl
 ```
+
+`templates/starter.yaml.tmpl` in the masen repository (the checkout from [Requirements and installation](#requirements-and-installation), or its raw URL) is a starting point: it holds the parts for Claude Code, Codex, git and the GitHub CLI, and none of it is verified. Delete the parts you don't need and read [Running coding agents](#running-coding-agents) before you use it.
 
 - **Only templates.** The name must end in `.yaml.tmpl`, so a saved profile is never imported by mistake. A source with `://` must be an `https://` URL: `http://` and every other scheme are refused, and so is a redirect to anything but `https://`. A download is limited to 1 MiB and 30 seconds, and masen honours `HTTPS_PROXY` and `NO_PROXY`. A local file is limited to 1 MiB too.
 - **Refused as a run is refused.** The folders and files a run refuses are refused here, with the same messages and exit code 125, before anything is read (see [Folders masen refuses to start in](#folders-masen-refuses-to-start-in)). Nothing is read and no editor starts when the profile already exists, whatever it holds.
@@ -148,6 +151,22 @@ Until the text is ready, Ctrl-C ends masen at once, because nothing exists yet t
 **Exit codes.** 0 after a save and when you decline the unchanged text; 125 for everything else.
 
 **Inside the sandbox.** Like `--edit`, `--import` can't change your profiles from inside the sandbox (see above). A fetch there goes through masen's proxy and allowlist.
+
+### Writing your own templates
+
+A template is a profile that uses `${masen.*}` variables where it names the folder. Save it as `NAME.yaml.tmpl` outside every project folder and import it in each folder:
+
+```yaml
+mounts:
+  ${masen.WorkingDirectory}/.env: hide
+```
+
+```sh
+cd ~/src/myproject
+masen --import ~/templates/hide-env.yaml.tmpl
+```
+
+Variables are expanded everywhere in the text, comments included, and there is no escape: a comment that mentions `${masen.` must name a known variable. The variables are listed under [Creating a profile](#creating-a-profile).
 
 ### Editing profiles
 
@@ -222,7 +241,7 @@ Merge by hand, then remove that folder. This is the only case where the editing 
 
 These examples show what a profile for Claude Code, Codex, git and the GitHub CLI needs. **None has been run under masen yet.** Each is built from facts in the agent's documentation (Claude Code) or source code (Codex) as of 2026-12-09, and each lists below what is still unknown. Treat them as a starting point, start with `--dry-run`, and read the summary before every run. Don't take them as proof that the agent works under masen.
 
-These examples are marked unverified. In each case below, `cd` into the project folder and save the block as that folder's profile (see [Profiles](#profiles)).
+These examples are marked unverified. To use them, `cd` into the project folder and create its profile with `masen --import` (see [Creating a profile](#creating-a-profile)): from `templates/starter.yaml.tmpl`, which holds the same entries as the blocks below, or from a block saved as a `.yaml.tmpl` file.
 
 - The agent's installed program must be mounted, because the sandbox sees nothing else of your home folder. The paths below are examples: adapt them to where you installed the agent.
 - Both agents talk HTTPS to port 443 through the proxy variables masen sets, so a plain host name in `allow` is enough. The profiles list only the hosts a login and model requests need.
@@ -236,10 +255,10 @@ These examples are marked unverified. In each case below, `cd` into the project 
 mounts:
   ~/.local/share/claude: ro          # the installed program; adapt
   ~/.local/bin/claude: ro            # its launcher; adapt
-  ~/.claude/.credentials.json: rw    # or overlay: see the trade-off above
+  ~/.claude/.credentials.json: rw    # credentials; rw keeps refreshes, overlay loses them
   ~/.claude.json: overlay            # stops the theme and trust prompts; overlay: holds mcpServers
   ~/.claude/settings.json: overlay   # e.g. permissions.defaultMode; overlay: holds hooks
-  ~/.claude/projects/-home-you-src-myproject: rw   # this folder's sessions; replace it for another folder; must exist: mkdir -p it
+  ~/.claude/projects/-home-you-src-myproject: rw   # this folder's sessions and auto-memory; replace it for another folder, or import the template, which fills it in; must exist: mkdir -p it
 allow:
   - api.anthropic.com                # model requests
   - platform.claude.com              # token exchange and refresh
@@ -250,7 +269,7 @@ env:
   # - ANTHROPIC_API_KEY              # or an API key, instead of the credentials file
 ```
 
-The session line is the only one that depends on the folder: Claude names a folder's session folder after its path, with every character that isn't an ASCII letter or digit replaced by `-`. For another folder, replace it. masen doesn't create it, so `mkdir -p` it on the host first. Claude's updater fails inside the sandbox, which is expected. The session folder also holds Claude's auto-memory, which later Claude sessions on the host load, so what the agent writes there reaches the host.
+The session line is the only one that depends on the folder: Claude names a folder's session folder after its path, with every character that isn't an ASCII letter or digit replaced by `-`. For another folder, replace it, or import the starter template there, which fills it in. masen doesn't create it, so `mkdir -p` it on the host first. Claude's updater fails inside the sandbox, which is expected. The session folder also holds Claude's auto-memory, which later Claude sessions on the host load, so what the agent writes there reaches the host.
 
 ```sh
 cd ~/src/myproject
@@ -265,7 +284,7 @@ Not verified, and therefore unknown: whether the agent needs other files; `overl
 ```yaml
 mounts:
   ~/.nvm/versions/node/v24.0.0: ro   # example: the Node.js and the npm prefix that hold codex; adapt
-  ~/.codex/auth.json: rw             # or overlay: see the trade-off above
+  ~/.codex/auth.json: rw             # credentials; rw keeps refreshes, overlay loses them
 allow:
   - api.openai.com                   # API key login
   - chatgpt.com                      # model requests with a ChatGPT login
@@ -349,6 +368,8 @@ A profile is one YAML file written by you under `~/.config/masen/`; change it wi
 
 - There is one profile per folder: `~/.config/masen/project-<hash>.yaml`, where `<hash>` is the first 32 hex characters of the SHA-256 of the current folder's absolute physical path. If that file does not exist, masen runs with the defaults (the current folder, no extra mounts, no network, no extra environment), and the summary prints the path it expected.
 - `$HOME` must be absolute; `XDG_CONFIG_HOME` is not used.
+- `masen --import` adds the first line `# masen profile for <folder>`, which names the folder the profile belongs to.
+- To move a profile with its folder, run `masen --dry-run true` in the new folder: it prints the expected path. Rename the file to that, then fix the first line and the Claude session line with `masen --edit`. Or import the template again in the new folder.
 
 Format:
 
@@ -504,8 +525,9 @@ When any of stdin, stdout or stderr is a terminal, masen allocates a new pseudo-
 - **Anything in the current folder** can be read, changed or deleted. Commit or back up first.
 - **Code in the current folder that later runs on the host:** git hooks (also in submodules), `.git/config` settings such as `core.hooksPath` or `core.fsmonitor`, `.envrc`, build files (`Makefile`, `package.json` scripts), editor tasks. Review the changes (`git diff`, plus `.git/hooks/` and `.git/config`, which `git diff` does not show) before running anything in the project on the host. The same goes for anything mounted `rw`.
 - **The configuration, if you mount it.** Mounting `~/.config/masen/` (or `~/.config`, or `$HOME`) `ro` or `overlay` makes your profiles readable inside. `rw` is refused. `masen --edit` inside the sandbox can't change the host's profiles: with a `ro` folder the save fails, and with `overlay` or no mount it stays in memory.
-- **The GitHub CLI example's token.** It mounts `~/.config/gh/hosts.yml`'s folder, which may hold your GitHub token in plain text; the sandboxed program can read it and send it to every allowed host.
-- **A moved folder.** Moving or renaming a folder leaves its profile behind: the new path has none, and the old file stays under its old name.
+- **The starter template's `GitHub CLI` part (and the README example with the same entries).** It mounts `~/.config/gh/`, whose `hosts.yml` may hold your GitHub token in plain text; the sandboxed program can read it and send it to every allowed host.
+- **A moved folder.** Moving or renaming a folder leaves its profile behind: the new path has none, and the old file stays under its old name. Move it by hand (see [Profiles](#profiles)) or import the template again.
+- **Imported text.** Whoever controls a template decides what it grants. masen shows the text in the editor and doesn't judge it. A template that writes out another project's Claude session folder gives this folder's agent `rw` access to that project's sessions and auto-memory.
 - **Terminal escape sequences.** The program's output reaches your terminal unchanged. Depending on the emulator it can write to the clipboard (OSC 52), set the window title, show misleading hyperlinks (OSC 8), trigger notifications or exploit emulator bugs. **Disable OSC 52 clipboard writes in your terminal if you can.** masen does not filter output in v1.
 - **Data sent to allowlisted hosts.** An allowed host or tunnel can carry any data out.
 - **Domain fronting.** Inside a tunnel to an allowed host the program can address another site served by the same front end; masen does not look inside tunnels.
@@ -521,6 +543,7 @@ When any of stdin, stdout or stderr is a terminal, masen allocates a new pseudo-
 - Toolchains, caches and everything outside the default folders are invisible until mounted.
 - Devices must exist when masen starts; a device plugged in later, or one that reappears under another name (e.g. a board re-enumerating while being flashed), is not in the sandbox. Access still needs the host permissions or group (e.g. `dialout`); masen adds none. See [Devices](#devices).
 - `git commit` needs an identity: mount `~/.gitconfig` `ro`, or pass `GIT_AUTHOR_*`/`GIT_COMMITTER_*` through `env`.
+- `${masen.*}` variables are expanded only by `--import`; typed with `--edit`, they stay literal text.
 - Profiles are not shared or versioned with the project.
 - masen does not run directly in the home folder, and not from inside the folder it sandboxes.
 - No resource limits (CPU, memory, disk, processes).
