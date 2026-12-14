@@ -2,7 +2,110 @@
 
 ## Open features
 
-None.
+### P1
+
+#### 091-remove-dry-run
+- **Status:** to do
+- **Depends on:** none
+- **Touches:** internal/hostrun/flags.go, flags_test.go, hostrun.go, hostrun_test.go; internal/bwrap/shell.go (deleted), bwrap.go (package comment), check_test.go (`TestShell` deleted); e2e/ (noprofile_test.go, devices_test.go, refusals_test.go, edit_test.go, import_test.go, process_test.go); templates/starter.yaml.tmpl (one comment line); README.md
+- **Goal:** Remove `--dry-run` and `bwrap.Shell`. Every run prints the summary, and `masen true` is how to see it.
+- **Acceptance criteria:**
+  - `--dry-run` is an ordinary unknown option: usage error, usage text, exit 125. No message, comment or test names it; the usage text and the option list don't mention it.
+  - `options` has no `dryRun`; `hostrun.go` has no dry-run branch: after the summary it always calls `run`. `bwrap.Shell` and shell.go are gone, and `bwrap`'s package comment no longer says it prints the list.
+  - Tests that used `--dry-run` use `true` instead, with the same expectations for the summary and for refusals (exit 125 before any sandbox starts). `TestDryRun` (hostrun), `TestShell` (bwrap) and e2e `TestProcDryRun` are deleted, because they only test the removed option; `TestDryRunRefusal` and `TestProcDryRunRefusals` become run refusals (or are dropped where an existing run test already covers the same refusal). The `--edit`/`--import` exclusivity cases that used `--dry-run` use `--mount` instead (for example `--import x.yaml.tmpl --mount ~/x`). In e2e `TestImportStarter`, the successful `masen true` keeps its `needOverlay` skip.
+  - The starter template's opening comment says to run `masen true` first and read the summary (as in the architecture's example); `starter_template_test.go` still passes unchanged.
+  - README: no `--dry-run` anywhere. The synopsis, option table and the exclusivity sentence match the code; the examples that showed `masen --dry-run …` use `masen true` (or the program itself where it was shown); the example output loses its `bwrap …` line; moving a profile says `masen true` prints the expected path. No note that the option was removed.
+  - `grep -rn -e '--dry-run' -e 'dryRun' -e 'bwrap.Shell' --include=*.go . README.md templates/` finds nothing.
+- **Tests:** Lint, Unit, Integration, End-to-end, Vulnerabilities.
+- **Plan:**
+  1. flags.go: drop `dryRun` and its flag; the usage text and the option list; flags_test.go and hostrun_test.go cases that used it (`TestParseFlags`'s `--dry-run`, `TestDryRun`, `TestDryRunRefusal` as a run refusal through the fake `run`, the exclusivity cases).
+  2. hostrun.go: remove the `if opts.dryRun` block, so `files` always go to `run`.
+  3. bwrap: delete shell.go and `TestShell`; fix the package comment.
+  4. e2e: replace `"--dry-run", "true"` with `"true"` and `--dry-run` before a program with nothing; delete `TestProcDryRun`; in devices_test.go the FIFO-overlay case loses its dry-run subtest; in import_test.go and edit_test.go the exclusivity cases use `--mount`. Check each changed test still asserts what its name says, now that the program runs.
+  5. templates/starter.yaml.tmpl: the opening comment line.
+  6. README: every `--dry-run` (13 places): synopsis, option table, exclusivity sentence, the example output's `bwrap` line, the agent sections' `masen --dry-run claude` style lines (use `masen true` to check the summary, then the program), *Profiles* (moving a profile).
+  7. Run the grep from the criteria and all five test scopes.
+
+### P2
+
+#### 092-spec-ports
+- **Status:** to do
+- **Depends on:** 091-remove-dry-run
+- **Touches:** internal/spec/ (new ports.go and ports_test.go; types.go, build.go, check.go and their tests), internal/profile/profile.go, profile_test.go, internal/profile/starter_template_test.go, internal/hostrun/session.go (the `spec.Check` call), templates/starter.yaml.tmpl
+- **Goal:** Port entries exist in the profile and in `spec`: `spec.ParsePort`, the `Port` type, `RelayPort`, ports in `Input`, `Spec` and `Check` with the duplicate rule, `ports:` decoded by `profile`, and the starter template's commented-out example.
+- **Acceptance criteria:**
+  - `ParsePort`, `Port` (`Entry`, `Addr`, `HostPort`, `SandboxPort`, `Origin`, `Loopback()`), `RelayPort` and every error text exactly as in *Ports* under `internal/spec`; no I/O.
+  - `Input` gets the profile's `ports` and the `--port` strings; `Build` parses both (profile order, then command line), refuses duplicate host ports with the architecture's message naming both entries and origins, and fills `Spec.Ports`. `Check(mounts, ports, allow, envKeys, home)` runs the same parsing and duplicate rule; its two callers (session.go's `checkText` and starter_template_test.go) pass the profile's ports.
+  - `profile.Profile` has `Ports []string` (`yaml:"ports"`), decoded only; `Load`'s `Result` carries it. A non-string entry or a non-list `ports` is a decode error.
+  - The starter template has the commented-out `ports` block after `env:` as in the architecture; starter_template_test.go checks it is present, that there is no active `ports` key, and that the block with `# ` removed passes `Parse` and `spec.Check`.
+  - Unit tests: every `spec.ParsePort`, port-duplicate and `spec.Check` port case of the Unit scope.
+  - Nothing opens a port yet; `hostrun` doesn't pass ports to `Build` (096 does). No README change (096 documents ports).
+- **Tests:** Lint, Unit, Integration.
+
+#### 093-control-inbound
+- **Status:** to do
+- **Depends on:** 091-remove-dry-run
+- **Touches:** internal/control/ (wire.go, host.go, sandbox.go and their tests), internal/sandboxinit/ (sandboxinit.go, relay.go, new inbound.go, sandboxinit_test.go, integration_test.go; not controlfd_test.go)
+- **Goal:** The control channel carries inbound connections from host to sandbox, and `__init` connects each one to the program on its loopback.
+- **Acceptance criteria:**
+  - Wire format, `Inbound`, `Listener.SendInbound`, `Sandbox.Recv` returning a `Message` (signal or inbound, received with `MSG_CMSG_CLOEXEC`, length, type and descriptor count checked) exactly as in *`internal/control`*; `RecvSignal` is gone; the host side refuses an inbound message from the sandbox as malformed.
+  - `sandboxinit`: the control loop uses `Recv`, delivers signals as before and serves each inbound message in a goroutine with `ServeInbound(in control.Inbound)`: dial `127.0.0.1:PORT`, on `ECONNREFUSED` `[::1]:PORT`, then copy both ways with half-close using the relay's copy code (one copy function, not two); both dials failing close the passed socket.
+  - Unit tests for the wire format cases of the Unit scope; integration tests for `SendInbound` from several goroutines arriving at `Recv` with the right port, close-on-exec and usable, and for `ServeInbound` against loopback test servers (`127.0.0.1`, `::1` only through the fallback, skipped without IPv6 loopback, none listening).
+  - The relay's port is a named constant in sandboxinit.go (3128), so 094 can check it against `spec.RelayPort`.
+  - Nothing sends inbound messages yet (096 does).
+- **Tests:** Lint, Unit, Integration.
+
+### P3
+
+#### 094-forward
+- **Status:** to do
+- **Depends on:** 092-spec-ports, 093-control-inbound
+- **Touches:** internal/forward/ (new: forward.go, forward_test.go, forward_integration_test.go), internal/sandboxinit/controlfd_test.go
+- **Goal:** The new package `internal/forward` opens the exposed ports on the host and hands each inbound connection to a send function, with a cap of 256 open connections.
+- **Acceptance criteria:**
+  - `Listen(ports []spec.Port) (*Forwarder, error)`, `Serve(send func(port uint16, conn *os.File) error)`, `Close() error`, `Dropped() int`, `MaxOpen = 256`, exactly as in *`internal/forward`*: `net.Listen("tcp", …)` per port in order; on failure the opened ones are closed and the first failing entry's error is returned with the fix chosen by `EADDRINUSE`, `EADDRNOTAVAIL`, `EACCES` or neither, using the entry's own sandbox port; one goroutine per port; a `SOCK_STREAM` `socketpair` per connection, one end to `send` and closed, the other copied to and from the TCP connection with half-close, no timeout; the shared 256 slots, a dropped connection closed at once and counted; `Close` closes listeners and connections and waits for every goroutine.
+  - controlfd_test.go checks that `sandboxinit`'s relay port constant equals `spec.RelayPort` (test-only import), like `ControlFD`.
+  - It doesn't import `control`; integration tests play `__init` with `sandboxinit.ServeInbound` (test-only import) and cover every `forward` case of the Integration scope.
+- **Tests:** Lint, Unit, Integration.
+
+#### 095-summary-ports
+- **Status:** to do
+- **Depends on:** 092-spec-ports
+- **Touches:** internal/summary/ (summary.go, refusals.go, summary_test.go)
+- **Goal:** The summary shows a `Ports:` section, and the after-run list shows connections the forwarder dropped.
+- **Acceptance criteria:**
+  - `Ports:` after the mounts and before `Network:`, one line per port in `Spec` order, `netip.AddrPort` host side, `-> sandbox N`, the origin, `open to the network` and the address highlighted for a non-loopback address, `  none` without ports, exactly as in *`internal/summary`*.
+  - `Refusals.Dropped` and the line `- exposed ports: inbound connection dropped (over 256 open at once) (xN)`, printed after the proxy entries, never cut, not counted in `and N more`; nothing printed when all four fields are empty.
+  - Unit tests compare the texts with literals, with and without colour, as the Unit scope lists.
+  - `hostrun` doesn't fill `Dropped` yet (096 does); adding the field breaks no caller.
+- **Tests:** Lint, Unit.
+
+### P4
+
+#### 096-hostrun-ports
+- **Status:** to do
+- **Depends on:** 092-spec-ports, 093-control-inbound, 094-forward, 095-summary-ports
+- **Touches:** internal/hostrun/ (flags.go, flags_test.go, hostrun.go, hostrun_test.go, run.go, run_test.go, run_integration_test.go), README.md
+- **Goal:** `--port` and the profile's `ports` work end to end in `hostrun`: the ports open before the summary, connections reach `__init`, and the README documents exposed ports.
+- **Acceptance criteria:**
+  - `--port ENTRY` repeatable (a `flag.Value` collecting strings), passed to `spec.Input` in order with the profile's `ports`; `--import` or `--edit` with `--port` is the usual usage error; the usage text and option list name `--port`.
+  - `forward.Listen(spec.Ports)` after every other check and before the summary; its error exits 125 before anything is printed or started. After `bwrap` starts, `Serve` with a send function that calls the control listener's `SendInbound`; at the end the forwarder is closed with the proxy, and `Dropped()` fills `summary.Refusals.Dropped`. The forwarder is closed on every exit path after `Listen`.
+  - Unit tests for the `--port` flag cases; integration tests for a run (fake `bwrap`) with a host port the test holds open: exit 125 with `address already in use`, before the summary and before `bwrap`.
+  - README: the *Usage* synopsis and option table; a section on exposed ports with every point of the architecture's *User documentation* list (syntax and examples, TCP only, quote the entries, the default address and highlighting, where the program must listen, 1024 and 3128, duplicates, every `spec` and `forward` error message with its fix, closed at exit, fixed at start, the 256 cap and its after-run line, the `Ports:` lines); the dev-server example `masen --port 3000 npm run dev` with `http://localhost:3000`; the threat-model entry for exposed ports and the limitations (3128 can't be exposed; ports fixed at start); the summary example with a `Ports:` section.
+- **Tests:** Lint, Unit, Integration, End-to-end, Vulnerabilities.
+
+### P5
+
+#### 097-e2e-ports
+- **Status:** to do
+- **Depends on:** 096-hostrun-ports
+- **Touches:** e2e/testdata/portecho/ (new), e2e/harness_test.go (builds portecho like ttyprobe), e2e/ports_test.go (new)
+- **Goal:** End-to-end tests for exposed ports with the built binary and a small echo helper.
+- **Acceptance criteria:**
+  - Every exposed-ports case of the End-to-end scope: `--port` with the helper on `127.0.0.1`, `::1` only (skipped without IPv6 loopback) and `0.0.0.0`; the same from the profile's `ports` with the summary's `Ports:` lines; the host port free again after masen exits; the refusals (`address already in use`, `--port 80`, `--port 3128`, `--port localhost:8080:3000`, a host port in the profile and on the command line); a program that doesn't listen.
+  - The helper prints a line once it listens and the test waits for it, never a sleep. Test names start with `TestPort`.
+- **Tests:** Lint, End-to-end.
+
 
 ## Decisions
 - **`go.mod` and `go.sum` are written once, by 001.** All three allowed modules are pinned up front, so no later feature edits these shared files. Later features must not run `go mod tidy` or change module versions. If one has to, it records this under *Deviations*. Because nothing imported them yet, 001 left the three `require` lines marked `// indirect`. The Planner checked on 2026-12-05, on 001's branch, that a package importing all three builds and vets without any change to `go.mod` or `go.sum` (`go.sum` already has the full module hashes), and that `go mod tidy` then only removes the `// indirect` comments. That cosmetic cleanup was done once, by 011-hostrun-cli: verified on `main` (0981c49), its `go.mod` change removes only the three comments, with no version, `go` line or `go.sum` change (011's `DONE.md` calls it "golang.org/x/term added", which is inaccurate: the module was already required). No later feature changes `go.mod` or `go.sum`.
@@ -205,6 +308,12 @@ None.
 - **090 is done by the user's own commit b3b7011, not by a Developer (2026-12-14).** The user removed the trailing space from the README's summary example directly on `main` (one line, no feature branch, no `DONE.md`). Verified on `main` at b3b7011: the diff changes only that line, `grep -n ' $' README.md` finds nothing, Lint and the `profile` (README test) and `summary` unit tests pass. The README now matches the code's output in every quoted message.
 - **No release now (user's decision, 2026-12-14).** `main` at b3b7011 would be releasable on the usual conditions (see *Release status after P3*); the changelog notes recorded there stay pending for whenever a release comes.
 - **The `feature/083-*` to `feature/089-*` branches are deleted** (reported by the coordinator, 2026-12-14; `git branch --list 'feature/*'` is empty). There are no open features.
+- **`--dry-run` removed and exposed ports (vision a383fb9, 267cc00, f123628; architecture fca6796): what is on `main` (checked 2026-12-14, at fca6796).** None of it: `--dry-run` and `bwrap.Shell` are still there (hostrun, bwrap, six e2e files, 13 places in the README, one comment in the starter template); there is no `ports` key, no `--port`, no `spec.ParsePort`, no `internal/forward`, no inbound control message (`sandboxinit` still calls `RecvSignal`) and no `Ports:` summary section. No open features, no feature branches, no `DONE.md` waiting for verification.
+- **Order and parallel work for 091 to 097.** The user wants `--dry-run` removed first, so 091 is alone in P1 and every ports feature depends on it. P2: 092 (`spec`, `profile`'s `ports` field, the template block) and 093 (`control` and `sandboxinit`) share no file. P3: 094 (`forward`) needs 092's `spec.Port` and 093's `sandboxinit.ServeInbound` for its tests; 095 (`summary`) needs `spec.Port`; they share no file. P4: 096 wires everything in `hostrun` and writes the README. P5: 097 needs the whole command.
+- **The relay-port constant test goes to 094, not 092 or 093.** The architecture wants a test in `sandboxinit` that its relay port equals `spec.RelayPort`. 092 adds `RelayPort`, but the constant lives in sandboxinit.go, which 093 changes in the same priority; 093 can't import `RelayPort` before 092 is merged. So 093 names the constant, and 094, which already imports `sandboxinit` in its tests, adds the check to controlfd_test.go.
+- **092 changes `spec.Check`'s signature and its two callers.** `Check` gets the ports, and session.go and starter_template_test.go are its only callers outside `spec`, so 092 updates them in the same feature to keep `main` building; both pass `p.Ports`. Until 096, `hostrun`'s run path doesn't pass ports to `Build`, so a profile's `ports` is checked on save but not opened.
+- **The README changes with the messages, in 091 and 096 only.** 091 removes `--dry-run` from the README together with the code; 096 adds every port message (from `spec` and `forward`) together with `--port`, because the user sees them only once `hostrun` passes ports to `Build` and `Listen`. 092 to 095 add texts the README quotes later, so their tests pin the texts as literals, and 096 copies them.
+- **`main` is not releasable from the merge of 092 until 097 is verified.** In between, a profile may hold `ports` that the run silently ignores (092 to 095), and the starter template shows a commented-out `ports` example. After 091 alone `main` is releasable (`--dry-run` gone, the README matching). The user chose not to release now anyway.
 
 ## Closed features
 - 001-project-skeleton: done (merged in c18696d)
