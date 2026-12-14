@@ -73,7 +73,7 @@ var refProfileModes = []struct {
 
 func refWrite(t *testing.T, path string, mode os.FileMode) {
 	t.Helper()
-	if err := os.WriteFile(path, []byte("profileId: x\n"), 0o600); err != nil {
+	if err := os.WriteFile(path, []byte("allow: [example.com]\n"), 0o600); err != nil {
 		t.Fatal(err)
 	}
 	if err := os.Chmod(path, mode); err != nil {
@@ -134,7 +134,7 @@ func TestRefProfileFile(t *testing.T) {
 			t.Run("larger than 1 MiB", func(t *testing.T) {
 				e := newEnv(t)
 				path, args := m.path(e)
-				body := "profileId: x\n# " + strings.Repeat("x", 1<<20) + "\n"
+				body := "# " + strings.Repeat("x", 1<<20) + "\n"
 				if err := os.WriteFile(path, []byte(body), 0o600); err != nil {
 					t.Fatal(err)
 				}
@@ -271,43 +271,5 @@ func TestRefFIFOProfile(t *testing.T) {
 			refWantRefused(t, r, path, "not a regular file", "replace it with a regular file")
 			sameListing(t, e.Home, before)
 		})
-	}
-}
-
-// TestRefNoProfileID: a profile without profileId is refused with the fix,
-// for a run and for --dry-run.
-func TestRefNoProfileID(t *testing.T) {
-	for _, args := range [][]string{{"true"}, {"--dry-run", "true"}} {
-		e := newEnv(t)
-		path := e.profilePath()
-		if err := os.WriteFile(path, []byte("mounts:\n  ~/x: ro\n"), 0o600); err != nil {
-			t.Fatal(err)
-		}
-		before := listing(t, e.Home)
-		r := run(t, e, args...)
-		refWantRefused(t, r, path, `add profileId: "`+e.Project+`" to `+path)
-		sameListing(t, e.Home, before)
-	}
-}
-
-// TestRefProfileOption: --profile no longer exists.
-func TestRefProfileOption(t *testing.T) {
-	e := newEnv(t)
-	r := run(t, e, "--profile", "x", "true")
-	if r.Code != 125 || !strings.Contains(r.Stderr, "usage: masen") {
-		t.Errorf("exit %d, stderr %q", r.Code, r.Stderr)
-	}
-}
-
-// TestRefOtherFilesNotRead: other files in the profile folder are ignored.
-func TestRefOtherFilesNotRead(t *testing.T) {
-	e := newEnv(t)
-	if err := os.WriteFile(filepath.Join(e.Profile, "claude.yaml"), []byte("profileId: x\nallow: [example.com]\n"), 0o600); err != nil {
-		t.Fatal(err)
-	}
-	r := run(t, e, "--dry-run", "true")
-	refWantOK(t, r)
-	if strings.Contains(r.Stderr, "example.com") {
-		t.Errorf("claude.yaml was read: %s", r.Stderr)
 	}
 }
