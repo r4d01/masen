@@ -5,6 +5,7 @@ import (
 	"flag"
 	"fmt"
 	"io"
+	"strconv"
 	"strings"
 
 	"github.com/r4d01/masen/internal/spec"
@@ -12,6 +13,7 @@ import (
 
 const usageText = `usage: masen [--mount PATH[:MODE]]... [--dry-run] PROGRAM [ARGS...]
        masen --edit
+       masen --import FILE.yaml.tmpl|https://URL.yaml.tmpl
 
 Run PROGRAM in a sandbox.
 
@@ -21,6 +23,9 @@ options:
                        command line, and exit without starting anything
   --edit               edit the profile of the current folder in $VISUAL or
                        $EDITOR
+  --import SOURCE      create the profile of the current folder from a
+                       .yaml.tmpl template (a local file or an https:// URL),
+                       edited in $VISUAL or $EDITOR first
   -h, --help           show this help
 `
 
@@ -37,11 +42,63 @@ func (m *mountFlag) Set(v string) error {
 	return nil
 }
 
+// commandFlags records which of --edit and --import came first on the
+// command line, so the message about other options names that one.
+type commandFlags struct{ first string }
+
+// editFlag is the boolean --edit.
+type editFlag struct {
+	on  bool
+	cmd *commandFlags
+}
+
+func (e *editFlag) String() string   { return strconv.FormatBool(e.on) }
+func (e *editFlag) IsBoolFlag() bool { return true }
+
+func (e *editFlag) Set(v string) error {
+	b, err := strconv.ParseBool(v)
+	if err != nil {
+		return err
+	}
+	e.on = b
+	if b && e.cmd.first == "" {
+		e.cmd.first = "edit"
+	}
+	return nil
+}
+
+// importFlag is --import SOURCE. It counts its uses and keeps its own error,
+// because the flag package wraps what Set returns.
+type importFlag struct {
+	src string
+	n   int
+	err error
+	cmd *commandFlags
+}
+
+const errImportNeedsSource = "--import needs a template file or URL"
+
+func (i *importFlag) String() string { return i.src }
+
+func (i *importFlag) Set(v string) error {
+	if v == "" {
+		i.err = errors.New(errImportNeedsSource)
+		return i.err
+	}
+	i.src = v
+	i.n++
+	if i.cmd.first == "" {
+		i.cmd.first = "import"
+	}
+	return nil
+}
+
 type options struct {
-	mounts  []spec.MountEntry
-	dryRun  bool
-	edit    bool
-	program []string
+	mounts    []spec.MountEntry
+	dryRun    bool
+	edit      bool
+	importSrc string
+	program   []string
 }
 
 var errHelp = flag.ErrHelp
@@ -55,15 +112,26 @@ func parseFlags(args []string) (options, error) {
 	fs.SetOutput(io.Discard)
 	fs.Var(&mounts, "mount", "")
 	fs.BoolVar(&o.dryRun, "dry-run", false, "")
-	fs.BoolVar(&o.edit, "edit", false, "")
+	var cmd commandFlags
+	edit := &editFlag{cmd: &cmd}
+	imp := &importFlag{cmd: &cmd}
+	fs.Var(edit, "edit", "")
+	fs.Var(imp, "import", "")
 	if err := fs.Parse(args); err != nil {
+		switch {
+		case imp.err != nil:
+			return o, imp.err
+		case missingImportValue(args, err):
+			return o, errors.New(errImportNeedsSource)
+		}
 		return o, err
 	}
-	if o.edit {
+	o.edit, o.importSrc = edit.on, imp.src
+	if o.edit || imp.n > 0 {
 		set := map[string]bool{}
 		fs.Visit(func(f *flag.Flag) { set[f.Name] = true })
-		if len(set) > 1 || fs.NArg() > 0 {
-			return o, errors.New("--edit takes no other option")
+		if len(set) > 1 || imp.n > 1 || fs.NArg() > 0 {
+			return o, fmt.Errorf("--%s takes no other option", cmd.first)
 		}
 		return o, nil
 	}
@@ -75,6 +143,16 @@ func parseFlags(args []string) (options, error) {
 		o.mounts = append(o.mounts, parseMount(m))
 	}
 	return o, nil
+}
+
+// missingImportValue reports that parsing failed because --import was the last
+// argument. Only then does the flag package complain about a missing value.
+func missingImportValue(args []string, err error) bool {
+	if len(args) == 0 || !strings.HasPrefix(err.Error(), "flag needs an argument") {
+		return false
+	}
+	last := args[len(args)-1]
+	return last == "--import" || last == "-import"
 }
 
 // parseMount splits PATH[:mode]. The mode is read from after the last ':' only

@@ -15,16 +15,22 @@ import (
 	"golang.org/x/sys/unix"
 
 	"github.com/r4d01/masen/internal/profile"
+	"github.com/r4d01/masen/internal/source"
 	"github.com/r4d01/masen/internal/spec"
 	"github.com/r4d01/masen/internal/summary"
 )
 
-// session is the editing copy of --edit: the editor, the checks and the save.
+// session is the editing copy of --edit and --import: the editor, the checks
+// and the save.
 type session struct {
 	cfg  editConfig
 	env  editEnv
 	orig profile.Original
 	sigs chan os.Signal
+
+	// imported is set when the text came from a template: an unchanged text
+	// then asks before it is saved.
+	imported bool
 }
 
 // newSession catches the four signals, which are never restored and never
@@ -160,7 +166,7 @@ func (s *session) runEditor(copyPath string) (code int, f flow) {
 }
 
 // readResult reads the edited copy. When the text is unchanged it finishes
-// with 0.
+// with 0, except an imported text, which the user may keep as it is.
 func (s *session) readResult(copyPath string, initial []byte) (data []byte, code int, f flow) {
 	if sig, ok := s.pending(); ok {
 		return nil, s.abort(sig), finish
@@ -171,6 +177,15 @@ func (s *session) readResult(copyPath string, initial []byte) (data []byte, code
 	}
 	if !bytes.Equal(data, initial) {
 		return data, 0, proceed
+	}
+	if s.imported {
+		line, sig := s.askLine("Imported profile has not been modified. Do you want to use it anyway? [y/N] ")
+		if sig != nil {
+			return nil, s.abort(sig), finish
+		}
+		if yes(line) {
+			return data, 0, proceed
+		}
 	}
 	s.say("no changes, %s not saved", summary.Escape(s.orig.Path))
 	return nil, 0, finish
@@ -231,6 +246,7 @@ type editEnv struct {
 	lookPath              func(string) (string, error)
 	notify                func(chan<- os.Signal, ...os.Signal)
 	stopNotify            func(chan<- os.Signal)
+	readSource            func(src string) ([]byte, error)
 }
 
 // defaultEditEnv is the environment of the real process.
@@ -241,6 +257,7 @@ func defaultEditEnv() editEnv {
 		lookPath:   exec.LookPath,
 		notify:     signal.Notify,
 		stopNotify: signal.Stop,
+		readSource: source.Reader{}.Read,
 	}
 }
 
