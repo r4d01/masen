@@ -46,6 +46,7 @@ masen is never setuid. It refuses to run when its own binary, or the `bwrap` it 
 ```
 masen [--mount PATH[:MODE]]... [--dry-run] PROGRAM [ARGS...]
 masen --edit
+masen --import FILE.yaml.tmpl|https://URL.yaml.tmpl
 ```
 
 | Option | Meaning |
@@ -53,9 +54,10 @@ masen --edit
 | `--mount PATH[:MODE]` | Add a mount for this run only; repeatable. `MODE` is `hide`, `ro` (the default), `overlay`, `rw` or `dev` (device nodes only). Same checks as profile mounts. |
 | `--dry-run` | Run every check and refusal exactly as for a real run, print the warning, the summary and the `bwrap` command line, and exit 0 without starting anything. |
 | `--edit` | Edit the current folder's existing profile in your editor. Takes no other option. |
+| `--import SOURCE` | Create the current folder's profile from a `.yaml.tmpl` template, a local file or an `https://` URL, after you have edited it. Takes no other option. See [Creating a profile](#creating-a-profile). |
 | `-h`, `--help` | Show usage, exit 0. |
 
-`--edit` takes no other option: with `--mount`, `--dry-run` or a program, it is a usage error (125).
+`--edit` and `--import` take no other option: with `--mount`, `--dry-run`, a program or each other (or a second `--import`), it is a usage error (125) that names the one that came first, for example `masen: --import takes no other option`. `--import` without a value, or with an empty one, is `masen: --import needs a template file or URL` (125). After the program, `--import` is the program's own argument: `masen ls --import x` runs `ls`.
 
 Parsing stops at the first argument that is not an option, so everything after `PROGRAM` goes to it unchanged. Only mounts have a command-line form; the allowlist and environment variables are set only in the profile, so network and environment access is always written down.
 
@@ -101,6 +103,51 @@ bwrap --unshare-all --die-with-parent --new-session --clearenv ...
 ```
 
 `rw` mounts and sockets are highlighted, and so are environment names that look secret (`*TOKEN*`, `*SECRET*`, `*PASSWORD*`, `*KEY*`, `*CREDENTIAL*`). Read the summary every time.
+
+### Creating a profile
+
+`masen --import SOURCE` creates the current folder's profile from a template: a file whose name ends in `.yaml.tmpl`, given as a local path or as an `https://` URL. It needs no `bwrap`, and it never changes a profile that exists.
+
+```sh
+cd ~/src/myproject
+masen --import ./agents.yaml.tmpl
+masen --import https://example.com/templates/agents.yaml.tmpl
+```
+
+- **Only templates.** The name must end in `.yaml.tmpl`, so a saved profile is never imported by mistake. A source with `://` must be an `https://` URL: `http://` and every other scheme are refused, and so is a redirect to anything but `https://`. A download is limited to 1 MiB and 30 seconds, and masen honours `HTTPS_PROXY` and `NO_PROXY`. A local file is limited to 1 MiB too.
+- **Refused as a run is refused.** The folders and files a run refuses are refused here, with the same messages and exit code 125, before anything is read (see [Folders masen refuses to start in](#folders-masen-refuses-to-start-in)). Nothing is read and no editor starts when the profile already exists, whatever it holds.
+- **Two variables.** `${masen.WorkingDirectory}` becomes the current folder's physical path and `${masen.ClaudeCodeEscapedWorkingDirectoryPath}` the name Claude Code gives that folder under `~/.claude/projects/` (the path with every character other than an ASCII letter or digit replaced by `-`). Any other `${masen.` name is an error with the line number. A folder whose path contains a control character, or a character YAML can read differently (`"`, `'`, `\`, `#`, `:`, `,`, `[`, `]`, `{` or `}`), refuses `${masen.WorkingDirectory}`; the Claude name works in every folder.
+- **The first line.** The text starts with `# masen profile for <folder>`, so you see where it goes. Nothing else in the template changes.
+
+You edit the text before anything is saved, in the editor and with the checks, the `edit again?` question, the signals and the save described under [Editing profiles](#editing-profiles): the editor is `$VISUAL`, else `$EDITOR`, else `vi`, on a copy in a private folder, and the profile is saved with mode 0600 (missing folders 0700). The save never replaces a profile that appeared while you were editing; it is a conflict that keeps your text.
+
+If you leave the text as it was, masen asks:
+
+```
+Imported profile has not been modified. Do you want to use it anyway? [y/N]
+```
+
+`y` or `yes` (any case) goes on to the checks and the save. Anything else, including the end of input, prints the following, creates nothing and exits 0. The question is asked again after `edit again?` if your text is back to the imported one.
+
+```
+masen: no changes, /home/you/.config/masen/project-0123456789abcdef0123456789abcdef.yaml not saved
+```
+
+These messages end the command with exit code 125 and create nothing. The source is read once, after the profile is known not to exist:
+
+```
+masen: --import takes a local file or an https:// URL, not http://example.com/x.yaml.tmpl
+masen: x.yaml is not a profile template: --import takes a .yaml.tmpl file
+masen: /home/you/.config/masen/project-0123456789abcdef0123456789abcdef.yaml already exists; edit it with masen --edit, or remove it to import again
+masen: cannot read ./missing.yaml.tmpl: open ./missing.yaml.tmpl: no such file or directory; /home/you/.config/masen/project-0123456789abcdef0123456789abcdef.yaml not created
+masen: ./agents.yaml.tmpl: line 12: unknown variable ${masen.Foo}; known: ${masen.WorkingDirectory}, ${masen.ClaudeCodeEscapedWorkingDirectoryPath}
+```
+
+Until the text is ready, Ctrl-C ends masen at once, because nothing exists yet that needs cleaning up. After that, signals are handled as for `--edit`.
+
+**Exit codes.** 0 after a save and when you decline the unchanged text; 125 for everything else.
+
+**Inside the sandbox.** Like `--edit`, `--import` can't change your profiles from inside the sandbox (see above). A fetch there goes through masen's proxy and allowlist.
 
 ### Editing profiles
 
@@ -284,11 +331,11 @@ After a run, look at the list of refused requests (see [Refused requests](#refus
 | 128+N | The program was killed by signal N. |
 | 126 | The program was found but cannot be executed. |
 | 127 | The program was not found on the sandbox's `PATH`. |
-| 125 | masen's own error: usage error, bad or unsafe profile, missing path, refused mount, unsafe current folder, replaceable executable, missing `bwrap`, or the sandbox could not be set up (bubblewrap's error output is shown). Also every `--edit` outcome except a save or no changes, including a refusal and a declined question. |
+| 125 | masen's own error: usage error, bad or unsafe profile, missing path, refused mount, unsafe current folder, replaceable executable, missing `bwrap`, or the sandbox could not be set up (bubblewrap's error output is shown). Also every `--edit` and `--import` outcome except a save or no changes, including a refusal and a declined question. |
 
-`masen --edit` exits 0 after a save and when there are no changes, and 125 for everything else (see [Editing profiles](#editing-profiles)).
+`masen --edit` exits 0 after a save and when there are no changes, and 125 for everything else (see [Editing profiles](#editing-profiles)). `masen --import` exits 0 after a save and when you decline the unchanged text, and 125 for everything else (see [Creating a profile](#creating-a-profile)).
 
-Because 125 is masen's, scripts can tell masen's errors from the program's. In a run, `SIGINT`, `SIGTERM`, `SIGHUP` and `SIGQUIT` sent to masen are forwarded to the program. `--edit` handles them as described in [Editing profiles](#editing-profiles).
+Because 125 is masen's, scripts can tell masen's errors from the program's. In a run, `SIGINT`, `SIGTERM`, `SIGHUP` and `SIGQUIT` sent to masen are forwarded to the program. `--edit` and `--import` handle them as described in [Editing profiles](#editing-profiles) and [Creating a profile](#creating-a-profile).
 
 The names `__init` and `__connect` are reserved for masen's internal roles inside the sandbox, so a program literally named `__init` or `__connect` cannot be started directly.
 

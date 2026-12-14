@@ -30,6 +30,7 @@ type deps struct {
 	stdout, stderr   io.Writer
 	run              func(runConfig) int
 	edit             func(editConfig) int
+	importProfile    func(editConfig, string) int
 }
 
 // Main runs the role and returns the exit code.
@@ -52,6 +53,7 @@ func Main(args []string) int {
 		stderr:           os.Stderr,
 		run:              run,
 		edit:             edit,
+		importProfile:    importProfile,
 	})
 }
 
@@ -85,7 +87,7 @@ func main(args []string, d deps) int {
 		return fail(fmt.Errorf("cannot find the current folder: %v", err))
 	}
 	if err := checkCwd(cwd, home); err != nil {
-		if opts.edit {
+		if opts.edit || opts.importSrc != "" {
 			fmt.Fprintf(d.stderr, "masen does not run in %s; work in a project folder below it\n", summary.Escape(cwd))
 			return 125
 		}
@@ -95,6 +97,8 @@ func main(args []string, d deps) int {
 	switch {
 	case opts.edit:
 		return d.edit(cfg)
+	case opts.importSrc != "":
+		return d.importProfile(cfg, opts.importSrc)
 	}
 	res, err := profile.Load(home, cwd)
 	if err != nil {

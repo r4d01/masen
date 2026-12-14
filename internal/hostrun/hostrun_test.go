@@ -18,6 +18,8 @@ type env struct {
 	out, errb       *bytes.Buffer
 	runs            []runConfig
 	edits           []editConfig
+	imports         []editConfig
+	importSrcs      []string
 	overlay         []bool
 	bwrap, masen    string
 	environ         []string
@@ -56,6 +58,11 @@ func newEnv(t *testing.T) *env {
 		stderr:       e.errb,
 		run:          func(c runConfig) int { e.runs = append(e.runs, c); return 7 },
 		edit:         func(c editConfig) int { e.edits = append(e.edits, c); return 9 },
+		importProfile: func(c editConfig, src string) int {
+			e.imports = append(e.imports, c)
+			e.importSrcs = append(e.importSrcs, src)
+			return 8
+		},
 	}
 	return e
 }
@@ -350,10 +357,16 @@ func TestExclusiveUsageErrors(t *testing.T) {
 	}{
 		{[]string{"--edit", "--mount", "x"}, "edit"}, {[]string{"--edit", "--dry-run"}, "edit"}, {[]string{"--edit", "--dry-run=false"}, "edit"},
 		{[]string{"--edit", "ls"}, "edit"},
+		{[]string{"--import", "a.yaml.tmpl", "ls"}, "import"},
+		{[]string{"--import=a.yaml.tmpl", "--dry-run"}, "import"},
+		{[]string{"--mount", "x", "--import", "a.yaml.tmpl"}, "import"},
+		{[]string{"--import", "a", "--import", "b"}, "import"},
+		{[]string{"--import", "a", "--edit"}, "import"},
+		{[]string{"--edit", "--import", "a"}, "edit"},
 	} {
 		e := newEnv(t)
 		e.wantErr(t, e.main(tt.args...), "masen: --"+tt.name+" takes no other option\nusage: masen")
-		if len(e.edits) != 0 {
+		if len(e.edits)+len(e.imports) != 0 {
 			t.Errorf("%q reached a command", tt.args)
 		}
 	}
@@ -380,13 +393,22 @@ func TestDispatch(t *testing.T) {
 		}
 	}
 	e := newEnv(t)
+	if c := e.main("--import", "a.yaml.tmpl"); c != 8 || len(e.importSrcs) != 1 || e.importSrcs[0] != "a.yaml.tmpl" ||
+		e.imports[0] != (editConfig{Home: e.home, Cwd: e.proj}) || len(e.edits) != 0 || len(e.runs) != 0 {
+		t.Errorf("masen --import: exit %d, imports %+v, runs %d", c, e.imports, len(e.runs))
+	}
+	e = newEnv(t)
+	if c := e.main("ls", "--import", "x"); c != 7 || len(e.imports) != 0 || len(e.runs) != 1 {
+		t.Errorf("masen ls --import x: exit %d, imports %d, runs %d", c, len(e.imports), len(e.runs))
+	}
+	e = newEnv(t)
 	if c := e.main("ls", "--edit"); c != 7 || len(e.edits) != 0 || len(e.runs) != 1 || e.runs[0].Argv[len(e.runs[0].Argv)-1] != "--edit" {
 		t.Errorf("masen ls --edit: exit %d, edits %d, runs %+v", c, len(e.edits), e.runs)
 	}
 }
 
 func TestRefusedFolders(t *testing.T) {
-	for _, name := range []string{"edit"} {
+	for _, name := range []string{"edit", "import x"} {
 		e := newEnv(t)
 		e.d.getenv = func(k string) string {
 			if k == "HOME" {
@@ -394,27 +416,27 @@ func TestRefusedFolders(t *testing.T) {
 			}
 			return ""
 		}
-		e.wantErr(t, e.main("--"+name), "masen does not run in "+e.proj+"; work in a project folder below it\n")
-		if len(e.edits) != 0 {
+		e.wantErr(t, e.main(strings.Fields("--"+name)...), "masen does not run in "+e.proj+"; work in a project folder below it\n")
+		if len(e.edits)+len(e.imports) != 0 {
 			t.Errorf("%s: reached the command", name)
 		}
 		e = newEnv(t)
 		e.d.physicalCwd = func() (string, error) { return "/etc", nil }
-		e.wantErr(t, e.main("--"+name), "masen does not run in /etc; work in a project folder below it")
+		e.wantErr(t, e.main(strings.Fields("--"+name)...), "masen does not run in /etc; work in a project folder below it")
 		e = newEnv(t)
 		e.d.physicalCwd = func() (string, error) { return "/a\nb", nil }
 		e.d.getenv = func(string) string { return "/a\nb" }
-		e.wantErr(t, e.main("--"+name), `masen does not run in /a\x0ab; work`)
+		e.wantErr(t, e.main(strings.Fields("--"+name)...), `masen does not run in /a\x0ab; work`)
 	}
 }
 
 func TestHelpListsCommands(t *testing.T) {
-	for _, args := range [][]string{{"-h", "--edit"}, {"--edit", "-h"}} {
+	for _, args := range [][]string{{"-h", "--edit"}, {"--edit", "-h"}, {"--import", "x", "-h"}, {"-h", "--import", "x"}} {
 		e := newEnv(t)
-		if c := e.main(args...); c != 0 || len(e.edits) != 0 {
+		if c := e.main(args...); c != 0 || len(e.edits)+len(e.imports) != 0 {
 			t.Errorf("%q exit = %d", args, c)
 		}
-		for _, w := range []string{"       masen --edit\n"} {
+		for _, w := range []string{"       masen --edit\n", "       masen --import FILE.yaml.tmpl|https://URL.yaml.tmpl\n", "  --import SOURCE "} {
 			if !strings.Contains(e.out.String(), w) || e.errb.Len() != 0 {
 				t.Errorf("stdout %q stderr %q", e.out, e.errb)
 			}

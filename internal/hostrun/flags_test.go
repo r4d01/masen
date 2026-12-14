@@ -90,3 +90,53 @@ func TestParseFlagsHelp(t *testing.T) {
 		}
 	}
 }
+
+func TestParseFlagsImport(t *testing.T) {
+	for _, args := range [][]string{{"--import", "a.yaml.tmpl"}, {"--import=a.yaml.tmpl"}, {"-import", "a.yaml.tmpl"}} {
+		o, err := parseFlags(args)
+		if err != nil || o.importSrc != "a.yaml.tmpl" || o.edit || len(o.program) != 0 {
+			t.Errorf("parseFlags(%q) = %+v, %v", args, o, err)
+		}
+	}
+	o, err := parseFlags([]string{"ls", "--import", "x"})
+	if err != nil || o.importSrc != "" || strings.Join(o.program, " ") != "ls --import x" {
+		t.Errorf("after the program: %+v, %v", o, err)
+	}
+}
+
+func TestParseFlagsImportErrors(t *testing.T) {
+	const need = "--import needs a template file or URL"
+	const only = "--import takes no other option"
+	for _, tt := range []struct {
+		args []string
+		want string
+	}{
+		{[]string{"--import", ""}, need},
+		{[]string{"--import="}, need},
+		{[]string{"--import"}, need},
+		{[]string{"-import"}, need},
+		{[]string{"--import", "a", "--import", "b"}, only},
+		{[]string{"--import", "a", "--mount", "x"}, only},
+		{[]string{"--mount", "x", "--import", "a"}, only},
+		{[]string{"--import", "a", "--dry-run=false"}, only},
+		{[]string{"--import", "a", "ls"}, only},
+		{[]string{"--import", "a", "--edit"}, only},
+		{[]string{"--edit", "--import", "a"}, "--edit takes no other option"},
+		{[]string{"--edit=false", "--import", "a", "--edit"}, only},
+	} {
+		if _, err := parseFlags(tt.args); err == nil || err.Error() != tt.want {
+			t.Errorf("parseFlags(%q) error = %v, want %q", tt.args, err, tt.want)
+		}
+	}
+	if _, err := parseFlags([]string{"--bogus", "--import"}); err == nil || strings.Contains(err.Error(), "--import needs") {
+		t.Errorf("unknown flag before --import: %v", err)
+	}
+}
+
+func TestParseFlagsHelpWithImport(t *testing.T) {
+	for _, args := range [][]string{{"--import", "x", "-h"}, {"-h", "--import", "x"}} {
+		if _, err := parseFlags(args); !errors.Is(err, errHelp) {
+			t.Errorf("parseFlags(%q) error = %v, want help", args, err)
+		}
+	}
+}

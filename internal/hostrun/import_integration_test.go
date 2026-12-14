@@ -1,0 +1,293 @@
+//go:build integration
+
+package hostrun
+
+import (
+	"os"
+	"path/filepath"
+	"strings"
+	"syscall"
+	"testing"
+	"time"
+
+	"golang.org/x/sys/unix"
+
+	"github.com/r4d01/masen/internal/source"
+)
+
+const importTemplate = "mounts:\n  ${masen.WorkingDirectory}: rw\n  ~/.claude/projects/${masen.ClaudeCodeEscapedWorkingDirectoryPath}: rw\nallow:\n  - example.com\n"
+
+// importFixture is a fixture with a project folder, no profile and a local
+// template.
+func newImportFixture(t *testing.T, template string) *editFixture {
+	t.Helper()
+	f := newEditFixture(t)
+	p := filepath.Join(t.TempDir(), "t.yaml.tmpl")
+	if err := os.WriteFile(p, []byte(template), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	f.importSrc = p
+	f.readSource = source.Reader{}.Read
+	return f
+}
+
+// importedText is what the editor sees for importTemplate.
+func (f *editFixture) importedText() string {
+	claude := strings.NewReplacer("/", "-", ".", "-").Replace(f.proj)
+	return "# masen profile for " + f.proj + "\nmounts:\n  " + f.proj + ": rw\n  ~/.claude/projects/" + claude + ": rw\nallow:\n  - example.com\n"
+}
+
+func (f *editFixture) wantNoProfile() {
+	f.t.Helper()
+	if _, ok := f.profileText(); ok {
+		f.t.Error("a profile was created")
+	}
+	if _, err := os.Stat(filepath.Join(f.home, ".config")); err == nil {
+		f.t.Error("the home folder got a .config")
+	}
+	f.wantNothingCreatedTmp()
+}
+
+func TestImportEditedAndSaved(t *testing.T) {
+	for _, umask := range []string{"022", "002"} {
+		f := newImportFixture(t, importTemplate)
+		// The editor sees the first line plus the expanded text, and appends a comment.
+		f.use(f.editor(`umask ` + umask + `
+cp "$f" '` + f.rec + `.seen'
+echo '# edited' >> "$f"`))
+		code, msg := f.simple("")
+		wantCode(t, code, 0, msg)
+		wantIn(t, msg, "saved "+f.profilePath)
+		seen, _ := os.ReadFile(f.rec + ".seen")
+		if string(seen) != f.importedText() {
+			t.Errorf("editor saw %q, want %q", seen, f.importedText())
+		}
+		got, _ := f.profileText()
+		if got != f.importedText()+"# edited\n" {
+			t.Errorf("profile = %q", got)
+		}
+		for path, mode := range map[string]os.FileMode{
+			f.profilePath:                             0o600,
+			filepath.Dir(f.profilePath):               0o700,
+			filepath.Dir(filepath.Dir(f.profilePath)): 0o700,
+		} {
+			st, err := os.Stat(path)
+			if err != nil || st.Mode().Perm() != mode {
+				t.Errorf("%s: %v, %v; want %v", path, st, err, mode)
+			}
+		}
+		f.wantNothingCreatedTmp()
+	}
+}
+
+const importPrompt = "Imported profile has not been modified. Do you want to use it anyway? [y/N] "
+
+func TestImportUnchangedYesSaves(t *testing.T) {
+	for _, answer := range []string{"y\n", "YES\n"} {
+		f := newImportFixture(t, importTemplate)
+		f.use(f.editor(`:`))
+		code, msg := f.simple(answer)
+		wantCode(t, code, 0, msg)
+		wantIn(t, msg, importPrompt, "saved "+f.profilePath)
+		if got, _ := f.profileText(); got != f.importedText() {
+			t.Errorf("profile = %q", got)
+		}
+	}
+}
+
+func TestImportUnchangedAnythingElseSavesNothing(t *testing.T) {
+	for _, answer := range []string{"n\n", "\n", "", "yep\n"} {
+		f := newImportFixture(t, importTemplate)
+		f.use(f.editor(`:`))
+		code, msg := f.simple(answer)
+		wantCode(t, code, 0, msg)
+		wantIn(t, msg, importPrompt, "masen: no changes, "+f.profilePath+" not saved")
+		f.wantNoProfile()
+	}
+}
+
+func TestImportSignalAtQuestion(t *testing.T) {
+	f := newImportFixture(t, importTemplate)
+	f.use(f.editor(`:`))
+	code, out := f.signalAtPrompt(importPrompt, syscall.SIGINT)
+	wantCode(t, code, 125, out)
+	wantIn(t, out, "masen: received "+unix.SignalName(syscall.SIGINT)+"; "+f.profilePath+" not changed")
+	f.wantNoProfile()
+}
+
+// A text made invalid and then restored to the imported text asks again.
+func TestImportRestoredTextAsksAgain(t *testing.T) {
+	f := newImportFixture(t, importTemplate)
+	f.use(f.editor(`n=$(wc -l < '` + f.rec + `')
+if [ "$n" = 1 ]; then echo 'bogus: 1' > "$f"; else cp '` + f.rec + `.seen' "$f"; fi`))
+	if err := os.WriteFile(f.rec+".seen", []byte(f.importedText()), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	code, msg := f.simple("y\nn\n")
+	wantCode(t, code, 0, msg)
+	if strings.Count(msg, importPrompt) != 1 || !strings.Contains(msg, "edit again? [y/N] ") || !strings.Contains(msg, "no changes, ") {
+		t.Errorf("stderr:\n%s", msg)
+	}
+	f.wantNoProfile()
+}
+
+func TestImportExistingProfile(t *testing.T) {
+	for _, text := range []string{goodText, badText} {
+		f := newImportFixture(t, importTemplate)
+		f.readSource = nil // fails the test when called
+		f.existing(text)
+		f.use(f.editor(`:`))
+		code, msg := f.simple("y\n")
+		wantCode(t, code, 125, msg)
+		want := "masen: " + f.profilePath + " already exists; edit it with masen --edit, or remove it to import again\n"
+		if msg != want {
+			t.Errorf("stderr = %q, want %q", msg, want)
+		}
+		if got, _ := f.profileText(); got != text {
+			t.Errorf("profile = %q", got)
+		}
+		if len(f.calls()) != 0 {
+			t.Error("editor started")
+		}
+		f.wantNothingCreatedTmp()
+	}
+}
+
+func TestImportRefusedBeforeReading(t *testing.T) {
+	for src, want := range map[string]string{
+		"http://h/x.yaml.tmpl": "masen: --import takes a local file or an https:// URL, not http://h/x.yaml.tmpl\n",
+		"x.yaml":               "masen: x.yaml is not a profile template: --import takes a .yaml.tmpl file\n",
+	} {
+		f := newImportFixture(t, importTemplate)
+		f.importSrc = src
+		f.readSource = nil
+		code, msg := f.simple("")
+		wantCode(t, code, 125, msg)
+		if msg != want {
+			t.Errorf("stderr = %q, want %q", msg, want)
+		}
+		f.wantNoProfile()
+	}
+}
+
+func TestImportRefusedProfileFolder(t *testing.T) {
+	f := newImportFixture(t, importTemplate)
+	f.readSource = nil
+	dir := filepath.Join(f.home, ".config", "masen")
+	if err := os.MkdirAll(dir, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Chmod(dir, 0o770); err != nil {
+		t.Fatal(err)
+	}
+	f.use(f.editor(`:`))
+	code, msg := f.simple("")
+	wantCode(t, code, 125, msg)
+	wantIn(t, msg, dir, "chmod")
+	if len(f.calls()) != 0 {
+		t.Error("editor started")
+	}
+	f.wantNothingCreatedTmp()
+}
+
+func TestImportCannotReadSource(t *testing.T) {
+	dir := t.TempDir()
+	fifo := filepath.Join(dir, "p.yaml.tmpl")
+	if err := unix.Mkfifo(fifo, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	folder := filepath.Join(dir, "d.yaml.tmpl")
+	if err := os.Mkdir(folder, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	for _, src := range []string{filepath.Join(dir, "missing.yaml.tmpl"), folder, fifo} {
+		f := newImportFixture(t, importTemplate)
+		f.importSrc = src
+		f.use(f.editor(`:`))
+		done := make(chan struct{})
+		var code int
+		var msg string
+		go func() { code, msg = f.simple(""); close(done) }()
+		select {
+		case <-done:
+		case <-time.After(5 * time.Second):
+			t.Fatalf("%s: import did not return", src)
+		}
+		wantCode(t, code, 125, msg)
+		wantIn(t, msg, "masen: cannot read "+src+": ", "; "+f.profilePath+" not created\n")
+		if len(f.calls()) != 0 {
+			t.Error("editor started")
+		}
+		f.wantNoProfile()
+	}
+}
+
+func TestImportTemplateErrors(t *testing.T) {
+	f := newImportFixture(t, "allow:\n  - a\n  - ${masen.Foo}\n")
+	f.use(f.editor(`:`))
+	code, msg := f.simple("")
+	wantCode(t, code, 125, msg)
+	wantIn(t, msg, "masen: "+f.importSrc+": line 3: unknown variable ${masen.Foo}; known: ")
+	if len(f.calls()) != 0 || f.stopCalls != 0 {
+		t.Errorf("editor %q, stop %d", f.calls(), f.stopCalls)
+	}
+	f.wantNoProfile()
+
+	// A folder with '#' cannot be expanded into a plain value.
+	f = newImportFixture(t, "mounts:\n  ${masen.WorkingDirectory}: rw\n")
+	hash := filepath.Join(f.home, "a#b")
+	if err := os.Mkdir(hash, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	f.proj = hash
+	f.use(f.editor(`:`))
+	code, msg = f.simple("")
+	wantCode(t, code, 125, msg)
+	wantIn(t, msg, "line 2: cannot expand ${masen.WorkingDirectory}")
+	if len(f.calls()) != 0 {
+		t.Error("editor started")
+	}
+	f.wantNoProfile()
+}
+
+func TestImportFromURL(t *testing.T) {
+	f := newImportFixture(t, "")
+	f.importSrc = "https://example.test/t.yaml.tmpl"
+	var asked []string
+	f.readSource = func(src string) ([]byte, error) {
+		asked = append(asked, src)
+		return []byte(importTemplate), nil
+	}
+	f.use(f.editor(`cp "$f" '` + f.rec + `.seen'`))
+	code, msg := f.simple("y\n")
+	wantCode(t, code, 0, msg)
+	if len(asked) != 1 || asked[0] != f.importSrc {
+		t.Errorf("read %q", asked)
+	}
+	if got, _ := f.profileText(); got != f.importedText() {
+		t.Errorf("profile = %q", got)
+	}
+}
+
+func TestImportConflictKeepsCopy(t *testing.T) {
+	f := newImportFixture(t, importTemplate)
+	f.use(f.editor(`umask 077
+echo "# mine" >> "$f"
+mkdir -p "$(dirname "$PROFILE")" && printf '%s' 'allow:
+  - theirs.example
+' > "$PROFILE" && chmod 600 "$PROFILE"`))
+	code, msg := f.simple("")
+	wantCode(t, code, 125, msg)
+	ents := f.tmpEntries()
+	if len(ents) != 1 {
+		t.Fatalf("TMPDIR = %v; stderr %q", ents, msg)
+	}
+	copyPath := filepath.Join(f.tmp, ents[0], filepath.Base(f.profilePath))
+	wantIn(t, msg, "masen: "+f.profilePath+" changed while you were editing; your text is in "+copyPath)
+	if got, _ := f.profileText(); got != "allow:\n  - theirs.example\n" {
+		t.Errorf("profile = %q", got)
+	}
+	if b, _ := os.ReadFile(copyPath); !strings.HasSuffix(string(b), "# mine\n") {
+		t.Errorf("copy = %q", b)
+	}
+}

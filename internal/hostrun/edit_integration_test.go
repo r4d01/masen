@@ -3,6 +3,7 @@
 package hostrun
 
 import (
+	"errors"
 	"io"
 	"os"
 	"os/exec"
@@ -36,9 +37,17 @@ type editFixture struct {
 	// masen-edit- entries in TMPDIR at its last call.
 	stopCalls  int
 	leftAtStop []string
+
+	// importSrc, when set, makes exec run --import with it. readSource is
+	// what reads the source; the default fails the test.
+	importSrc  string
+	readSource func(string) ([]byte, error)
 }
 
 func (f *editFixture) exec(env editEnv) int {
+	if f.importSrc != "" {
+		return importWith(editConfig{Home: f.home, Cwd: f.proj}, f.importSrc, env)
+	}
 	return editWith(editConfig{Home: f.home, Cwd: f.proj}, env)
 }
 
@@ -49,6 +58,13 @@ func (f *editFixture) envFor(stdin, stdout, stderr *os.File, notify func(chan<- 
 		getenv: os.Getenv, lookPath: lookPathOrFail,
 		notify:     notify,
 		stopNotify: f.editStopNotify,
+		readSource: func(src string) ([]byte, error) {
+			if f.readSource == nil {
+				f.t.Errorf("readSource called for %q", src)
+				return nil, errors.New("unexpected read")
+			}
+			return f.readSource(src)
+		},
 	}
 }
 
