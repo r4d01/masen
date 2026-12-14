@@ -3,8 +3,10 @@ package hostrun
 import (
 	"bytes"
 	"errors"
+	"net"
 	"os"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"testing"
 
@@ -56,8 +58,14 @@ func newEnv(t *testing.T) *env {
 		checkVersion: func(_ string, n bool) error { e.overlay = append(e.overlay, n); return nil },
 		stdout:       e.out,
 		stderr:       e.errb,
-		run:          func(c runConfig) int { e.runs = append(e.runs, c); return 7 },
-		edit:         func(c editConfig) int { e.edits = append(e.edits, c); return 9 },
+		run: func(c runConfig) int {
+			e.runs = append(e.runs, c)
+			if c.Forward != nil {
+				c.Forward.Close()
+			}
+			return 7
+		},
+		edit: func(c editConfig) int { e.edits = append(e.edits, c); return 9 },
 		importProfile: func(c editConfig, src string) int {
 			e.imports = append(e.imports, c)
 			e.importSrcs = append(e.importSrcs, src)
@@ -108,7 +116,7 @@ func TestHelp(t *testing.T) {
 }
 
 func TestUsageErrors(t *testing.T) {
-	for _, args := range [][]string{{"--bogus", "x"}, {}, {"--mount", "", "x"}} {
+	for _, args := range [][]string{{"--bogus", "x"}, {}, {"--mount", "", "x"}, {"--port", "", "x"}} {
 		e := newEnv(t)
 		e.wantErr(t, e.main(args...), "usage: masen")
 	}
@@ -346,6 +354,8 @@ func TestExclusiveUsageErrors(t *testing.T) {
 		{[]string{"--import", "a", "--import", "b"}, "import"},
 		{[]string{"--import", "a", "--edit"}, "import"},
 		{[]string{"--edit", "--import", "a"}, "edit"},
+		{[]string{"--edit", "--port", "3000"}, "edit"},
+		{[]string{"--port=3000", "--import", "a.yaml.tmpl"}, "import"},
 	} {
 		e := newEnv(t)
 		e.wantErr(t, e.main(tt.args...), "masen: --"+tt.name+" takes no other option\nusage: masen")
@@ -424,5 +434,48 @@ func TestHelpListsCommands(t *testing.T) {
 				t.Errorf("stdout %q stderr %q", e.out, e.errb)
 			}
 		}
+	}
+}
+
+func freeTCPPort(t *testing.T) string {
+	t.Helper()
+	l, err := net.Listen("tcp4", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer l.Close()
+	return strconv.Itoa(l.Addr().(*net.TCPAddr).Port)
+}
+
+func TestPortsReachRun(t *testing.T) {
+	host := freeTCPPort(t)
+	e := newEnv(t)
+	e.profile(t, "ports:\n  - \"3000\"\n")
+	if c := e.main("--port", host+":4000", "true"); c != 7 {
+		t.Fatalf("exit = %d; stderr:\n%s", c, e.errb)
+	}
+	r := e.runs[0]
+	if len(r.Spec.Ports) != 2 || r.Spec.Ports[0].SandboxPort != 3000 || r.Spec.Ports[1].SandboxPort != 4000 {
+		t.Errorf("ports = %+v", r.Spec.Ports)
+	}
+	if r.Forward == nil {
+		t.Error("no forwarder")
+	}
+	if !strings.Contains(e.errb.String(), "Ports:") {
+		t.Errorf("summary lacks Ports:\n%s", e.errb)
+	}
+}
+
+func TestPortInUseFailsBeforeSummary(t *testing.T) {
+	l, err := net.Listen("tcp4", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer l.Close()
+	host := strconv.Itoa(l.Addr().(*net.TCPAddr).Port)
+	e := newEnv(t)
+	e.wantErr(t, e.main("--port", host+":3000", "true"), "address already in use")
+	if len(e.runs) != 0 || strings.Contains(e.errb.String(), "Profile:") {
+		t.Errorf("runs = %d; stderr:\n%s", len(e.runs), e.errb)
 	}
 }

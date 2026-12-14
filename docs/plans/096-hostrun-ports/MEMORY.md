@@ -1,10 +1,10 @@
 # 096-hostrun-ports: memory
 ## Current step
-2 (flags)
+6 (README)
 ## Done so far
-1: IPv6 test fix; TestIPv6Fallback PASSES (not skipped) on this host.
+1: IPv6 fix, TestIPv6Fallback PASSES. 2-5: flags, hostrun, run, tests done.
 ## Next steps
-Plan steps 2-7.
+Step 6 README, then 7 all scopes, DONE.md.
 ## Decisions made
 server and freePort helpers use net.JoinHostPort; skip only on EADDRNOTAVAIL.
 ## Open questions

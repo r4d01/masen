@@ -16,8 +16,8 @@ func TestToSummary(t *testing.T) {
 		{Method: "GET", Host: "a.example", Port: 80, Reason: "not allowed", Count: 3},
 		{Method: "CONNECT", Host: "b.example", Port: 443, Reason: "port", Count: 1},
 	}
-	got := toSummary(list, 7, 5)
-	if got.Others != 7 || got.Control != 5 {
+	got := toSummary(list, 7, 5, 2)
+	if got.Others != 7 || got.Control != 5 || got.Dropped != 2 {
 		t.Errorf("others = %d, control = %d", got.Others, got.Control)
 	}
 	if len(got.List) != 2 {
@@ -32,7 +32,7 @@ func TestToSummary(t *testing.T) {
 }
 
 func TestToSummaryEmpty(t *testing.T) {
-	got := toSummary(nil, 0, 0)
+	got := toSummary(nil, 0, 0, 0)
 	if len(got.List) != 0 || got.Others != 0 || got.Control != 0 {
 		t.Errorf("got %+v", got)
 	}

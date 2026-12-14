@@ -13,6 +13,7 @@ import (
 	"golang.org/x/term"
 
 	"github.com/r4d01/masen/internal/bwrap"
+	"github.com/r4d01/masen/internal/forward"
 	"github.com/r4d01/masen/internal/profile"
 	"github.com/r4d01/masen/internal/spec"
 	"github.com/r4d01/masen/internal/summary"
@@ -110,12 +111,14 @@ func main(args []string, d deps) int {
 	}
 
 	in := spec.Input{
-		CLI:     opts.mounts,
-		Allow:   res.Profile.Allow,
-		EnvKeys: res.Profile.Env,
-		Cwd:     cwd,
-		Env:     d.environ(),
-		Masen:   masen,
+		CLI:      opts.mounts,
+		Ports:    res.Profile.Ports,
+		CLIPorts: opts.ports,
+		Allow:    res.Profile.Allow,
+		EnvKeys:  res.Profile.Env,
+		Cwd:      cwd,
+		Env:      d.environ(),
+		Masen:    masen,
 	}
 	in.Profile = specMounts(res.Profile.Mounts)
 	sp, err := spec.Build(in)
@@ -145,10 +148,16 @@ func main(args []string, d deps) int {
 		return fail(err)
 	}
 
+	fwd, err := forward.Listen(sp.Ports)
+	if err != nil {
+		closeFiles(files)
+		return fail(err)
+	}
+
 	color := summary.UseColor(d.stderrIsTerminal, d.getenv("NO_COLOR"))
 	summary.Print(d.stderr, summary.Info{ProfilePath: res.Path, ProfileFound: res.Found, Spec: sp}, color)
 
-	return d.run(runConfig{Bwrap: bwrapPath, Argv: argv, Files: files, Spec: sp, Color: color})
+	return d.run(runConfig{Bwrap: bwrapPath, Argv: argv, Files: files, Forward: fwd, Spec: sp, Color: color})
 }
 
 // specMounts maps a profile's mounts to spec entries.
