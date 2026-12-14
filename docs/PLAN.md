@@ -2,22 +2,7 @@
 
 ## Open features
 
-### P1
-
-#### 090-readme-summary-example
-- **Status:** to do
-- **Depends on:** none
-- **Touches:** README.md
-- **Goal:** The README's summary example matches the real output: its `Profile:` line ends with a trailing space left over from the removed `(profileId …)` suffix.
-- **Acceptance criteria:**
-  - Line 82 of README.md (`Profile: /home/you/.config/masen/project-0123456789abcdef0123456789abcdef.yaml `) has no trailing space, as `summary.Print` prints it.
-  - `grep -n ' $' README.md` finds no other trailing space in a quoted output block, or each one found is removed too.
-  - No other change.
-- **Tests:** Lint, Unit (087's README test).
-- **Plan:**
-  1. Remove the trailing space on the `Profile:` line of the example output under *Usage*.
-  2. Run `grep -n ' $' README.md` and remove any other trailing space inside a quoted output block.
-  3. Run `go test ./internal/profile` (the README test) and the Lint scope.
+None.
 
 ## Decisions
 - **`go.mod` and `go.sum` are written once, by 001.** All three allowed modules are pinned up front, so no later feature edits these shared files. Later features must not run `go mod tidy` or change module versions. If one has to, it records this under *Deviations*. Because nothing imported them yet, 001 left the three `require` lines marked `// indirect`. The Planner checked on 2026-12-05, on 001's branch, that a package importing all three builds and vets without any change to `go.mod` or `go.sum` (`go.sum` already has the full module hashes), and that `go mod tidy` then only removes the `// indirect` comments. That cosmetic cleanup was done once, by 011-hostrun-cli: verified on `main` (0981c49), its `go.mod` change removes only the three comments, with no version, `go` line or `go.sum` change (011's `DONE.md` calls it "golang.org/x/term added", which is inaccurate: the module was already required). No later feature changes `go.mod` or `go.sum`.
@@ -217,6 +202,9 @@
 - **P3 (088, 089) verified on `main` (2026-12-14, at 70cf394; 089 merged in dec15a9, 088 in 70cf394).** Run by the Planner with go1.27.4: Lint (the architecture's command), Unit (`-count=1`), Integration (`-count=1`, `./internal/...`), End-to-end (`-count=1`, `./e2e`; the four `TestImport*` tests ran and none skipped), all pass; Vulnerabilities with go1.27.5: exit 0, only GO-2026-5024 (not called, accepted). 088 and 089 have no deviations and no follow-ups. 089's criteria are on `main`: the starter template by checkout path and raw URL, *Writing your own templates*, *Running coding agents* with `--import` instead of "save the block", the session comment, both credentials comments equal to the template's, the first line and moving a profile under *Profiles*, the threat-model entries (the starter's `GitHub CLI` part, *A moved folder*, *Imported text*) and the `--edit` literal-variable limitation. The `feature/088-e2e-import` and `feature/089-readme-templates` branches still exist and are ignored.
 - **The README read-through 089 skipped was done by the Planner (2026-12-14, at 70cf394).** Every `masen: …` line and every other quoted message in the README was compared with the code's format strings, and the `--import` and `--edit` messages also with the real binary (built with `CGO_ENABLED=0 -trimpath`, run in a temporary home): the usage errors, the four source and read refusals, the unknown variable, `already exists`, the import question with `n` and `y`, `saved`, `no changes`, `no profile for`, the editor not found and failing, the invalid text with `edit again?`, the refused folder, and the no-profile summary line. All match. The `overlay`, symlink, `dev`, refusal-fix and summary-note texts match their format strings. One mismatch: the `Profile:` line in the summary example ends with a trailing space, left from 085's removal of `(profileId …)`; the real output has none. It is cosmetic and fixed by 090.
 - **Release status after P3: `main` is releasable at 70cf394.** The hold since 085 (see *`main` is not releasable from the merge of 085 until 089 is verified*) is over: masen creates profiles with `--import`, every merged feature is verified, and the README matches `main` except 090's trailing space, which doesn't affect any user. Releasing before or after 090 is the user's choice. The usual conditions apply: a green CI run for the release commit (Race included) and a build with go1.27.5 or newer. Changelog notes for that release: (1) breaking: `--init`, `--create`, the menus, cloning, the built-in starters and the `profileId` field are removed, and a `profileId:` line is now an unknown field (085); (2) new: `masen --import <file or URL>` creates the current folder's profile from a `.yaml.tmpl` template, with the `${masen.WorkingDirectory}` and `${masen.ClaudeCodeEscapedWorkingDirectoryPath}` variables (083, 084, 086); (3) new: the starter template `templates/starter.yaml.tmpl` for Claude Code, Codex, git and GitHub CLI (087); (4) the summary line is `Profile: <path>`, and without a profile it points to `masen --import`; `--edit` without a profile says `create one with masen --import <file or URL>` (085); (5) the notes still pending from 068, 081 and 079 (see *Changelog notes pending for the next release*).
+- **090 is done by the user's own commit b3b7011, not by a Developer (2026-12-14).** The user removed the trailing space from the README's summary example directly on `main` (one line, no feature branch, no `DONE.md`). Verified on `main` at b3b7011: the diff changes only that line, `grep -n ' $' README.md` finds nothing, Lint and the `profile` (README test) and `summary` unit tests pass. The README now matches the code's output in every quoted message.
+- **No release now (user's decision, 2026-12-14).** `main` at b3b7011 would be releasable on the usual conditions (see *Release status after P3*); the changelog notes recorded there stay pending for whenever a release comes.
+- **The `feature/083-*` to `feature/089-*` branches are deleted** (reported by the coordinator, 2026-12-14; `git branch --list 'feature/*'` is empty). There are no open features.
 
 ## Closed features
 - 001-project-skeleton: done (merged in c18696d)
@@ -308,3 +296,4 @@
 - 086-hostrun-import: done (merged in 2fb0733; missing-value detection accepted, see *Decisions*)
 - 089-readme-templates: done (merged in dec15a9; the Planner's README read-through found one trailing space, fixed by 090)
 - 088-e2e-import: done (merged in 70cf394)
+- 090-readme-summary-example: done (fixed by the user's commit b3b7011 on `main`, no feature branch)
