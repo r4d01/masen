@@ -74,13 +74,15 @@ type MountEntry struct {
 
 // Input is everything Build needs.
 type Input struct {
-	Profile []MountEntry // mounts from the profile, in file order
-	CLI     []MountEntry // --mount entries
-	Allow   []string     // profile allow entries
-	EnvKeys []string     // profile env names
-	Cwd     string       // absolute, physical current folder
-	Env     []string     // host environment, KEY=VALUE
-	Masen   string       // path of the masen executable on the host
+	Profile  []MountEntry // mounts from the profile, in file order
+	CLI      []MountEntry // --mount entries
+	Ports    []string     // profile ports entries
+	CLIPorts []string     // --port entries
+	Allow    []string     // profile allow entries
+	EnvKeys  []string     // profile env names
+	Cwd      string       // absolute, physical current folder
+	Env      []string     // host environment, KEY=VALUE
+	Masen    string       // path of the masen executable on the host
 
 	fs fsys // tests only; nil means the real file system
 }
@@ -123,6 +125,7 @@ type EnvVar struct {
 type Spec struct {
 	Home   string
 	Mounts []Mount  // ordered: parents before children
+	Ports  []Port   // profile entries in file order, then --port entries
 	Env    []EnvVar // sorted by name
 	Unset  []string // profile env names that are not set on the host
 	Allow  AllowList

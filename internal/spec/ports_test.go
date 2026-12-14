@@ -1,0 +1,109 @@
+package spec
+
+import (
+	"slices"
+	"testing"
+)
+
+func TestParsePort(t *testing.T) {
+	ok := []struct {
+		entry      string
+		addr       string
+		host, port uint16
+		loopback   bool
+	}{
+		{"3000", "127.0.0.1", 3000, 3000, true},
+		{"8080:3000", "127.0.0.1", 8080, 3000, true},
+		{"80:8080", "127.0.0.1", 80, 8080, true},
+		{"127.0.0.2:3000:3000", "127.0.0.2", 3000, 3000, true},
+		{"0.0.0.0:8443:8443", "0.0.0.0", 8443, 8443, false},
+		{"192.168.1.5:80:8080", "192.168.1.5", 80, 8080, false},
+		{"[::1]:8080:3000", "::1", 8080, 3000, true},
+		{"[::]:8080:3000", "::", 8080, 3000, false},
+		{"[::ffff:127.0.0.1]:1:1024", "::ffff:127.0.0.1", 1, 1024, true},
+		{"65535:65535", "127.0.0.1", 65535, 65535, true},
+	}
+	for _, c := range ok {
+		p, err := ParsePort(c.entry)
+		if err != nil {
+			t.Errorf("%q: %v", c.entry, err)
+			continue
+		}
+		if p.Entry != c.entry || p.Addr.String() != c.addr || p.HostPort != c.host || p.SandboxPort != c.port || p.Loopback() != c.loopback {
+			t.Errorf("%q: got %+v loopback %v", c.entry, p, p.Loopback())
+		}
+	}
+	bad := []struct{ entry, want string }{
+		{"abc", `port "abc": not a port entry; write [ADDRESS:][HOSTPORT:]PORT, for example 8080:3000`},
+		{"", `port "": not a port entry; write [ADDRESS:][HOSTPORT:]PORT, for example 8080:3000`},
+		{":3000", `port ":3000": not a port entry; write [ADDRESS:][HOSTPORT:]PORT, for example 8080:3000`},
+		{"+3000", `port "+3000": not a port entry; write [ADDRESS:][HOSTPORT:]PORT, for example 8080:3000`},
+		{"[::1", `port "[::1": not a port entry; write [ADDRESS:][HOSTPORT:]PORT, for example 8080:3000`},
+		{"70000", `port "70000": 70000 is not a port number from 1 to 65535`},
+		{"0:3000", `port "0:3000": 0 is not a port number from 1 to 65535`},
+		{"localhost:8080:3000", `port "localhost:8080:3000": "localhost" is not an IP address; write 127.0.0.1 or [::1]`},
+		{"[::1%eth0]:1:3000", `port "[::1%eth0]:1:3000": "::1%eth0" is not an IP address; write 127.0.0.1 or [::1]`},
+		{"[127.0.0.1]:1:3000", `port "[127.0.0.1]:1:3000": "127.0.0.1" is not an IP address; write 127.0.0.1 or [::1]`},
+		{"::1:8080:3000", `port "::1:8080:3000": write an IPv6 address in brackets, for example [::1]:8080:3000`},
+		{"127.0.0.1::3000", `port "127.0.0.1::3000": give the host port, for example 127.0.0.1:3000:3000`},
+		{"[::1]:3000", `port "[::1]:3000": give the host port, for example [::1]:3000:3000`},
+		{"80", `port "80": programs in the sandbox cannot listen below 1024; let the program listen on 1024 or above and write HOSTPORT:PORT, for example 80:8080`},
+		{"3128", `port "3128": sandbox port 3128 is taken by masen's relay; let the program listen on another port`},
+		{"8080:3128", `port "8080:3128": sandbox port 3128 is taken by masen's relay; let the program listen on another port`},
+	}
+	for _, c := range bad {
+		_, err := ParsePort(c.entry)
+		if err == nil || err.Error() != c.want {
+			t.Errorf("%q: got %v, want %s", c.entry, err, c.want)
+		}
+	}
+}
+
+func TestPortsOrderAndDuplicates(t *testing.T) {
+	f := newFixture(t)
+	in := f.input()
+	in.Ports = []string{"3000", "8080:3000"}
+	in.CLIPorts = []string{"0.0.0.0:9000:9000"}
+	s, err := Build(in)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var got []string
+	for _, p := range s.Ports {
+		got = append(got, p.Entry+"/"+p.Origin.String())
+	}
+	want := []string{"3000/profile", "8080:3000/profile", "0.0.0.0:9000:9000/command line"}
+	if !slices.Equal(got, want) {
+		t.Errorf("ports %v, want %v", got, want)
+	}
+
+	dup := `port "127.0.0.1:3000:3000" (profile) and "0.0.0.0:3000:3000" (command line) both use host port 3000; remove one or choose another host port`
+	cases := []struct {
+		name         string
+		profile, cli []string
+		want         string
+	}{
+		{"profile and cli", []string{"127.0.0.1:3000:3000"}, []string{"0.0.0.0:3000:3000"}, dup},
+		{"profile twice", []string{"3000", "3000:4000"}, nil, `port "3000" (profile) and "3000:4000" (profile) both use host port 3000; remove one or choose another host port`},
+		{"cli twice", nil, []string{"3000", "[::1]:3000:5000"}, `port "3000" (command line) and "[::1]:3000:5000" (command line) both use host port 3000; remove one or choose another host port`},
+		{"bad entry", []string{"abc"}, nil, `port "abc": not a port entry; write [ADDRESS:][HOSTPORT:]PORT, for example 8080:3000`},
+	}
+	for _, c := range cases {
+		in := f.input()
+		in.Ports, in.CLIPorts = c.profile, c.cli
+		if _, err := Build(in); err == nil || err.Error() != c.want {
+			t.Errorf("Build %s: got %v, want %s", c.name, err, c.want)
+		}
+	}
+	// The same sandbox port on several host ports is fine.
+	if err := Check(nil, []string{"8080:3000", "8081:3000"}, nil, nil, "/home/u"); err != nil {
+		t.Error(err)
+	}
+	if err := Check(nil, []string{"127.0.0.1:3000:3000", "3000:4000"}, nil, nil, "/home/u"); err == nil ||
+		err.Error() != `port "127.0.0.1:3000:3000" (profile) and "3000:4000" (profile) both use host port 3000; remove one or choose another host port` {
+		t.Errorf("Check duplicate: %v", err)
+	}
+	if err := Check(nil, []string{"70000"}, nil, nil, "/home/u"); err == nil {
+		t.Error("Check accepted port 70000")
+	}
+}

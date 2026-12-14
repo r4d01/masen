@@ -48,3 +48,7 @@ env:
   # - OPENAI_API_KEY                           # instead of the credentials file
   # GitHub CLI (gh)
   # - GH_TOKEN                                 # instead of mounting ~/.config/gh/
+# Ports: expose a port that a program in the sandbox listens on, so that the
+# host can connect to it. [ADDRESS:][HOSTPORT:]PORT, quoted; see the README.
+# ports:
+#   - "3000"   # a dev server, at 127.0.0.1:3000 on the host

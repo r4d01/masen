@@ -56,7 +56,7 @@ func parseAndCheck(t *testing.T, text string) Profile {
 	for _, m := range p.Mounts {
 		mounts = append(mounts, spec.MountEntry{Path: m.Path, Mode: spec.Mode(m.Mode)})
 	}
-	if err := spec.Check(mounts, p.Allow, p.Env, testHome); err != nil {
+	if err := spec.Check(mounts, p.Ports, p.Allow, p.Env, testHome); err != nil {
 		t.Fatalf("spec.Check: %v", err)
 	}
 	return p
@@ -251,5 +251,31 @@ func TestImportTextWorkingDirectoryDecodes(t *testing.T) {
 				t.Errorf("comments do not hold the folder:\n%s", text)
 			}
 		})
+	}
+}
+
+func TestStarterTemplatePorts(t *testing.T) {
+	raw := string(readStarter(t))
+	if strings.Contains(raw, "\nports:") {
+		t.Error("template has an active ports key")
+	}
+	lines := strings.Split(raw, "\n")
+	start := slices.Index(lines, "# ports:")
+	if start < 0 || start < slices.Index(lines, "env:") {
+		t.Fatal("commented-out ports block missing after env:")
+	}
+	var block []string
+	for _, l := range lines[start:] {
+		if !strings.HasPrefix(l, "# ") && l != "#" {
+			break
+		}
+		block = append(block, strings.TrimPrefix(l, "# "))
+	}
+	p := parseAndCheck(t, strings.Join(block, "\n"))
+	if len(p.Ports) == 0 {
+		t.Error("uncommented block has no ports")
+	}
+	if got := parseAndCheck(t, importStarter(t, starterFolders[0])); len(got.Ports) != 0 {
+		t.Errorf("imported template has ports %v", got.Ports)
 	}
 }

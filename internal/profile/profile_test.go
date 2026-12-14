@@ -516,3 +516,23 @@ func TestRefusalMessage(t *testing.T) {
 		t.Error(e.Error())
 	}
 }
+
+func TestPortsDecode(t *testing.T) {
+	for _, text := range []string{
+		"ports: [\"3000\", \"8080:3000\"]\n",
+		"ports:\n  - 3000\n  - 8080:3000\n",
+	} {
+		p, err := Parse([]byte(text))
+		if err != nil {
+			t.Fatalf("%q: %v", text, err)
+		}
+		if len(p.Ports) != 2 || p.Ports[0] != "3000" || p.Ports[1] != "8080:3000" {
+			t.Errorf("%q: ports %q", text, p.Ports)
+		}
+	}
+	for _, text := range []string{"ports: {a: b}\n", "ports: [[3000]]\n", "ports: 3000\n", "ports: [{a: b}]\n"} {
+		if _, err := Parse([]byte(text)); err == nil {
+			t.Errorf("%q decoded", text)
+		}
+	}
+}
