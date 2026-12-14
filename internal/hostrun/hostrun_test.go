@@ -108,7 +108,7 @@ func TestHelp(t *testing.T) {
 }
 
 func TestUsageErrors(t *testing.T) {
-	for _, args := range [][]string{{"--bogus", "x"}, {}, {"--dry-run"}, {"--mount", "", "x"}} {
+	for _, args := range [][]string{{"--bogus", "x"}, {}, {"--mount", "", "x"}} {
 		e := newEnv(t)
 		e.wantErr(t, e.main(args...), "usage: masen")
 	}
@@ -116,7 +116,7 @@ func TestUsageErrors(t *testing.T) {
 
 func TestRunReceivesCheckedConfig(t *testing.T) {
 	e := newEnv(t)
-	if c := e.main("--dry-run=false", "true", "--dry-run"); c != 7 {
+	if c := e.main("true", "--mount"); c != 7 {
 		t.Fatalf("exit = %d; stderr:\n%s", c, e.errb)
 	}
 	if len(e.runs) != 1 {
@@ -126,7 +126,7 @@ func TestRunReceivesCheckedConfig(t *testing.T) {
 	if r.Bwrap != e.bwrap || r.Color {
 		t.Errorf("config = %+v", r)
 	}
-	if n := len(r.Argv); n < 2 || r.Argv[n-2] != "true" || r.Argv[n-1] != "--dry-run" {
+	if n := len(r.Argv); n < 2 || r.Argv[n-2] != "true" || r.Argv[n-1] != "--mount" {
 		t.Errorf("argv tail = %v", r.Argv)
 	}
 	if !strings.Contains(e.errb.String(), e.proj) || strings.Contains(e.errb.String(), "\x1b[") {
@@ -137,27 +137,10 @@ func TestRunReceivesCheckedConfig(t *testing.T) {
 	}
 }
 
-func TestDryRun(t *testing.T) {
-	e := newEnv(t)
-	if c := e.main("--dry-run", "true"); c != 0 {
-		t.Fatalf("exit = %d; stderr:\n%s", c, e.errb)
-	}
-	if len(e.runs) != 0 || e.out.Len() != 0 {
-		t.Error("dry run ran or wrote to stdout")
-	}
-	lines := strings.Split(strings.TrimSpace(e.errb.String()), "\n")
-	if last := lines[len(lines)-1]; !strings.HasPrefix(last, "bwrap ") {
-		t.Errorf("last line = %q", last)
-	}
-	if !strings.Contains(e.errb.String(), "masen") {
-		t.Error("no summary")
-	}
-}
-
-func TestDryRunRefusal(t *testing.T) {
+func TestRunRefusal(t *testing.T) {
 	e := newEnv(t)
 	e.d.physicalCwd = func() (string, error) { return e.home, nil }
-	e.wantErr(t, e.main("--dry-run", "true"), e.home, "project folder")
+	e.wantErr(t, e.main("true"), e.home, "project folder")
 }
 
 func TestMainFailEscapesError(t *testing.T) {
@@ -332,7 +315,7 @@ func TestBareIPv6Allow(t *testing.T) {
 func TestColor(t *testing.T) {
 	e := newEnv(t)
 	e.d.stderrIsTerminal = true
-	e.main("--dry-run", "true")
+	e.main("true")
 	if !strings.Contains(e.errb.String(), "\x1b[") {
 		t.Error("no colour on a terminal")
 	}
@@ -344,7 +327,7 @@ func TestColor(t *testing.T) {
 		}
 		return e.home
 	}
-	e.main("--dry-run", "true")
+	e.main("true")
 	if strings.Contains(e.errb.String(), "\x1b[") {
 		t.Error("colour with NO_COLOR")
 	}
@@ -355,10 +338,10 @@ func TestExclusiveUsageErrors(t *testing.T) {
 		args []string
 		name string
 	}{
-		{[]string{"--edit", "--mount", "x"}, "edit"}, {[]string{"--edit", "--dry-run"}, "edit"}, {[]string{"--edit", "--dry-run=false"}, "edit"},
+		{[]string{"--edit", "--mount", "x"}, "edit"},
 		{[]string{"--edit", "ls"}, "edit"},
 		{[]string{"--import", "a.yaml.tmpl", "ls"}, "import"},
-		{[]string{"--import=a.yaml.tmpl", "--dry-run"}, "import"},
+		{[]string{"--import=a.yaml.tmpl", "--mount=x"}, "import"},
 		{[]string{"--mount", "x", "--import", "a.yaml.tmpl"}, "import"},
 		{[]string{"--import", "a", "--import", "b"}, "import"},
 		{[]string{"--import", "a", "--edit"}, "import"},

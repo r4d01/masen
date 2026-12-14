@@ -1,6 +1,5 @@
 // Package bwrap turns a spec.Spec into the argument list of bubblewrap and
-// the extra file descriptors it needs, prints that list for --dry-run, and
-// checks bubblewrap's version and setuid bit. It imports only the standard
+// the extra file descriptors it needs, and checks bubblewrap's version and setuid bit. It imports only the standard
 // library and internal/spec.
 //
 // Descriptor 3 is reserved for the control channel, which the caller passes

@@ -1,5 +1,5 @@
 // Package hostrun is the host-side CLI: flag parsing, the checks that refuse
-// unsafe setups, the summary and --dry-run. The sandbox itself is started by
+// unsafe setups, and the summary. The sandbox itself is started by
 // run (run.go).
 package hostrun
 
@@ -148,13 +148,6 @@ func main(args []string, d deps) int {
 	color := summary.UseColor(d.stderrIsTerminal, d.getenv("NO_COLOR"))
 	summary.Print(d.stderr, summary.Info{ProfilePath: res.Path, ProfileFound: res.Found, Spec: sp}, color)
 
-	if opts.dryRun {
-		for _, f := range files {
-			f.Close()
-		}
-		fmt.Fprintln(d.stderr, bwrap.Shell(argv))
-		return 0
-	}
 	return d.run(runConfig{Bwrap: bwrapPath, Argv: argv, Files: files, Spec: sp, Color: color})
 }
 

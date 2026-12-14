@@ -33,9 +33,9 @@ func TestDeviceDevMode(t *testing.T) {
 			r := fsRunSh(t, e, opts, `echo x > "$HOME/devlink" && cat "$HOME/devlink" && echo ok`)
 			fsWantOK(t, r, "ok\n")
 
-			d := run(t, e, append(opts, "--dry-run", "true")...)
+			d := run(t, e, append(opts, "true")...)
 			if d.Code != 0 {
-				t.Fatalf("dry run: exit code %d\n%s", d.Code, d.Stderr)
+				t.Fatalf("summary run: exit code %d\n%s", d.Code, d.Stderr)
 			}
 			var line string
 			for _, l := range strings.Split(d.Stderr, "\n") {
@@ -134,18 +134,8 @@ func TestDeviceOverlayFIFO(t *testing.T) {
 	if err := unix.Mkfifo(fifo, 0o600); err != nil {
 		t.Fatal(err)
 	}
-	for _, dry := range []bool{false, true} {
-		name := "run"
-		args := []string{"--mount", fifo + ":overlay"}
-		if dry {
-			name = "dry-run"
-			args = append(args, "--dry-run")
-		}
-		t.Run(name, func(t *testing.T) {
-			r := run(t, e, append(args, "true")...)
-			fsWantRefused(t, r, fifo, "overlay needs a regular file or a folder", "a FIFO", "use ro, rw or hide")
-		})
-	}
+	r := run(t, e, "--mount", fifo+":overlay", "true")
+	fsWantRefused(t, r, fifo, "overlay needs a regular file or a folder", "a FIFO", "use ro, rw or hide")
 }
 
 func TestDeviceDevListComplete(t *testing.T) {

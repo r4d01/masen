@@ -6,19 +6,6 @@ import (
 	"testing"
 )
 
-func TestShell(t *testing.T) {
-	argv := []string{"--clearenv", "--setenv", "A", "it's here", "--ro-bind-data", "4", "/etc/ssh/ssh_config",
-		"--setenv", "V", "--bind-data", "--tmpfs", "/tmp", "--chdir", "/my dir",
-		"/run/masen/masen", "__init", "--", "echo", "", "$HOME", "--bind-data", "9"}
-	got := Shell(argv)
-	want := `bwrap --clearenv --setenv A 'it'\''s here' --ro-bind-data <fd 4> /etc/ssh/ssh_config ` +
-		`--setenv V --bind-data --tmpfs /tmp --chdir '/my dir' ` +
-		`/run/masen/masen __init -- echo '' '$HOME' --bind-data 9`
-	if got != want {
-		t.Fatalf("got\n%s\nwant\n%s", got, want)
-	}
-}
-
 func TestParseBwrapVersion(t *testing.T) {
 	for in, want := range map[string]version{
 		"bubblewrap 0.11.0\n":   {0, 11, 0},

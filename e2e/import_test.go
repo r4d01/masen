@@ -104,18 +104,18 @@ func TestImportStarter(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	d := run(t, e, "--dry-run", "true")
+	d := run(t, e, "true")
 	if d.Code != 125 || !strings.Contains(d.Stderr, claudeName(e.Project)) || !strings.Contains(d.Stderr, "mkdir -p") {
-		t.Errorf("dry run without the session folder: exit %d, stderr %q", d.Code, d.Stderr)
+		t.Errorf("run without the session folder: exit %d, stderr %q", d.Code, d.Stderr)
 	}
 
 	needOverlay(t)
 	if err := os.MkdirAll(filepath.Join(e.Home, session), 0o700); err != nil {
 		t.Fatal(err)
 	}
-	d = run(t, e, "--dry-run", "true")
+	d = run(t, e, "true")
 	if d.Code != 0 {
-		t.Fatalf("dry run: exit %d, stderr %q", d.Code, d.Stderr)
+		t.Fatalf("run: exit %d, stderr %q", d.Code, d.Stderr)
 	}
 	for _, h := range []string{"api.anthropic.com", "api.openai.com", "github.com", "api.github.com"} {
 		if !strings.Contains(d.Stderr, h) {
@@ -158,7 +158,7 @@ func TestImportRefusals(t *testing.T) {
 		want string
 	}{
 		{"home", true, []string{"--import", "x.yaml.tmpl"}, "masen does not run in "},
-		{"other option", false, []string{"--import", "x.yaml.tmpl", "--dry-run"}, "--import takes no other option"},
+		{"other option", false, []string{"--import", "x.yaml.tmpl", "--mount", "~/x"}, "--import takes no other option"},
 		{"http", false, []string{"--import", "http://127.0.0.1:9/x.yaml.tmpl"}, "--import takes a local file or an https:// URL"},
 	}
 	for _, c := range cases {

@@ -9,7 +9,7 @@ import (
 )
 
 func TestNoProfile(t *testing.T) {
-	for _, args := range [][]string{{"--dry-run", "true"}, {"true"}} {
+	for _, args := range [][]string{{"true"}} {
 		t.Run(strings.Join(args, " "), func(t *testing.T) {
 			e := newEnv(t)
 			if err := os.RemoveAll(e.Profile); err != nil {

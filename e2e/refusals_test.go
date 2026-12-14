@@ -267,7 +267,7 @@ func TestRefFIFOProfile(t *testing.T) {
 				t.Fatal(err)
 			}
 			before := listing(t, e.Home)
-			r := run(t, e, append([]string{"--dry-run"}, args...)...)
+			r := run(t, e, args...)
 			refWantRefused(t, r, path, "not a regular file", "replace it with a regular file")
 			sameListing(t, e.Home, before)
 		})
