@@ -31,11 +31,17 @@ func relayConn(c net.Conn, sb *control.Sandbox) {
 		c.Close()
 		return
 	}
+	join(c, peer)
+}
+
+// join copies both ways between a and b with half-close and closes both when
+// each direction has finished.
+func join(a, b net.Conn) {
 	done := make(chan struct{}, 2)
 	pipe := func(dst, src net.Conn) {
 		// A copy error means one side went away. Unlike a proxy that closes
 		// both ends on error, this half-closes dst and lets the other
-		// direction finish on its own; relayConn closes both at the end.
+		// direction finish on its own; join closes both at the end.
 		_, _ = io.Copy(dst, src)
 		if cw, ok := dst.(closeWriter); ok {
 			_ = cw.CloseWrite() // the peer may already be closed
@@ -44,10 +50,10 @@ func relayConn(c net.Conn, sb *control.Sandbox) {
 		}
 		done <- struct{}{}
 	}
-	go pipe(peer, c)
-	go pipe(c, peer)
+	go pipe(a, b)
+	go pipe(b, a)
 	<-done
 	<-done
-	c.Close()
-	peer.Close()
+	a.Close()
+	b.Close()
 }

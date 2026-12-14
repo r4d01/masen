@@ -8,6 +8,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"syscall"
 	"testing"
@@ -422,4 +423,70 @@ func itoa(n int) string {
 		s = string(rune('0'+n%10)) + s
 	}
 	return s
+}
+
+// inboundPair returns the host's end of a stream socketpair and the
+// control.Inbound for the sandbox's end.
+func inboundPair(t *testing.T, port int) (net.Conn, control.Inbound) {
+	t.Helper()
+	fds, err := unix.Socketpair(unix.AF_UNIX, unix.SOCK_STREAM|unix.SOCK_CLOEXEC, 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	hf := os.NewFile(uintptr(fds[0]), "host")
+	host, err := net.FileConn(hf)
+	hf.Close()
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { host.Close() })
+	return host, control.Inbound{Port: uint16(port), Conn: os.NewFile(uintptr(fds[1]), "sandbox")}
+}
+
+// echoOnce accepts one connection on l and replies "echo:" plus what it read.
+func echoOnce(l net.Listener) {
+	c, err := l.Accept()
+	if err != nil {
+		return
+	}
+	defer c.Close()
+	b, _ := io.ReadAll(c)
+	c.Write(append([]byte("echo:"), b...))
+}
+
+func testServeInbound(t *testing.T, network, addr string) {
+	l, err := net.Listen(network, addr)
+	if err != nil {
+		t.Skipf("cannot listen on %s: %v", addr, err)
+	}
+	defer l.Close()
+	go echoOnce(l)
+	host, in := inboundPair(t, l.Addr().(*net.TCPAddr).Port)
+	go ServeInbound(in)
+	host.SetDeadline(time.Now().Add(5 * time.Second))
+	if _, err := host.Write([]byte("hi")); err != nil {
+		t.Fatal(err)
+	}
+	host.(*net.UnixConn).CloseWrite()
+	got, err := io.ReadAll(host)
+	if err != nil || string(got) != "echo:hi" {
+		t.Fatalf("got %q, %v", got, err)
+	}
+}
+
+func TestServeInboundIPv4(t *testing.T) { testServeInbound(t, "tcp4", "127.0.0.1:0") }
+
+// With nothing on 127.0.0.1 for the port, the connection falls back to ::1.
+func TestServeInboundIPv6Fallback(t *testing.T) { testServeInbound(t, "tcp6", "[::1]:0") }
+
+func TestServeInboundNothingListening(t *testing.T) {
+	port := freeAddr(t)
+	_, p, _ := net.SplitHostPort(port)
+	n, _ := strconv.Atoi(p)
+	host, in := inboundPair(t, n)
+	go ServeInbound(in)
+	host.SetDeadline(time.Now().Add(5 * time.Second))
+	if b, err := io.ReadAll(host); err != nil || len(b) != 0 {
+		t.Fatalf("got %q, %v; want a closed socket", b, err)
+	}
 }

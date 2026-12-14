@@ -56,6 +56,14 @@ func (l *Listener) SendSignal(sig unix.Signal) error {
 	return err
 }
 
+// SendInbound hands the sandbox one inbound connection for in.Port. It sends
+// a duplicate of in.Conn, so the caller still owns and closes in.Conn. It is
+// safe to call from several goroutines: each message is one sendmsg.
+func (l *Listener) SendInbound(in Inbound) error {
+	_, _, err := l.conn.WriteMsgUnix(encodeInbound(in.Port), unix.UnixRights(int(in.Conn.Fd())), nil)
+	return err
+}
+
 // Accept returns the next connection the sandbox sent.
 func (l *Listener) Accept() (net.Conn, error) {
 	select {

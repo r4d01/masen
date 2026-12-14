@@ -57,19 +57,24 @@ func (s *Sandbox) SendStarted() error {
 	return err
 }
 
-// RecvSignal waits for a signal from the host. It returns an error when the
+// Recv waits for the next message from the host: a signal or an inbound
+// connection. Descriptors arrive close-on-exec. It returns an error when the
 // channel closes or sends something malformed.
-func (s *Sandbox) RecvSignal() (unix.Signal, error) {
+func (s *Sandbox) Recv() (Message, error) {
 	buf := make([]byte, readBuf)
 	oob := make([]byte, unix.CmsgSpace(4))
 	n, oobn, flags, _, err := s.conn.ReadMsgUnix(buf, oob)
 	if err != nil {
-		return 0, err
+		return Message{}, err
 	}
 	fds := parseFDs(oob[:oobn])
-	closeFDs(fds)
-	if len(fds) != 0 || flags&(unix.MSG_CTRUNC|unix.MSG_TRUNC) != 0 {
-		return 0, errMalformed
+	if flags&(unix.MSG_CTRUNC|unix.MSG_TRUNC) != 0 {
+		closeFDs(fds)
+		return Message{}, errMalformed
 	}
-	return decodeSignal(buf[:n])
+	msg, err := decodeSandbox(buf[:n], fds)
+	if err != nil {
+		closeFDs(fds)
+	}
+	return msg, err
 }
