@@ -2,7 +2,138 @@
 
 ## Open features
 
-None.
+### P1
+
+#### 083-source
+- **Status:** to do
+- **Depends on:** none
+- **Touches:** internal/source/ (new: source.go, source_test.go, source_integration_test.go)
+- **Goal:** The new package `internal/source` checks an `--import` source's name and reads a local template file or fetches an `https://` URL once, within 1 MiB and 30 seconds. It knows nothing about profiles, YAML or variables.
+- **Acceptance criteria:**
+  - `Check(src string) error` and `type Reader struct { Transport http.RoundTripper; Timeout time.Duration }` with `Read(src string) ([]byte, error)`, exactly as in the architecture (*`internal/source`*). The zero `Reader` is the production setting.
+  - `Check` refuses a source containing `://` that isn't `https` (any case) with a host: `--import takes a local file or an https:// URL, not <src>`; and a name (a path's base name, a URL's path without query and fragment) not ending in `.yaml.tmpl`: `<src> is not a profile template: --import takes a .yaml.tmpl file`. A local path is taken as given (no `~` expansion). The error texts carry no `masen: ` prefix and are not escaped (`hostrun` does both).
+  - `Read` calls `Check` first. A local file is opened with `O_RDONLY|O_NONBLOCK|O_NOCTTY|O_CLOEXEC` and must be a regular file by `fstat` (symlinks followed, no owner or mode checks), so a FIFO never blocks and a device is never read.
+  - A URL is one `GET` with a client built per call: `Transport` nil means `http.DefaultTransport`; `Timeout` zero means 30 seconds; a redirect is followed only to an `https://` URL and at most 10 times, otherwise `redirect to <url> refused: --import fetches only https:// URLs`; only status 200 is accepted (`HTTP 404 Not Found`); no cookies, credentials or extra headers.
+  - Files and downloads are read through `io.LimitReader` with one byte more than 1 MiB; more fails with `larger than 1 MiB`.
+  - Errors name the problem, not the source: the `*url.Error` wrapper (`Get "https://…": …`) is removed before returning.
+  - Unit and integration tests cover every `source.Check` and `source.Reader` case in the architecture's Unit and Integration scopes, including the FIFO with a 5-second limit and the zero `Reader` using `http.DefaultTransport` (checked by identity, no network).
+  - No change outside `internal/source/`; no new module; nothing imports the package yet.
+- **Tests:** Lint, Unit, Integration, Vulnerabilities.
+- **Plan:**
+  1. source.go: the package comment (what it does, that it knows nothing of profiles); an unexported `maxSize = 1 << 20` with a comment that it is the profile size limit, because a bigger template could never be saved; `Check`; `Reader`, `Read`, and small unexported helpers `readFile(path)`, `fetch(url)`, `readLimited(io.Reader)`, and `client()` (the per-call `*http.Client`, so the zero-`Reader` test can check `client().Transport == http.DefaultTransport`).
+  2. `Check`: `strings.Contains(src, "://")` decides URL or path. URL: `url.Parse`, `strings.EqualFold(u.Scheme, "https")`, `u.Host != ""`, suffix on `u.Path`. Path: suffix on `filepath.Base(src)`.
+  3. `readFile`: `unix.Open` with the flags, `os.NewFile`, `Stat`, refuse anything but a regular file (`not a regular file`), then `readLimited`.
+  4. `fetch`: `CheckRedirect` returns the refusal for a non-`https` scheme and `stopped after 10 redirects` when `len(via) >= 10`; `Get`; close the body; status check against `http.StatusOK` with `resp.Status`; `readLimited(resp.Body)`. Unwrap `*url.Error` with `errors.As` and return its `Err`.
+  5. source_test.go (unit, table-driven): the `Check` cases of the Unit scope.
+  6. source_integration_test.go (`//go:build integration`): `httptest.NewTLSServer`, `Reader{Transport: srv.Client().Transport, Timeout: <short>}`; the Integration-scope cases (200, 404, 500, redirect to `https://`, redirect to `http://` naming the target, 11 redirects, exactly 1 MiB and one byte more, a stalling handler hitting the short timeout, a query string, a local file, a symlink to one, a FIFO in a goroutine with a 5-second limit, a folder, the zero `Reader`'s transport).
+
+#### 084-profile-import-text
+- **Status:** to do
+- **Depends on:** none
+- **Touches:** internal/profile/import.go, internal/profile/import_test.go (both new)
+- **Goal:** `profile.ImportText` turns a template into the text the editor shows: the first line `# masen profile for <folder>`, then the template with every `${masen.<Name>}` expanded, and nothing else changed.
+- **Acceptance criteria:**
+  - `ImportText(template []byte, physicalCwd string) ([]byte, error)` as in the architecture (*Import text* under `internal/profile`): the syntax (`${masen.`, a name, `}` on one line; scanned once, left to right, comments included; an inserted value never scanned again; no escape, no nesting), the two names (case-sensitive), and the errors with the template's 1-based line number:
+    - `line N: unknown variable ${masen.<Name>}; known: ${masen.WorkingDirectory}, ${masen.ClaudeCodeEscapedWorkingDirectoryPath}`
+    - `line N: ${masen. is not closed with } on the same line`
+    - `--import does not work in <folder>: its path contains a control character; rename the folder` (any `unicode.IsControl` rune, checked before any variable, for every template)
+    - `line N: cannot expand ${masen.WorkingDirectory}: the folder path contains "<c>", which YAML can read differently; rename the folder or use a template without ${masen.WorkingDirectory}` for a folder with any of `"`, `'`, `\`, `#`, `:`, `,`, `[`, `]`, `{`, `}`, only where that variable is used.
+  - The Claude name is the physical path with every rune that isn't an ASCII letter or digit replaced by one `-`, in one small unexported function.
+  - Unit tests cover the `ImportText` and Claude-name cases of the Unit scope as exact text comparisons. The cases that decode the result with `Parse` are not in this feature: they go to 087 (see *Decisions*), because `Parse` still requires `profileId` until 085 is merged.
+  - import.go uses nothing from template.go, starter.go or clone.go (085 deletes them: for example not `header` or `claudeProject`), and import_test.go uses no helper from template_test.go, starter_test.go or clone_test.go (for example not `specCheck`). Helpers from profile_test.go may be used.
+  - No other file changes; nothing calls `ImportText` yet.
+- **Tests:** Lint, Unit.
+- **Plan:**
+  1. import.go: a short file comment stating the rule (two changes only: the first line and the variables; the text isn't parsed here, the save checks it). Constants for the prefix `${masen.` and the two names; a `knownVariables` string used in the unknown-variable message.
+  2. `ImportText`: refuse a control character in `physicalCwd`; write the first line; walk the template line by line (`bytes.SplitAfter(template, []byte("\n"))`, counting lines); in each line, copy text up to the next `${masen.`, find the next `}` in the rest of that line, look up the name, append the value, continue after the `}`.
+  3. `WorkingDirectory`: refuse when `strings.IndexAny(physicalCwd, ...)` finds a punctuation character, naming it; otherwise the path. `ClaudeCodeEscapedWorkingDirectoryPath`: the Claude name.
+  4. import_test.go: table-driven cases for the first line, a template without variables unchanged, both variables in keys, values, quoted values and comments and several on one line, a value holding `${masen.` text not rescanned (if no folder can produce such a value through `ImportText`, because `{` and `}` are refused for `${masen.WorkingDirectory}`, test the unexported expansion step directly), the texts left alone (`${HOME}`, `$masen.X`, `${ masen.X}`, `${MASEN.X}`), wrong case, unknown name with line number, `${masen.${masen.WorkingDirectory}}`, unclosed variable, control characters (newline, carriage return, tab), each punctuation character refused only with `${masen.WorkingDirectory}` and accepted with a template using only the Claude variable, and the Claude-name examples.
+
+#### 085-remove-init-create
+- **Status:** to do
+- **Depends on:** none
+- **Touches:** internal/hostrun/ (flags.go, flags_test.go, hostrun.go, hostrun_test.go, session.go, edit.go, edit_test.go, edit_integration_test.go, run_integration_test.go; deletes init.go, init_test.go, init_integration_test.go, create.go, create_test.go, create_integration_test.go), internal/menu/ (deleted), internal/profile/ (profile.go, profile_test.go, load.go, edit.go, edit_test.go; deletes clone.go, clone_test.go, starter.go, starter_test.go, template.go, template_test.go), internal/summary/summary.go, internal/summary/summary_test.go, e2e/ (harness_test.go, edit_test.go, refusals_test.go, noprofile_test.go; deletes init_test.go, create_test.go, starters_test.go), README.md
+- **Goal:** Remove `--init`, `--create`, the menus, cloning, the built-in starters and the empty template, and the `profileId` field, together with every test, message and README note that exists only for them. `--edit` stays as it is, except its message without a profile.
+- **Acceptance criteria:**
+  - `--init` and `--create` are ordinary unknown options: usage error, usage text, exit 125. The usage text and its option list name only the run line and `masen --edit`; `--edit` keeps its rules (`--edit takes no other option`, the refused folders).
+  - `internal/menu` is deleted, and nothing in the module refers to it. `editEnv` has no `menu` and no `isTerminal` field; `deps` has no `initProfile` or `create` field.
+  - `internal/profile` has no clone, starter or template code (`Candidates`, `CloneText`, `Starters`, `StarterText`, `Template` and their types are gone with their files).
+  - `Profile` has no `ID`, `IDLine` or `IDComment`; `ErrNoProfileID`, `errIDLine` and `findID` are gone; `Load` has no `profileId` refusal and `checkText` in session.go no `profileId` message. A `profileId:` line is an ordinary unknown field: the decoder's error naming the line and the field, with no special text anywhere.
+  - Summary: `summary.Info` has no `ProfileID`. With a profile the line is `Profile: <path>`; without one `Profile: none for this folder, using the defaults; masen --import <file or URL> creates <path>`.
+  - `--edit` without a profile prints `masen: no profile for <folder>; create one with masen --import <file or URL>` and exits 125.
+  - session.go keeps only the existing-profile flow: no `fromTemplate`, `fromStarters` or `fromClone` origins, no `save it unchanged?` question, no `starterRows` or `startingLine`. An unchanged text prints `masen: no changes, <path> not saved` and exits 0. The session loop stays one place that 086 can extend with an import flow; whether the `origin` type survives with one value or is removed is the Developer's choice (the simpler one).
+  - Deleted because they only check removed behaviour: e2e `TestRefProfileOption`, `TestRefOtherFilesNotRead`, `TestRefNoProfileID`, `TestProfileIDInSummary`; hostrun `TestProfileOptionRefused`, `TestProfileWithoutID`, `TestSummaryProfileID`, the `--profile` cases in `TestUsageErrors` and `TestParseFlagsErrors`, `TestStarterRows`, `TestStartingLine`, `TestEditRemovingProfileIDMessage`; the legacy `claude.yaml` fixtures and the tests built on them in profile_test.go and edit_test.go. No new test checks that a removed option, field or behaviour is gone.
+  - The `--edit` editor-mechanics integration cases that ran through `--init` (`newInitFixture`) run through `--edit` on an existing profile, so the cases of the Integration scope's `--edit` item are still covered. Cases that exist only for creating a profile (template, starters, clone, overwrite question, terminal requirement, `save it unchanged?`) are deleted; 086 adds the `--import` ones.
+  - Every fixture, e2e profile (the harness's included) and README example is written without `profileId`. e2e `TestEditNewDefaultProfile` writes the profile itself instead of running `--create`, and the e2e `--edit` tests expect the new message.
+  - README: no mention of `--init`, `--create`, cloning, menus, built-in starting profiles, the empty template or `profileId`; no migration note, no "(it used to)" and no other note about older versions or removed options. The quoted usage, option table, summary lines, the `--edit` message and the exit-code text match the code. The four agent ```` ```yaml ```` blocks lose only their `profileId:` line (087 compares them with the starter template); the paragraph saying the built-in starting profiles hold the same entries is removed. The README doesn't describe `--import` yet beyond quoting the two messages that name it (086 and 089 document it).
+  - `grep -rn -i 'profileid\|--init\|--create\|internal/menu' --include=*.go . README.md` finds nothing (`docs/` excluded).
+  - No change to `go.mod`, `go.sum`, `cmd/masen` or CI.
+- **Tests:** Lint, Unit, Integration, End-to-end, Vulnerabilities.
+- **Plan:**
+  1. Delete the files listed under *Touches* as deleted, and `internal/menu/`.
+  2. profile: drop the `profileId` field, `IDLine`, `IDComment`, `ErrNoProfileID`, `errIDLine` and `findID` from profile.go and the refusal from load.go; fix doc comments in load.go and edit.go that mention `profileId`, `--init` or `--create`. Remove `profileId` lines from fixtures in profile_test.go and edit_test.go, and the `claude.yaml` cases.
+  3. summary: remove `ProfileID`, print `Profile: <path>`, change the no-profile line; update summary_test.go.
+  4. hostrun: flags.go (remove `init` and `create`; the exclusivity loop checks only `edit`, keeping its current wording; usage text), hostrun.go (dispatch, `deps`, the refused-folder branch for `--edit` only, `summary.Info` without `ProfileID`), edit.go (the message; the `editConfig` comment), session.go (origins, the starter helpers, `menu` and `isTerminal` in `editEnv`, the `profileId` branch in `checkText`). Keep `askLine` and `yes` (the `edit again?` prompt uses them); `yesNo` lost its last other caller (`cloneAnswer`), so `yes` checks `y`/`yes` itself and `yesNo` goes. Delete every other helper left without a caller.
+  5. hostrun tests: `TestYes` moves from the deleted init_test.go to edit_test.go; flags_test.go and hostrun_test.go (the cases above, `--init`/`--create` cases of the exclusivity, refused-folder and help tests); edit_integration_test.go (remove `menu` fields and `pick`, `newInitFixture`, `starterEditor`, `claudeIndex`; move the mechanics cases to existing profiles; drop `profileId` from fixtures); run_integration_test.go (fixture).
+  6. e2e: harness_test.go writes the YAML as given (no `profileId` line first); refusals_test.go (delete the three tests; replace the `profileId: x` placeholder bodies with another valid profile text); noprofile_test.go; edit_test.go (`editYAML`, the editor scripts, the new message, `TestEditNewDefaultProfile` without `--create`). Check that no helper the remaining files use lived in the deleted files.
+  7. README: rewrite *Usage* (synopsis, option table, the exclusivity sentence, the summary example line), *Creating and editing profiles* (keep only `--edit`, renamed to fit, with its message and exit codes), *Running coding agents* (blocks without `profileId`, the starters paragraph gone), *Exit codes*, *Profiles* (no `profileId` bullet or schema line, no migration note), *Default view*, *Devices* and *Threat model* sentences naming `--init`, `--create` or clones.
+  8. Run the grep from the criteria and all five test scopes.
+
+### P2
+
+#### 086-hostrun-import
+- **Status:** to do
+- **Depends on:** 083-source, 084-profile-import-text, 085-remove-init-create
+- **Touches:** internal/hostrun/ (flags.go, flags_test.go, hostrun.go, hostrun_test.go, session.go, new import.go, edit_test.go, edit_integration_test.go, new import_integration_test.go), README.md
+- **Goal:** `masen --import <source>` creates the current folder's profile from a `.yaml.tmpl` template (local path or `https://` URL) through the editor flow shared with `--edit`, and the README documents the command and its messages.
+- **Acceptance criteria:**
+  - Flags as in the architecture: `--import SOURCE` (also `--import=SOURCE`) stands alone like `--edit`; any other option, a second `--import` or a program is `masen: --import takes no other option` (the first of `--import`/`--edit` on the command line names the message); `--import ""` and a missing value are `masen: --import needs a template file or URL`; `-h` wins; `masen ls --import x` runs `ls`. Usage text with the `masen --import FILE.yaml.tmpl|https://URL.yaml.tmpl` line and an option-list entry.
+  - Steps 1 to 9 of *Importing and editing profiles* under `internal/hostrun`, in that order, for `--import`: refused folders; `source.Check` before anything is read; `profile.ReadForEdit` checks; `<path> already exists; edit it with masen --edit, or remove it to import again` (125, the source never read, the editor never started); the source read once (`cannot read <src>: <reason>; <path> not created`); `profile.ImportText` (`masen: <src>: <error>`, escaped); signals at their default until the text is ready, then caught as for `--edit`; the editing copy, editor, checks and save shared with `--edit` in session.go.
+  - An unchanged text asks `Imported profile has not been modified. Do you want to use it anyway? [y/N] `: `y`/`yes` (any case) continue to the checks and the save; anything else and end of input print `masen: no changes, <path> not saved`, exit 0, nothing created; a signal aborts with 125. The comparison is always with the imported text, also after an `edit again?` reopen.
+  - A new profile is saved through `profile.Save` (0600, missing folders 0700); a profile that appeared meanwhile is a conflict that keeps the copy and is never written over.
+  - `editEnv` gets `readSource func(src string) ([]byte, error)`, production `source.Reader{}.Read`.
+  - Unit tests: the flag cases and the two prompts' answer parsing from the Unit scope. Integration tests: every `--import` case of the Integration scope.
+  - README: the synopsis and option table; a section on creating a profile with `masen --import` (a local `.yaml.tmpl` file and an `https://` URL as generic examples; only templates, never a saved profile; only `https://`, also for redirects; 1 MiB and 30 seconds; `HTTPS_PROXY` honoured; refused where a run is refused and when a profile exists; the two variables and their syntax; the folders refused; the first line; that nothing else changes; the question; editor and save as for `--edit`; exit codes; inside the sandbox), quoting every new message exactly as the code prints it.
+- **Tests:** Lint, Unit, Integration, End-to-end, Vulnerabilities.
+
+#### 087-starter-template
+- **Status:** to do
+- **Depends on:** 084-profile-import-text, 085-remove-init-create
+- **Touches:** templates/starter.yaml.tmpl (new), internal/profile/starter_template_test.go (new)
+- **Goal:** The starter template for Claude Code, Codex, git and GitHub CLI exists as a file in the repository, and unit tests keep it valid and equal to the README examples; the same test file adds the `ImportText` cases that decode the result with `Parse`.
+- **Acceptance criteria:**
+  - `templates/starter.yaml.tmpl` has the shape, content and rules of *The starter template* in the architecture: one `mounts:`, `allow:` and `env:`, the four parts in alphabetical order with their opening comments, repeated values as `(listed under …)` comments, a trailing comment on every active line, `adapt` marks, the opening `UNVERIFIED` comment, only `~/` paths, no `dev`, no secrets, only `${masen.ClaudeCodeEscapedWorkingDirectoryPath}` and no `${masen.` in comments.
+  - Its entries are those of the README's four agent blocks as they are on `main` after 085; README.md is not changed. The comment texts may be taken from the starters deleted by 085 (`git show <085's parent>:internal/profile/starter.go`).
+  - starter_template_test.go covers the starter-template and README items of the Unit scope (reading `../../templates/starter.yaml.tmpl` and `../../README.md`, imported for the listed folders, `Parse` and `spec.Check`, the README markers failing with a message naming the section), and the `ImportText` cases moved from 084: for folders with spaces, `_`, `.`, `-`, `+`, `@` and non-ASCII characters, a template using `${masen.WorkingDirectory}` as a plain key, in a double-quoted and a single-quoted value and in a comment decodes with `Parse` to that folder in each place.
+  - The test defines its own `spec.Check` call; it uses no helper from files 085 deleted.
+- **Tests:** Lint, Unit.
+
+### P3
+
+#### 088-e2e-import
+- **Status:** to do
+- **Depends on:** 086-hostrun-import, 087-starter-template
+- **Touches:** e2e/import_test.go (new)
+- **Goal:** End-to-end tests for `--import` with the built binary.
+- **Acceptance criteria:**
+  - The `--import` item of the End-to-end scope: the starter template from the checkout answered `y` (0600 profile in a 0700 `~/.config/masen/`, first line naming the folder, session line with the folder's Claude name, `masen --dry-run true` showing the starter's hosts once its mount paths exist in the temporary home, and exit 125 naming the missing session folder with the `mkdir -p` fix when it doesn't); a second `--import` exits 125 with the file unchanged; answered `n`, nothing created; refused in the temporary home; `--import x.yaml.tmpl --dry-run` exits 125; an `http://` URL exits 125 without network access.
+  - The in-sandbox case: with no profile mount, `--import` of a template mounted `ro` writes only into the in-memory home, and the host's profile folder is unchanged.
+  - Test names start with `TestImport`. No change to the harness or other e2e files; helpers from edit_test.go may be called.
+- **Tests:** Lint, End-to-end.
+
+#### 089-readme-templates
+- **Status:** to do
+- **Depends on:** 086-hostrun-import, 087-starter-template
+- **Touches:** README.md
+- **Goal:** The README covers the starter template and templates in general, and every remaining point of the architecture's *User documentation* list.
+- **Acceptance criteria:**
+  - The `--import` examples show the starter template by its path in a checkout and by its raw URL `https://raw.githubusercontent.com/r4d01/masen/main/templates/starter.yaml.tmpl`.
+  - A section on writing your own templates: a profile with `${masen.*}` variables, saved with the `.yaml.tmpl` suffix, imported in each folder.
+  - *Running coding agents* says the starter template holds the same entries, and the Claude block's session comment says to replace it or import the template, which fills it in. The four ```` ```yaml ```` blocks keep their entries (087's test).
+  - *Profiles*: the first line naming the folder; a moved or renamed folder needs its profile renamed and fixed by hand (`masen --dry-run true` prints the expected path), or the template imported again.
+  - *Threat model and known limitations*: the starter template's `GitHub CLI` part exposing a token in `~/.config/gh/hosts.yml`; imported text decides what is granted, and a template that writes out another project's Claude session folder gives the new folder's agent `rw` access to it; `${masen.*}` typed with `--edit` stays literal text; a moved folder leaves its profile behind.
+  - Nothing about older versions or removed options. Every quoted message matches the code.
+- **Tests:** Lint, Unit (087's README test).
 
 ## Decisions
 - **`go.mod` and `go.sum` are written once, by 001.** All three allowed modules are pinned up front, so no later feature edits these shared files. Later features must not run `go mod tidy` or change module versions. If one has to, it records this under *Deviations*. Because nothing imported them yet, 001 left the three `require` lines marked `// indirect`. The Planner checked on 2026-12-05, on 001's branch, that a package importing all three builds and vets without any change to `go.mod` or `go.sum` (`go.sum` already has the full module hashes), and that `go mod tidy` then only removes the `// indirect` comments. That cosmetic cleanup was done once, by 011-hostrun-cli: verified on `main` (0981c49), its `go.mod` change removes only the three comments, with no version, `go` line or `go.sum` change (011's `DONE.md` calls it "golang.org/x/term added", which is inaccurate: the module was already required). No later feature changes `go.mod` or `go.sum`.
@@ -183,6 +314,15 @@ None.
 - **079 has no deviations.** The `<path> not changed` line after declining to reopen and the refused-folder message keep their old form without the `masen: ` prefix, so they stay plain `Fprintf` calls; that's correct, because their text must not change.
 - **The readability plan (068 to 082) is complete; there are no open features.** Every review item is done, or was deferred to and settled by the Architect (22, 35, in 959457a), or dropped (29, 36; see *Dropped from the review*). 072 closed as failed verification and 082 finished it. The user's rule against references to the design documents is met: 075 removed them, and later features added none.
 - **Changelog notes pending for the next release (no release now, user's decision).** (1) 068: masen no longer closes its own stdin when stdout or stderr is a terminal but stdin isn't (for example `echo x | masen prog`). (2) 081: with 100 or more refused proxy entries and refused control-channel connections, the refused list shows 100 proxy entries plus the control entry (before: 99 plus the control entry), and `and N more` counts requests. (3) 079: an error masen prints before the run starts (for example when the current folder can't be found) now has its control characters escaped. 069 to 078, 080 and 082 are internal. `main` at 07f2111 is releasable when the user wants it, on the usual conditions: a green CI run for the release commit (Race included) and a build with go1.27.5 or newer (see the GO-2026-7052 decision).
+- **`--import` replaces `--init` and `--create`; `profileId` goes (vision 7320fc8 and 42d4646, architecture c6c87d7): what is on `main` (checked 2026-12-14, at c6c87d7).** None of the new parts: no `internal/source`, no `profile.ImportText`, no `templates/` folder, no `--import` flag. Everything to remove is there: `--init` (init.go), `--create` (create.go), `internal/menu`, profile's clone.go, starter.go and template.go, the required `profileId` (profile.go, load.go, session.go, the summary line), their tests (hostrun, profile, e2e init_test.go, create_test.go, starters_test.go) and the README sections. No open features, no feature branches, no `DONE.md` waiting for verification. Every change in c6c87d7 maps to one of 083 to 089; `main` has no code the architecture doesn't describe besides what 085 removes.
+- **Order and parallel work for 083 to 089.** P1: 083 (new `internal/source`), 084 (new import.go and import_test.go in `internal/profile`) and 085 (the removal) share no file; 084 and 085 are both in `internal/profile` but in different files, as 041 and 042 were. P2: 086 (`hostrun` and README) needs all three; 087 (the template file and one new test file) needs 084's `ImportText` and 085's `Parse` without `profileId`. P3: 088 (a new e2e file) and 089 (README) need the command and the template.
+- **085 is one large feature on purpose, like 056 in reverse.** Removing `--init` and `--create` and removing `profileId` break the same callers and fixtures: session.go, hostrun_test.go, edit_integration_test.go, the e2e harness and edit tests, the summary line and the README blocks. As two features they couldn't run in parallel, and the second would rewrite README parts the first had just changed; removing `profileId` first would mean editing clone and starter code that is about to be deleted. Most of the work is deleting files and `profileId:` lines.
+- **084's `Parse` decode cases move to 087.** The architecture's Unit scope wants templates using `${masen.WorkingDirectory}` to decode with `Parse` to the folder. On 084's branch `Parse` still requires `profileId`; after 085 a `profileId` line is an unknown field. No test text decodes in both, so these cases go to 087, which runs after 085 and reads `Parse` anyway for the starter template. 084 keeps exact text comparisons.
+- **The starter template follows the README, not the other way round.** 087 writes `templates/starter.yaml.tmpl` from the README's four agent blocks as they are after 085 (the old starters' comments may be reused from git history) and does not touch README.md, so 086 can change the README in the same priority. If the blocks and the architecture's list of entries disagree, 087 stops and reports it instead of editing the README.
+- **The README changes with the messages, in three steps.** A feature that changes or adds a message the README quotes changes the README too (CLAUDE.md: messages are quoted in the README and checked by tests). 085 removes what is gone and updates the messages it changes (summary lines, `--edit` without a profile, usage); 086 documents `--import` and its messages; 089 adds the starter template, own templates, the *Profiles* and threat-model points, which need 086 and 087 on `main`. Only one feature per priority touches README.md.
+- **No backward compatibility (architecture, *Components*).** Tests, messages and README notes that exist only to say an option, field or behaviour is gone are deleted, not rewritten: the user named e2e `TestRefProfileOption` and `TestRefOtherFilesNotRead`, the `--profile` cases in hostrun_test.go and flags_test.go, the legacy `claude.yaml` profile fixtures, the README migration note and the "(it used to)" line. 085 also deletes `TestRefNoProfileID`, `TestProfileIDInSummary`, `TestProfileWithoutID`, `TestSummaryProfileID` and `TestEditRemovingProfileIDMessage`. `--init`, `--create` and `--profile` are covered by the ordinary unknown-option test (`--bogus`); no test names them.
+- **`main` is not releasable from the merge of 085 until 089 is verified.** After 085 masen can't create a profile at all: the summary and `--edit` point to `masen --import`, which 086 adds, and the README documents the starter template only after 089. Changelog notes for that release: `--init`, `--create`, `profileId`, the menus, cloning and the built-in starters are removed; `masen --import <file or URL>` creates a profile from a `.yaml.tmpl` template; the starter template is `templates/starter.yaml.tmpl`. No migration note: masen has no release yet.
+- **CLAUDE.md is out of date (the user's file, not the plan's).** Its *Rules* say "`profileId` is required. There is no `--profile`." Both stop being true or relevant with 085. The user updates CLAUDE.md; no feature touches it.
 
 ## Closed features
 - 001-project-skeleton: done (merged in c18696d)
