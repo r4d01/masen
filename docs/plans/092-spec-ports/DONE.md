@@ -15,7 +15,7 @@ Status: implemented
 - gofmt, `go vet ./...` (plain, integration, e2e tags): clean
 - `go test ./...`: pass
 - `go test -tags integration ./internal/...`: pass
-- `go test -tags e2e ./e2e`: see report
+- `go test -tags e2e ./e2e`: pass
 - govulncheck not run (needs network).
 
 ## Changelog note
