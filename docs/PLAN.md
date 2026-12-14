@@ -2,26 +2,7 @@
 
 ## Open features
 
-### P5
-
-#### 097-e2e-ports
-- **Status:** to do
-- **Depends on:** 096-hostrun-ports
-- **Touches:** e2e/testdata/portecho/ (new), e2e/ports_test.go (new), README.md (three lines)
-- **Goal:** End-to-end tests for exposed ports with the built binary and a small echo helper.
-- **Acceptance criteria:**
-  - Every exposed-ports case of the End-to-end scope: `--port` with the helper on `127.0.0.1`, `::1` only (skipped without IPv6 loopback) and `0.0.0.0`; the same from the profile's `ports` with the summary's `Ports:` lines; the host port free again after masen exits; the refusals (`address already in use`, `--port 80`, `--port 3128`, `--port localhost:8080:3000`, a host port in the profile and on the command line); a program that doesn't listen.
-  - The helper prints a line once it listens and the test waits for it, never a sleep. Test names start with `TestPort`.
-  - README: the summary example under *Usage* no longer ends with the stale `bwrap --unshare-all …` line left from the removed `--dry-run`; and the two sentences on highlighted port addresses (lines 108 and 515 at dbde3d3) say "not loopback" instead of "other than `127.0.0.1` and `::1`" / "any other address", matching the code and line 522. Nothing else in the README changes.
-- **Tests:** Lint, Unit (the README test), End-to-end.
-- **Plan:**
-  1. e2e/testdata/portecho/main.go: a tiny `main` taking a listen address (`127.0.0.1:PORT`, `[::1]:PORT`, `0.0.0.0:PORT`); it listens, prints `listening` on stdout, then echoes every connection (`io.Copy(c, c)`, one goroutine each) until killed. A `-quit-after-one` style flag is not needed: the test ends the run by signalling masen.
-  2. ports_test.go: build the helper once per test binary run, the way process_test.go builds `ttyprobe` (`go build -trimpath` into a temporary folder outside the project, mounted `ro`), so the harness stays unchanged. A small `startPortRun(t, e, args...)` that starts masen with `exec.Cmd` (the harness's `HOME`, `PATH`, `NO_COLOR`), reads stdout line by line until `listening` (with a deadline), and returns a stop function that sends `SIGTERM` to masen and waits, collecting stderr only after the copier has finished (the *Asynchronous state* rule).
-  3. Free host and sandbox ports: pick free host ports by listening on `127.0.0.1:0` and closing; sandbox ports from 1024 up, chosen the same way (the sandbox's loopback is its own, so any free number from 1024 that isn't 3128 works).
-  4. Cases, each a `TestPort…`: `--port HOST:SANDBOX` with the helper on `127.0.0.1`, on `[::1]` only (skipped with a message when the host has no IPv6 loopback) and on `0.0.0.0`: a host client sends a line and reads it back; the same port from the profile's `ports` (`e.writeProfile`) with the summary's `Ports:` lines checked (origin, address, `open to the network` for a `0.0.0.0` entry; colour is off in the harness); after masen exits, the host port can be opened again; refusals with exit 125 before any sandbox starts and nothing printed before the error (a host port the test holds open, `--port 80`, `--port 3128`, `--port localhost:8080:3000`, the same host port in the profile and on the command line); a program that doesn't listen (`sleep`): the client's connection is closed (read returns EOF or reset), and the run, ended by `SIGTERM`, exits with the program's code.
-  5. README.md: delete the `bwrap --unshare-all --die-with-parent --new-session --clearenv ...` line at the end of the summary example under *Usage* (line 105 at dbde3d3). On line 108, the highlighted exposed-port addresses are those that are not loopback (marked `open to the network`); on line 515, an address that is not loopback opens the program to everyone who can reach it and is marked and highlighted. Keep the rest of both sentences.
-  6. Run the Unit and End-to-end scopes, and the End-to-end scope once more with `-count=1 -run TestPort -v` to see that no case skips on this host.
-
+None. The ports work (091 to 097) is complete.
 
 ## Decisions
 - **`go.mod` and `go.sum` are written once, by 001.** All three allowed modules are pinned up front, so no later feature edits these shared files. Later features must not run `go mod tidy` or change module versions. If one has to, it records this under *Deviations*. Because nothing imported them yet, 001 left the three `require` lines marked `// indirect`. The Planner checked on 2026-12-05, on 001's branch, that a package importing all three builds and vets without any change to `go.mod` or `go.sum` (`go.sum` already has the full module hashes), and that `go mod tidy` then only removes the `// indirect` comments. That cosmetic cleanup was done once, by 011-hostrun-cli: verified on `main` (0981c49), its `go.mod` change removes only the three comments, with no version, `go` line or `go.sum` change (011's `DONE.md` calls it "golang.org/x/term added", which is inaccurate: the module was already required). No later feature changes `go.mod` or `go.sum`.
@@ -241,6 +222,9 @@
 - **096 verified on `main` (2026-12-14, at dbde3d3; merged in dbde3d3).** Run by the Planner with go1.27.4: Lint (the architecture's command), Unit (`-count=1`), Integration (`-count=1`, `./internal/...`), End-to-end (`-count=1`, `./e2e`), all pass; `forward`'s `TestIPv6Fallback` now runs and passes (`-run IPv6 -v`); Vulnerabilities with go1.27.5: exit 0, only GO-2026-5024 (not called, accepted). The README's port messages were compared with the real binary (built with `CGO_ENABLED=0 -trimpath`, in a temporary home): the nine `spec` texts, the duplicate rule, and the `forward` texts for `address already in use`, `cannot assign requested address` and `permission denied` all match, and so do the `Ports:` lines (loopback plain, `0.0.0.0` with `open to the network`, IPv6 in brackets). The branch is deleted.
 - **096 has no deviations; two README points are left over.** (1) 096's follow-up: the summary example under *Usage* still ends with a `bwrap --unshare-all …` line. 091's criteria required removing it, and the Planner's verification of 091 missed it because the grep looked only for `--dry-run`. The user chose to fold it into 097 (2026-12-14), which adds README.md to 097's *Touches*. (2) Found while verifying 096: README lines 108 and 515 say the highlighted addresses are those "other than `127.0.0.1` and `::1`", but the code (and the architecture) treat every loopback address as loopback (`127.0.0.2` isn't highlighted); line 522 already says "not loopback". A wording fix, folded into 097 too (coordinator, 2026-12-14: it corrects the text to match approved behaviour).
 - **097 builds its echo helper in its own test file, not in the harness.** The architecture says the harness builds `portecho` "like `ttyprobe`", but `ttyprobe` is built by process_test.go, not by harness_test.go. Doing the same in ports_test.go keeps the end-to-end rule (no harness change) and needs no other e2e file.
+- **097 verified on `main` (84e999f, 2026-12-14); the ports work (091 to 097) is complete.** Lint, Unit, Integration and End-to-end pass uncached; `-run TestPort -v` runs 5 tests and 8 subtests with none skipped, the IPv6-only case included; govulncheck exits 0 with only the accepted GO-2026-5024 in a required module, not called. 097 has no deviations and no follow-ups. The README no longer has the stale `bwrap --unshare-all …` line, and lines 107 and 514 now say "not loopback".
+- **`main` is releasable again from 84e999f.** Every ports feature is verified, so a profile's `ports` and `--port` work as the README describes. The user has not asked for a release.
+- **Open README point, not planned:** the *Security* note on exposed ports (README line 583 at 84e999f) still says "with an address other than `127.0.0.1` or `::1` that is everyone on the network", the same wording 097 fixed on lines 107 and 514 (`127.0.0.2` is loopback and not open to the network). Not in 097's criteria, which named only those two lines. Left to the user: a one-line wording fix, as a new feature or by the user directly.
 
 ## Closed features
 - 001-project-skeleton: done (merged in c18696d)
@@ -339,3 +323,4 @@
 - 095-summary-ports: done (merged in 41c0d4a)
 - 094-forward: done (merged in db64607; `TestIPv6Fallback` always skipped, fixed in 096, see *Decisions*)
 - 096-hostrun-ports: done (merged in dbde3d3; fixes 094's `TestIPv6Fallback`)
+- 097-e2e-ports: done (merged in 84e999f)
