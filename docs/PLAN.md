@@ -2,51 +2,6 @@
 
 ## Open features
 
-### P2
-
-#### 092-spec-ports
-- **Status:** to do
-- **Depends on:** 091-remove-dry-run
-- **Touches:** internal/spec/ (new ports.go and ports_test.go; types.go, build.go, check.go and their tests), internal/profile/profile.go, profile_test.go, internal/profile/starter_template_test.go, internal/hostrun/session.go (the `spec.Check` call), templates/starter.yaml.tmpl
-- **Goal:** Port entries exist in the profile and in `spec`: `spec.ParsePort`, the `Port` type, `RelayPort`, ports in `Input`, `Spec` and `Check` with the duplicate rule, `ports:` decoded by `profile`, and the starter template's commented-out example.
-- **Acceptance criteria:**
-  - `ParsePort`, `Port` (`Entry`, `Addr`, `HostPort`, `SandboxPort`, `Origin`, `Loopback()`), `RelayPort` and every error text exactly as in *Ports* under `internal/spec`; no I/O.
-  - `Input` gets the profile's `ports` and the `--port` strings; `Build` parses both (profile order, then command line), refuses duplicate host ports with the architecture's message naming both entries and origins, and fills `Spec.Ports`. `Check(mounts, ports, allow, envKeys, home)` runs the same parsing and duplicate rule; its two callers (session.go's `checkText` and starter_template_test.go) pass the profile's ports.
-  - `profile.Profile` has `Ports []string` (`yaml:"ports"`), decoded only; `Load`'s `Result` carries it. A non-string entry or a non-list `ports` is a decode error.
-  - The starter template has the commented-out `ports` block after `env:` as in the architecture; starter_template_test.go checks it is present, that there is no active `ports` key, and that the block with `# ` removed passes `Parse` and `spec.Check`.
-  - Unit tests: every `spec.ParsePort`, port-duplicate and `spec.Check` port case of the Unit scope.
-  - Nothing opens a port yet; `hostrun` doesn't pass ports to `Build` (096 does). No README change (096 documents ports).
-- **Tests:** Lint, Unit, Integration.
-- **Plan:**
-  1. ports.go (new): the package's `Port` type and `ParsePort`, with one small helper per step of *Ports* (address, numbers, sandbox-port rules), each returning the architecture's error text; `RelayPort = 3128` as an exported constant with a comment naming the relay; `Loopback()` as `p.Addr.Unmap().IsLoopback()`. Port numbers: decimal digits only (`strconv.ParseUint` after checking every byte is a digit, so `+3000` is refused), 1 to 65535. Reuse `Origin` for a port's origin.
-  2. A `parsePorts(profile, cli []string) ([]Port, error)` helper in ports.go that parses profile entries then command-line entries, sets the origin, and refuses a repeated host port with the message naming both entries and origins (a map from host port to the first `Port`). `Build` and `Check` both call it, so the duplicate rule exists once.
-  3. types.go: `Input` gets `Ports []string` (profile) and `CLIPorts []string` (`--port`); `Spec` gets `Ports []Port`. build.go: call `parsePorts` before the mounts are resolved (it needs no I/O), so a bad port fails before any path is looked at. check.go: the new signature `Check(mounts []MountEntry, ports, allow, envKeys []string, home string)` and the call; update the doc comment.
-  4. ports_test.go: table-driven `ParsePort` cases and `Loopback()` cases from the Unit scope, comparing exact messages; duplicate cases through `Build` (with the existing test file system) and `Check`; order and origins in `Spec.Ports`. Update check_test.go and devnodes_test.go for the new `Check` signature (pass `nil` ports).
-  5. profile.go: a `Ports []string` field with the tag `yaml:"ports"` in `Profile`, between `Mounts` and `Allow`; no validation in `profile`. profile_test.go: `ports: ["3000", "8080:3000"]` and the unquoted `- 3000` / `- 8080:3000` decode to the strings; a mapping (`ports: {a: b}`) and a nested list fail to decode. The architecture checked with v3.0.6 that an unquoted `- 3000` decodes to the string `"3000"`; a test pins it.
-  6. session.go: `checkText` passes `p.Ports`. starter_template_test.go: its `spec.Check` call passes `p.Ports`.
-  7. templates/starter.yaml.tmpl: the commented-out block after `env:` with the architecture's comment and `# ports:` / `#   - "3000"   # a dev server, at 127.0.0.1:3000 on the host`. starter_template_test.go: the block is present after `env:`; the decoded template has no `Ports`; the block's lines with the leading `# ` removed decode with `Parse` and pass `spec.Check`.
-
-#### 093-control-inbound
-- **Status:** to do
-- **Depends on:** 091-remove-dry-run
-- **Touches:** internal/control/ (wire.go, host.go, sandbox.go and their tests), internal/sandboxinit/ (sandboxinit.go, relay.go, new inbound.go, sandboxinit_test.go, integration_test.go; not controlfd_test.go)
-- **Goal:** The control channel carries inbound connections from host to sandbox, and `__init` connects each one to the program on its loopback.
-- **Acceptance criteria:**
-  - Wire format, `Inbound`, `Listener.SendInbound`, `Sandbox.Recv` returning a `Message` (signal or inbound, received with `MSG_CMSG_CLOEXEC`, length, type and descriptor count checked) exactly as in *`internal/control`*; `RecvSignal` is gone; the host side refuses an inbound message from the sandbox as malformed.
-  - `sandboxinit`: the control loop uses `Recv`, delivers signals as before and serves each inbound message in a goroutine with `ServeInbound(in control.Inbound)`: dial `127.0.0.1:PORT`, on `ECONNREFUSED` `[::1]:PORT`, then copy both ways with half-close using the relay's copy code (one copy function, not two); both dials failing close the passed socket.
-  - Unit tests for the wire format cases of the Unit scope; integration tests for `SendInbound` from several goroutines arriving at `Recv` with the right port, close-on-exec and usable, and for `ServeInbound` against loopback test servers (`127.0.0.1`, `::1` only through the fallback, skipped without IPv6 loopback, none listening).
-  - The relay's port is a named constant in sandboxinit.go (3128), so 094 can check it against `spec.RelayPort`.
-  - Nothing sends inbound messages yet (096 does).
-- **Tests:** Lint, Unit, Integration.
-- **Plan:**
-  1. wire.go: `msgInbound byte = 4`, `inboundLen = 3`; `encodeInbound(port uint16) []byte` and a sandbox-side decoder that checks length, type, a port other than 0 and exactly one descriptor; the package comment's table gets the new line. `classifyHost` treats `msgInbound` (and `msgSignal`) from the sandbox as malformed, as it already does for unknown types.
-  2. control types: `Inbound{Port uint16; Conn *os.File}` and `Message` holding either a signal (`Signal unix.Signal`, non-zero) or an `Inbound` (a pointer or a `Kind` field: the simpler one to read at the call site).
-  3. host.go: `SendInbound(in Inbound) error`: one `WriteMsgUnix` with the encoded message and `unix.UnixRights(int(in.Conn.Fd()))`; the caller closes `Conn`. It is safe from several goroutines (one `sendmsg` per message); say so in the comment.
-  4. sandbox.go: `Recv() (Message, error)` replaces `RecvSignal`: receive with the existing `ReadMsgUnix` (on Linux, Go passes `MSG_CMSG_CLOEXEC` itself: `net/unixsock_readmsg_cmsg_cloexec.go`; the test checks the flag), check truncation flags, then decode a signal (no descriptor) or an inbound message (exactly one descriptor, wrapped in an `*os.File`); any other combination closes the descriptors and is malformed.
-  5. sandboxinit.go: name the relay port (`relayPort = 3128`, `listenAddr` built from it, still overridable by tests); the control loop calls `Recv`, delivers signals as before, and runs `go ServeInbound(*msg.Inbound)` for inbound messages; the end-of-channel behaviour (kill the program) stays.
-  6. inbound.go (new): `ServeInbound(in control.Inbound)`: turn `in.Conn` into a `net.Conn` (`net.FileConn`, then close the file), dial `127.0.0.1:PORT`, on `errors.Is(err, syscall.ECONNREFUSED)` dial `[::1]:PORT`; on failure close and return; otherwise copy both ways with half-close. Move relay.go's `pipe` logic into one shared function (for example `join(a, b net.Conn)`) used by both `relayConn` and `ServeInbound`, so the copy code exists once.
-  7. Tests: wire_test.go (encode, decode, wrong length, port 0, missing and second descriptor, inbound from the sandbox refused on the host side); control integration_test.go (`SendInbound` from several goroutines to `Recv`: port right, descriptor close-on-exec checked with `fcntl(F_GETFD)`, bytes pass through); sandboxinit integration_test.go (`ServeInbound` against `127.0.0.1` and `[::1]`-only test servers on free ports, skipped with a message without IPv6 loopback; no server: the passed socket is closed); the existing relay tests keep passing with the shared copy function.
-
 ### P3
 
 #### 094-forward
@@ -59,6 +14,14 @@
   - controlfd_test.go checks that `sandboxinit`'s relay port constant equals `spec.RelayPort` (test-only import), like `ControlFD`.
   - It doesn't import `control`; integration tests play `__init` with `sandboxinit.ServeInbound` (test-only import) and cover every `forward` case of the Integration scope.
 - **Tests:** Lint, Unit, Integration.
+- **Plan:**
+  1. forward.go: package comment (opens exposed ports, hands connections to a send function, knows nothing of bubblewrap or the wire format); `MaxOpen = 256`; `Forwarder` with the listeners (paired with their `spec.Port`), a slot semaphore (a buffered channel of `MaxOpen`), an atomic dropped counter, a `sync.WaitGroup`, and a set of open TCP connections under a mutex so `Close` can close them.
+  2. `Listen`: for each port, `net.Listen("tcp", netip.AddrPortFrom(p.Addr, p.HostPort).String())`; on error close the ones opened and return `listenError(p, err)`. `listenError` picks the fix with `errors.Is(err, unix.EADDRINUSE)` / `EADDRNOTAVAIL` / `EACCES`, formatting the architecture's four texts with `p.Entry`, the `host:port` string and `p.SandboxPort` (the `EACCES` example is `<SandboxPort>:<SandboxPort>`); the error part is the syscall error's text (`address already in use`, …), not Go's whole `listen tcp …` chain.
+  3. `Serve(send)`: one goroutine per listener running `Accept` until the listener is closed. Per connection: take a slot without blocking, or close the connection and count it dropped; otherwise `unix.Socketpair(AF_UNIX, SOCK_STREAM|SOCK_CLOEXEC, 0)`, wrap both ends in `*os.File`, call `send(p.SandboxPort, theirs)`, close `theirs`; on a send error close everything and free the slot; else turn `ours` into a `net.Conn` with `net.FileConn` and copy both ways with half-close (`CloseWrite` on both sides, as `sandboxinit`'s `join` does; a small copy of that function here, since the packages must not import each other), then close both and free the slot.
+  4. `Close`: close the listeners, then every open connection, then wait for the goroutines; return the first close error. `Dropped()` reads the counter.
+  5. forward_test.go (unit): `listenError`'s four messages for wrapped `EADDRINUSE`, `EADDRNOTAVAIL`, `EACCES` and another error, compared with literal texts.
+  6. forward_integration_test.go (`//go:build integration`): free loopback ports picked by listening on `:0` and closing; `send` built on `sandboxinit.ServeInbound(control.Inbound{Port: …, Conn: f})` run in a goroutine (dup the file first, since `forward` closes its copy when `send` returns); every `forward` case of the Integration scope, waiting for conditions with deadlines, never sleeping (the cap case: hold `MaxOpen` connections, check the next is closed and `Dropped()` rises, close one, connect again).
+  7. controlfd_test.go: `TestRelayPortAgreesWithSpec` comparing `relayPort` with `spec.RelayPort`, next to the `ControlFD` test.
 
 #### 095-summary-ports
 - **Status:** to do
@@ -71,6 +34,10 @@
   - Unit tests compare the texts with literals, with and without colour, as the Unit scope lists.
   - `hostrun` doesn't fill `Dropped` yet (096 does); adding the field breaks no caller.
 - **Tests:** Lint, Unit.
+- **Plan:**
+  1. summary.go: after the mounts block and before `Network:`, `Ports:` and one line per `info.Spec.Ports` entry: `netip.AddrPortFrom(p.Addr, p.HostPort).String()`, ` -> sandbox N`, two spaces and `p.Origin` (`profile` or `command line`, the same words as the mounts' origins); for `!p.Loopback()`, the address part highlighted (the existing highlight style used for `rw`) and `  open to the network` appended, highlighted too. Without ports, `  none`. Keep it in a small helper (`portLine`), like `userLine` for mounts.
+  2. refusals.go: `Dropped int` in `Refusals` with a doc comment; a `droppedReason` constant `inbound connection dropped (over 256 open at once)`; in `PrintRefusals`, after the proxy entries and before the control entry, `printEntry(w, "- exposed ports", droppedReason, r.Dropped)` when it isn't zero; the empty check includes `Dropped`. Update the function comment.
+  3. summary_test.go: the `Ports:` cases of the Unit scope (`127.0.0.1:3000 -> sandbox 3000  profile`, `[::1]:8080 -> sandbox 3000  command line`, `0.0.0.0` and `[::]` with `open to the network`, `none`), with `NO_COLOR` and with colour; `PrintRefusals` with `Dropped` alone, with 150 entries plus `Dropped` (the line after the 100 entries, not in `and N more`), and all four empty. Texts as literals in the test.
 
 ### P4
 
@@ -309,6 +276,9 @@
 - **091 verified on `main` (2026-12-14, at 5f6f7f4; merged in 5f6f7f4).** Run by the Planner with go1.27.4: Lint (the architecture's command), Unit (`-count=1`), Integration (`-count=1`, `./internal/...`), End-to-end (`-count=1`, `./e2e`), all pass; Vulnerabilities with go1.27.5: exit 0, only GO-2026-5024 (not called, accepted). The criteria's grep (`--dry-run`, `dryRun`, `bwrap.Shell` over Go files, README.md and `templates/`) finds nothing; shell.go is gone; `masen --dry-run true` is the ordinary usage error (`flag provided but not defined: -dry-run`, usage text, 125). The branch is deleted.
 - **091's deviations are accepted.** The usage-error cases that used `--dry-run` were dropped instead of kept as an unknown-option case, because no test may name the removed option; `--bogus` covers unknown options. The hostrun exclusivity cases use `--mount` instead, as the plan asked for the e2e ones.
 - **091's follow-up needs no feature and no owner's change (checked 2026-12-14).** The remaining `--dry-run` mentions are records, not live references. docs/VISION.md has it only in *Decisions* (the removal itself, and "`--dry-run` is gone too"). docs/ARCHITECTURE.md has it in the removal's *Key decisions* row, in dated findings that name the command as it was run then (the FIFO-`overlay` hang and the device check of 2026-12-09, the FIFO-profile review finding), and in the *Testing scopes* note "Tests that used `--dry-run` run `masen true` instead", which 091 has now carried out; the Architect may drop that note on the next pass, but nothing depends on it. Old `docs/plans/*/DONE.md` files are history and are never edited. No code, test, template or README mentions it.
+- **P2 (092, 093) verified on `main` (2026-12-14, at 90ccb95; 093 merged in 3fa7866, 092 in 90ccb95).** Run by the Planner with go1.27.4: Lint (the architecture's command), Unit (`-count=1`), Integration (`-count=1`, `./internal/...`), End-to-end (`-count=1`, `./e2e`), all pass. Vulnerabilities, run by the Planner with go1.27.5 because neither Developer ran the full scan: exit 0, no vulnerability in masen's code or imported packages; one in a required module, GO-2026-5024 (`golang.org/x/sys` v0.41.0, fixed in v0.44.0), not called and already accepted. Criteria checked on `main`: ports.go with `ParsePort`, `RelayPort` and the architecture's error texts; one `parsePorts` helper for `Build` and `Check`; `Check(mounts, ports, allow, envKeys, home)` with session.go passing `p.Ports`; `profile.Profile.Ports`; the commented-out `ports` block in the template; `msgInbound`, `SendInbound`, `Recv` (no `RecvSignal` left); `relayPort` named in sandboxinit.go; `ServeInbound` and the relay sharing one `join`. The branches are deleted.
+- **P2's deviations are accepted.** 093 also changed one line of internal/hostrun/run_integration_test.go, outside its *Touches*: the test called `RecvSignal`, which the plan removed, so the change was forced and no other P2 feature touched that file. 092: the template block follows `env:`'s last item with a short comment and no blank line. 092's duplicate message uses the entries as written (see the next decision). 093's follow-up (the relay-port check) is already in 094.
+- **The architecture's duplicate-port example is not a valid entry; the Architect should fix it before 096.** *Ports* under `internal/spec` gives `port "127.0.0.1:3000" (profile) and "0.0.0.0:3000:3000" (command line) both use host port 3000; …`. `127.0.0.1:3000` is not an entry masen accepts: `ParsePort` refuses it before the duplicate check (checked on `main`: `port "127.0.0.1:3000": not a port entry; write [ADDRESS:][HOSTPORT:]PORT, for example 8080:3000`). 092 formats the message from the entries as written, which matches the architecture's format exactly; only the example's first entry is wrong (for example `127.0.0.1:3000:3000`). The README quotes these messages in 096, so the example should be right before then. The vision's prose example of the same rule (`127.0.0.1:3000` and `0.0.0.0:3000`) describes host addresses, not entries, and needs no change.
 
 ## Closed features
 - 001-project-skeleton: done (merged in c18696d)
@@ -402,3 +372,5 @@
 - 088-e2e-import: done (merged in 70cf394)
 - 090-readme-summary-example: done (fixed by the user's commit b3b7011 on `main`, no feature branch)
 - 091-remove-dry-run: done (merged in 5f6f7f4)
+- 093-control-inbound: done (merged in 3fa7866)
+- 092-spec-ports: done (merged in 90ccb95)
