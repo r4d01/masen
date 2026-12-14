@@ -19,7 +19,7 @@ func TestNoProfile(t *testing.T) {
 			if r.Code != 0 {
 				t.Fatalf("exit code %d\nstderr: %s", r.Code, r.Stderr)
 			}
-			for _, want := range []string{"none for this folder", "masen --init"} {
+			for _, want := range []string{"none for this folder", "masen --import <file or URL> creates " + e.Profile} {
 				if !strings.Contains(r.Stderr, want) {
 					t.Errorf("stderr lacks %q:\n%s", want, r.Stderr)
 				}
@@ -28,17 +28,5 @@ func TestNoProfile(t *testing.T) {
 				t.Errorf("profile folder exists afterwards: %v", err)
 			}
 		})
-	}
-}
-
-func TestProfileIDInSummary(t *testing.T) {
-	e := newEnv(t)
-	e.writeProfile(t, "")
-	r := run(t, e, "--dry-run", "true")
-	if r.Code != 0 {
-		t.Fatalf("exit code %d\nstderr: %s", r.Code, r.Stderr)
-	}
-	if want := "(profileId " + e.Project + ")"; !strings.Contains(r.Stderr, want) {
-		t.Errorf("stderr lacks %q:\n%s", want, r.Stderr)
 	}
 }

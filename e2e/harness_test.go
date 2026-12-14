@@ -92,12 +92,10 @@ func (e *testEnv) profilePath() string {
 	return filepath.Join(e.Profile, profile.FileName(e.Project))
 }
 
-// writeProfile writes the project folder's profile with mode 0600, adding a
-// profileId line first.
+// writeProfile writes the project folder's profile with mode 0600.
 func (e *testEnv) writeProfile(t *testing.T, yaml string) {
 	t.Helper()
-	text := "profileId: " + strconv.Quote(e.Project) + "\n" + yaml
-	if err := os.WriteFile(e.profilePath(), []byte(text), 0o600); err != nil {
+	if err := os.WriteFile(e.profilePath(), []byte(yaml), 0o600); err != nil {
 		t.Fatal(err)
 	}
 }

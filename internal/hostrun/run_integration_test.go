@@ -6,7 +6,6 @@ import (
 	"bufio"
 	"bytes"
 	"fmt"
-	"github.com/r4d01/masen/internal/profile"
 	"io"
 	"os"
 	"path/filepath"
@@ -178,7 +177,7 @@ func TestRefusalPrintedAfterRun(t *testing.T) {
 
 // fakeMain runs main with the real run and this test binary as bwrap. The
 // marker file records that run was reached.
-func fakeMain(t *testing.T, mode string, args ...string) (code int, stderr string, started bool) {
+func fakeMain(t *testing.T, args ...string) (code int, stderr string, started bool) {
 	t.Helper()
 	base, err := filepath.EvalSymlinks(t.TempDir())
 	if err != nil {
@@ -189,12 +188,6 @@ func fakeMain(t *testing.T, mode string, args ...string) (code int, stderr strin
 	extra := filepath.Join(home, "extra")
 	for _, d := range []string{filepath.Join(home, ".config", "masen"), proj, extra} {
 		if err := os.MkdirAll(d, 0o700); err != nil {
-			t.Fatal(err)
-		}
-	}
-	if mode == "noid" {
-		p := filepath.Join(home, ".config", "masen", profile.FileName(proj))
-		if err := os.WriteFile(p, []byte("allow: [a.com]\n"), 0o600); err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -230,23 +223,13 @@ func fakeMain(t *testing.T, mode string, args ...string) (code int, stderr strin
 }
 
 func TestNoProfileRunsWithDefaults(t *testing.T) {
-	code, stderr, started := fakeMain(t, "none", "--mount", "EXTRA:ro")
+	code, stderr, started := fakeMain(t, "--mount", "EXTRA:ro")
 	if code != 0 || !started {
 		t.Fatalf("exit = %d, started = %v; stderr:\n%s", code, started, stderr)
 	}
-	for _, want := range []string{"Profile: none for this folder, using the defaults; masen --init (or masen --create) creates ", "extra"} {
+	for _, want := range []string{"Profile: none for this folder, using the defaults; masen --import <file or URL> creates ", "extra"} {
 		if !strings.Contains(stderr, want) {
 			t.Errorf("stderr lacks %q:\n%s", want, stderr)
 		}
-	}
-}
-
-func TestProfileWithoutIDNeverStartsBwrap(t *testing.T) {
-	code, stderr, started := fakeMain(t, "noid")
-	if code != 125 || started {
-		t.Fatalf("exit = %d, started = %v; stderr:\n%s", code, started, stderr)
-	}
-	if !strings.Contains(stderr, "add profileId:") {
-		t.Errorf("stderr lacks the fix:\n%s", stderr)
 	}
 }

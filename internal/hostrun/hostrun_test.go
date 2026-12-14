@@ -18,8 +18,6 @@ type env struct {
 	out, errb       *bytes.Buffer
 	runs            []runConfig
 	edits           []editConfig
-	inits           []editConfig
-	creates         []editConfig
 	overlay         []bool
 	bwrap, masen    string
 	environ         []string
@@ -58,17 +56,15 @@ func newEnv(t *testing.T) *env {
 		stderr:       e.errb,
 		run:          func(c runConfig) int { e.runs = append(e.runs, c); return 7 },
 		edit:         func(c editConfig) int { e.edits = append(e.edits, c); return 9 },
-		initProfile:  func(c editConfig) int { e.inits = append(e.inits, c); return 9 },
-		create:       func(c editConfig) int { e.creates = append(e.creates, c); return 9 },
 	}
 	return e
 }
 
-// profile writes the current folder's profile, with a profileId line first.
+// profile writes the current folder's profile,
 func (e *env) profile(t *testing.T, body string) {
 	t.Helper()
 	p := filepath.Join(e.home, ".config", "masen", profile.FileName(e.proj))
-	if err := os.WriteFile(p, []byte("profileId: test\n"+body), 0o600); err != nil {
+	if err := os.WriteFile(p, []byte(body), 0o600); err != nil {
 		t.Fatal(err)
 	}
 }
@@ -105,7 +101,7 @@ func TestHelp(t *testing.T) {
 }
 
 func TestUsageErrors(t *testing.T) {
-	for _, args := range [][]string{{"--bogus", "x"}, {}, {"--dry-run"}, {"--mount", "", "x"}, {"--profile", "p", "true"}, {"--profile=p", "--bogus"}} {
+	for _, args := range [][]string{{"--bogus", "x"}, {}, {"--dry-run"}, {"--mount", "", "x"}} {
 		e := newEnv(t)
 		e.wantErr(t, e.main(args...), "usage: masen")
 	}
@@ -326,23 +322,6 @@ func TestBareIPv6Allow(t *testing.T) {
 	e.wantErr(t, e.main("true"), filepath.Join(e.home, ".config", "masen", profile.FileName(e.proj)), "brackets")
 }
 
-func TestProfileWithoutID(t *testing.T) {
-	for _, args := range [][]string{{"true"}, {"--dry-run", "true"}} {
-		e := newEnv(t)
-		e.d.lookupBwrap = func() (string, error) { t.Error("lookupBwrap called"); return "", nil }
-		p := filepath.Join(e.home, ".config", "masen", profile.FileName(e.proj))
-		if err := os.WriteFile(p, []byte("allow: [a.com]\n"), 0o600); err != nil {
-			t.Fatal(err)
-		}
-		e.wantErr(t, e.main(args...), p, `add profileId: "`+e.proj+`" to `+p)
-	}
-}
-
-func TestProfileOptionRefused(t *testing.T) {
-	e := newEnv(t)
-	e.wantErr(t, e.main("--profile", "x", "true"), "usage: masen")
-}
-
 func TestColor(t *testing.T) {
 	e := newEnv(t)
 	e.d.stderrIsTerminal = true
@@ -370,19 +349,18 @@ func TestExclusiveUsageErrors(t *testing.T) {
 		name string
 	}{
 		{[]string{"--edit", "--mount", "x"}, "edit"}, {[]string{"--edit", "--dry-run"}, "edit"}, {[]string{"--edit", "--dry-run=false"}, "edit"},
-		{[]string{"--edit", "ls"}, "edit"}, {[]string{"--init", "ls"}, "init"}, {[]string{"--create", "--mount", "x"}, "create"},
-		{[]string{"--init", "--create"}, "init"}, {[]string{"--create", "--edit"}, "create"},
+		{[]string{"--edit", "ls"}, "edit"},
 	} {
 		e := newEnv(t)
 		e.wantErr(t, e.main(tt.args...), "masen: --"+tt.name+" takes no other option\nusage: masen")
-		if len(e.edits)+len(e.inits)+len(e.creates) != 0 {
+		if len(e.edits) != 0 {
 			t.Errorf("%q reached a command", tt.args)
 		}
 	}
 }
 
 func TestDispatch(t *testing.T) {
-	for _, name := range []string{"edit", "init", "create"} {
+	for _, name := range []string{"edit"} {
 		e := newEnv(t)
 		e.d.getenv = func(k string) string {
 			if k == "HOME" {
@@ -396,19 +374,19 @@ func TestDispatch(t *testing.T) {
 			t.Fatalf("%s: exit = %d; stderr:\n%s", name, c, e.errb)
 		}
 		want := editConfig{Home: e.home, Cwd: e.proj}
-		got := append(append(e.edits, e.inits...), e.creates...)
+		got := e.edits
 		if len(got) != 1 || got[0] != want || len(e.runs) != 0 {
 			t.Errorf("%s: calls %+v, runs %d", name, got, len(e.runs))
 		}
 	}
 	e := newEnv(t)
-	if c := e.main("ls", "--init"); c != 7 || len(e.inits) != 0 || len(e.runs) != 1 || e.runs[0].Argv[len(e.runs[0].Argv)-1] != "--init" {
-		t.Errorf("masen ls --init: exit %d, inits %d, runs %+v", c, len(e.inits), e.runs)
+	if c := e.main("ls", "--edit"); c != 7 || len(e.edits) != 0 || len(e.runs) != 1 || e.runs[0].Argv[len(e.runs[0].Argv)-1] != "--edit" {
+		t.Errorf("masen ls --edit: exit %d, edits %d, runs %+v", c, len(e.edits), e.runs)
 	}
 }
 
 func TestRefusedFolders(t *testing.T) {
-	for _, name := range []string{"edit", "init", "create"} {
+	for _, name := range []string{"edit"} {
 		e := newEnv(t)
 		e.d.getenv = func(k string) string {
 			if k == "HOME" {
@@ -417,7 +395,7 @@ func TestRefusedFolders(t *testing.T) {
 			return ""
 		}
 		e.wantErr(t, e.main("--"+name), "masen does not run in "+e.proj+"; work in a project folder below it\n")
-		if len(e.edits)+len(e.inits)+len(e.creates) != 0 {
+		if len(e.edits) != 0 {
 			t.Errorf("%s: reached the command", name)
 		}
 		e = newEnv(t)
@@ -431,35 +409,15 @@ func TestRefusedFolders(t *testing.T) {
 }
 
 func TestHelpListsCommands(t *testing.T) {
-	for _, args := range [][]string{{"-h", "--edit"}, {"--init", "-h"}, {"--create", "-h"}} {
+	for _, args := range [][]string{{"-h", "--edit"}, {"--edit", "-h"}} {
 		e := newEnv(t)
-		if c := e.main(args...); c != 0 || len(e.edits)+len(e.inits)+len(e.creates) != 0 {
+		if c := e.main(args...); c != 0 || len(e.edits) != 0 {
 			t.Errorf("%q exit = %d", args, c)
 		}
-		for _, w := range []string{"       masen --init\n", "       masen --create\n", "       masen --edit\n"} {
+		for _, w := range []string{"       masen --edit\n"} {
 			if !strings.Contains(e.out.String(), w) || e.errb.Len() != 0 {
 				t.Errorf("stdout %q stderr %q", e.out, e.errb)
 			}
 		}
-	}
-}
-
-func TestSummaryProfileID(t *testing.T) {
-	e := newEnv(t)
-	e.profile(t, "")
-	if c := e.main("--dry-run", "true"); c != 0 {
-		t.Fatalf("exit = %d; stderr:\n%s", c, e.errb)
-	}
-	if !strings.Contains(e.errb.String(), "(profileId test)") {
-		t.Errorf("summary lacks the profileId:\n%s", e.errb)
-	}
-
-	e = newEnv(t)
-	if c := e.main("--dry-run", "true"); c != 0 {
-		t.Fatalf("exit = %d; stderr:\n%s", c, e.errb)
-	}
-	s := e.errb.String()
-	if !strings.Contains(s, "Profile: none for this folder") || strings.Contains(s, "profileId") {
-		t.Errorf("summary for no profile:\n%s", s)
 	}
 }

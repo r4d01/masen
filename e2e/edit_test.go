@@ -79,7 +79,7 @@ func editPerm(t *testing.T, path string, want os.FileMode) {
 	}
 }
 
-const editYAML = "profileId: x\nmounts:\n  ~/data: ro\n"
+const editYAML = "mounts:\n  ~/data: ro\n"
 
 func TestEditNewDefaultProfile(t *testing.T) {
 	e := newEnv(t)
@@ -90,19 +90,20 @@ func TestEditNewDefaultProfile(t *testing.T) {
 		t.Fatal(err)
 	}
 	sd, tmp := t.TempDir(), t.TempDir()
-	ed := editScript(t, sd, "printf 'profileId: x\\nmounts:\\n  ~/data: ro\\n' > \"$last\"")
+	ed := editScript(t, sd, "printf 'mounts:\\n  ~/data: ro\\n' > \"$last\"")
 	env := []string{"EDITOR=" + ed, "TMPDIR=" + tmp}
 	r := editRun(t, e, e.Project, env, "--edit")
-	if r.Code != 125 || r.Stdout != "" || r.Stderr != "masen: no profile for "+e.Project+"; run masen --init\n" {
+	if r.Code != 125 || r.Stdout != "" || r.Stderr != "masen: no profile for "+e.Project+"; create one with masen --import <file or URL>\n" {
 		t.Fatalf("edit without a profile: exit %d, stdout %q, stderr %q", r.Code, r.Stdout, r.Stderr)
 	}
 	if _, err := os.Stat(filepath.Join(e.Home, ".config")); !os.IsNotExist(err) {
 		t.Errorf("~/.config was created: %v", err)
 	}
 	editEmpty(t, tmp)
-	if c := editRun(t, e, e.Project, env, "--create"); c.Code != 0 {
-		t.Fatalf("create: exit %d, stderr %q", c.Code, c.Stderr)
+	if err := os.MkdirAll(e.Profile, 0o700); err != nil {
+		t.Fatal(err)
 	}
+	e.writeProfile(t, "allow: [example.com]\n")
 	r = editRun(t, e, e.Project, env, "--edit")
 	if r.Code != 0 || r.Stdout != "" {
 		t.Fatalf("exit %d, stdout %q, stderr %q", r.Code, r.Stdout, r.Stderr)
@@ -117,8 +118,6 @@ func TestEditNewDefaultProfile(t *testing.T) {
 	if !strings.Contains(r.Stderr, "saved "+files[0]) {
 		t.Errorf("saved line does not name %s: %q", files[0], r.Stderr)
 	}
-	editPerm(t, filepath.Join(e.Home, ".config"), 0o700)
-	editPerm(t, filepath.Join(e.Home, ".config", "masen"), 0o700)
 	editPerm(t, files[0], 0o600)
 	editEmpty(t, tmp)
 
@@ -199,7 +198,7 @@ func TestEditFailingEditor(t *testing.T) {
 func editInSandbox(t *testing.T, withRO bool) (e *testEnv, r result, before []string, outerBytes []byte) {
 	t.Helper()
 	e = newEnv(t)
-	ed := editScript(t, e.Project, "printf 'profileId: x\\nmounts:\\n  ~/data: ro\\n' > \"$last\"")
+	ed := editScript(t, e.Project, "printf 'mounts:\\n  ~/data: ro\\n' > \"$last\"")
 	outer := "env: [EDITOR]\n"
 	if withRO {
 		outer += "mounts:\n  ~/.config/masen: ro\n"
@@ -246,7 +245,7 @@ func TestEditInSandboxNoMount(t *testing.T) {
 	if !strings.Contains(r.Stdout, "inner=125") || strings.Contains(r.Stdout, editYAML) {
 		t.Errorf("stdout %q", r.Stdout)
 	}
-	if !strings.Contains(r.Stderr, "no profile for "+e.Project+"; run masen --init") || strings.Contains(r.Stderr, "saved ") {
+	if !strings.Contains(r.Stderr, "no profile for "+e.Project+"; create one with masen --import <file or URL>") || strings.Contains(r.Stderr, "saved ") {
 		t.Errorf("stderr %q", r.Stderr)
 	}
 	editHostUnchanged(t, e, before, ob)

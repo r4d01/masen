@@ -9,30 +9,17 @@ import (
 	"os/exec"
 	"os/signal"
 	"path/filepath"
-	"strconv"
 	"strings"
 	"syscall"
 
 	"golang.org/x/sys/unix"
-	"golang.org/x/term"
 
-	"github.com/r4d01/masen/internal/menu"
 	"github.com/r4d01/masen/internal/profile"
 	"github.com/r4d01/masen/internal/spec"
 	"github.com/r4d01/masen/internal/summary"
 )
 
-// origin says where the editing copy's first text came from.
-type origin int
-
-const (
-	fromExisting origin = iota // the profile being edited
-	fromTemplate               // the empty template
-	fromStarters               // built-in starting profiles
-	fromClone                  // another profile (used by --init cloning)
-)
-
-// session is what --edit and --init share from the editing copy on.
+// session is the editing copy of --edit: the editor, the checks and the save.
 type session struct {
 	cfg  editConfig
 	env  editEnv
@@ -81,23 +68,10 @@ func (s *session) askLine(prompt string) (line string, sig os.Signal) {
 	}
 }
 
-// yesNo reads an answer: y or yes gives (true, true), n or no gives
-// (false, true), any case; anything else gives ok false.
-func yesNo(line string) (yes, ok bool) {
-	a := strings.TrimSpace(line)
-	switch {
-	case strings.EqualFold(a, "y"), strings.EqualFold(a, "yes"):
-		return true, true
-	case strings.EqualFold(a, "n"), strings.EqualFold(a, "no"):
-		return false, true
-	}
-	return false, false
-}
-
-// yes reports whether a line answers y or yes.
+// yes reports whether a line answers y or yes, in any case.
 func yes(line string) bool {
-	answer, _ := yesNo(line)
-	return answer
+	a := strings.TrimSpace(line)
+	return strings.EqualFold(a, "y") || strings.EqualFold(a, "yes")
 }
 
 // flow tells the editing loop what to do after a step.
@@ -111,7 +85,7 @@ const (
 
 // edit makes the editing copy of the profile, runs the editor on it until the
 // text is valid or the user stops, and saves it. It returns masen's exit code.
-func (s *session) edit(initial []byte, from origin) int {
+func (s *session) edit(initial []byte) int {
 	dir, err := os.MkdirTemp("", "masen-edit-")
 	if err != nil {
 		return failf(s.env.stderr, "cannot create the editing folder: %s", summary.Escape(err.Error()))
@@ -136,7 +110,7 @@ func (s *session) edit(initial []byte, from origin) int {
 		if code, f := s.runEditor(copyPath); f == finish {
 			return code
 		}
-		data, code, f := s.readResult(copyPath, initial, from)
+		data, code, f := s.readResult(copyPath, initial)
 		if f == finish {
 			return code
 		}
@@ -186,9 +160,8 @@ func (s *session) runEditor(copyPath string) (code int, f flow) {
 }
 
 // readResult reads the edited copy. When the text is unchanged it finishes
-// with 0, unless the profile came from the empty template or the user wants
-// it saved anyway (asked for starters and clones).
-func (s *session) readResult(copyPath string, initial []byte, from origin) (data []byte, code int, f flow) {
+// with 0.
+func (s *session) readResult(copyPath string, initial []byte) (data []byte, code int, f flow) {
 	if sig, ok := s.pending(); ok {
 		return nil, s.abort(sig), finish
 	}
@@ -199,19 +172,8 @@ func (s *session) readResult(copyPath string, initial []byte, from origin) (data
 	if !bytes.Equal(data, initial) {
 		return data, 0, proceed
 	}
-	save := from == fromTemplate
-	if from == fromStarters || from == fromClone {
-		line, sig := s.askLine("save it unchanged? [y/N] ")
-		if sig != nil {
-			return nil, s.abort(sig), finish
-		}
-		save = yes(line)
-	}
-	if !save {
-		s.say("no changes, %s not saved", summary.Escape(s.orig.Path))
-		return nil, 0, finish
-	}
-	return data, 0, proceed
+	s.say("no changes, %s not saved", summary.Escape(s.orig.Path))
+	return nil, 0, finish
 }
 
 // checkText parses and checks the text. When it fails, it asks whether to edit
@@ -227,11 +189,7 @@ func (s *session) checkText(data []byte) (code int, f flow) {
 	if err == nil {
 		return 0, proceed
 	}
-	text := err.Error()
-	if errors.Is(err, profile.ErrNoProfileID) {
-		text = "profileId is missing: add profileId: " + strconv.Quote(s.cfg.Cwd)
-	}
-	s.say("%s: %s", summary.Escape(s.orig.Path), summary.Escape(text))
+	s.say("%s: %s", summary.Escape(s.orig.Path), summary.Escape(err.Error()))
 	line, sig := s.askLine("edit again? [y/N] ")
 	if sig != nil {
 		return s.abort(sig), finish
@@ -273,8 +231,6 @@ type editEnv struct {
 	lookPath              func(string) (string, error)
 	notify                func(chan<- os.Signal, ...os.Signal)
 	stopNotify            func(chan<- os.Signal)
-	isTerminal            func(*os.File) bool
-	menu                  func(in, out *os.File, opts menu.Options) (menu.Result, error)
 }
 
 // defaultEditEnv is the environment of the real process.
@@ -285,30 +241,7 @@ func defaultEditEnv() editEnv {
 		lookPath:   exec.LookPath,
 		notify:     signal.Notify,
 		stopNotify: signal.Stop,
-		isTerminal: func(f *os.File) bool { return term.IsTerminal(int(f.Fd())) },
-		menu:       menu.Run,
 	}
-}
-
-// starterRows builds the menu rows: the starter's name first, then its title, and a mark when unverified.
-func starterRows(starters []profile.Starter) []string {
-	rows := make([]string, len(starters))
-	for i, s := range starters {
-		rows[i] = s.Name + "  " + s.Title
-		if !s.Verified {
-			rows[i] += " (unverified)"
-		}
-	}
-	return rows
-}
-
-// startingLine is the line that replaces the menu: the names of the picked
-// starters, or the empty template when none is picked.
-func startingLine(names []string) string {
-	if len(names) == 0 {
-		return "masen: starting from the empty template"
-	}
-	return "masen: starting from " + strings.Join(names, ", ")
 }
 
 // editorCommand returns the editor command line (without the file) and where

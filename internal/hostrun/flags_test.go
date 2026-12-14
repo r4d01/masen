@@ -46,7 +46,7 @@ func TestParseFlags(t *testing.T) {
 }
 
 func TestParseFlagsErrors(t *testing.T) {
-	for _, args := range [][]string{{}, {"--bogus", "x"}, {"--dry-run"}, {"--mount", "", "x"}, {"--profile", "p", "true"}, {"--profile=p", "--edit"}, {"--edit", "--profile", "p"}} {
+	for _, args := range [][]string{{}, {"--bogus", "x"}, {"--dry-run"}, {"--mount", "", "x"}} {
 		if _, err := parseFlags(args); err == nil {
 			t.Errorf("parseFlags(%q) succeeded", args)
 		}
@@ -54,52 +54,37 @@ func TestParseFlagsErrors(t *testing.T) {
 }
 
 func TestParseFlagsAlone(t *testing.T) {
-	for _, name := range []string{"init", "create", "edit"} {
-		for _, arg := range []string{"--" + name, "-" + name} {
-			o, err := parseFlags([]string{arg})
-			if err != nil || len(o.program) != 0 || o.init != (name == "init") || o.create != (name == "create") || o.edit != (name == "edit") {
-				t.Errorf("parseFlags(%q) = %+v, %v", arg, o, err)
-			}
+	for _, arg := range []string{"--edit", "-edit"} {
+		o, err := parseFlags([]string{arg})
+		if err != nil || len(o.program) != 0 || !o.edit {
+			t.Errorf("parseFlags(%q) = %+v, %v", arg, o, err)
 		}
 	}
 }
 
 func TestParseFlagsExclusive(t *testing.T) {
-	for _, tt := range []struct {
-		args []string
-		name string
-	}{
-		{[]string{"--init", "--mount", "x"}, "init"},
-		{[]string{"--mount", "x", "--init"}, "init"},
-		{[]string{"--create", "--dry-run"}, "create"},
-		{[]string{"--dry-run=false", "--edit"}, "edit"},
-		{[]string{"--edit", "ls"}, "edit"},
-		{[]string{"--init", "ls"}, "init"},
-		{[]string{"--create", "--init"}, "create"},
-		{[]string{"--init", "--create"}, "init"},
-		{[]string{"--edit", "--init", "--create"}, "edit"},
-		{[]string{"--create", "--edit", "--init"}, "create"},
-		{[]string{"--mount", "--edit", "--init"}, "init"},
-		{[]string{"--dry-run", "--create", "--edit"}, "create"},
+	for _, args := range [][]string{
+		{"--edit", "--mount", "x"},
+		{"--mount", "x", "--edit"},
+		{"--dry-run=false", "--edit"},
+		{"--edit", "ls"},
 	} {
-		_, err := parseFlags(tt.args)
-		if err == nil || err.Error() != "--"+tt.name+" takes no other option" {
-			t.Errorf("parseFlags(%q) error = %v", tt.args, err)
+		_, err := parseFlags(args)
+		if err == nil || err.Error() != "--edit takes no other option" {
+			t.Errorf("parseFlags(%q) error = %v", args, err)
 		}
 	}
 }
 
 func TestParseFlagsAfterProgram(t *testing.T) {
-	for _, name := range []string{"init", "create", "edit"} {
-		o, err := parseFlags([]string{"ls", "--" + name})
-		if err != nil || o.init || o.create || o.edit || strings.Join(o.program, " ") != "ls --"+name {
-			t.Errorf("got %+v, %v", o, err)
-		}
+	o, err := parseFlags([]string{"ls", "--edit"})
+	if err != nil || o.edit || strings.Join(o.program, " ") != "ls --edit" {
+		t.Errorf("got %+v, %v", o, err)
 	}
 }
 
 func TestParseFlagsHelp(t *testing.T) {
-	for _, args := range [][]string{{"--edit", "-h"}, {"-h", "--edit"}, {"--init", "--mount", "x", "-h"}, {"--create", "--help", "ls"}, {"-h", "--init", "--create"}} {
+	for _, args := range [][]string{{"--edit", "-h"}, {"-h", "--edit"}, {"--edit", "--help", "ls"}} {
 		if _, err := parseFlags(args); !errors.Is(err, errHelp) {
 			t.Errorf("parseFlags(%q) error = %v, want help", args, err)
 		}

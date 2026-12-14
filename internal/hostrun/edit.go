@@ -5,7 +5,7 @@ import (
 	"github.com/r4d01/masen/internal/summary"
 )
 
-// editConfig is what the --edit, --init and --create entry points need.
+// editConfig is what the --edit entry point needs.
 type editConfig struct {
 	Home string
 	Cwd  string // physical current folder
@@ -22,9 +22,9 @@ func editWith(cfg editConfig, env editEnv) int {
 		return failf(env.stderr, "%s", summary.Escape(err.Error()))
 	}
 	if !orig.Exists {
-		return failf(env.stderr, "no profile for %s; run masen --init", summary.Escape(cfg.Cwd))
+		return failf(env.stderr, "no profile for %s; create one with masen --import <file or URL>", summary.Escape(cfg.Cwd))
 	}
 	s, stop := newSession(cfg, env, orig)
 	defer stop()
-	return s.edit(orig.Data, fromExisting)
+	return s.edit(orig.Data)
 }
