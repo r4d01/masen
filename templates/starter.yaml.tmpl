@@ -1,0 +1,50 @@
+# masen starter template: Claude Code, Codex, git and GitHub CLI.
+# UNVERIFIED: none of these parts has been tried under masen yet.
+# Delete the parts you don't need, change the lines marked "adapt",
+# then start with masen --dry-run and read the summary.
+#
+# Modes: hide (replaced by an empty file or folder), ro (read-only, the
+# default), overlay (writable, changes discarded at exit),
+# rw (changes reach the host), dev (device nodes only).
+mounts:
+  # Claude (Claude Code)
+  # Claude's updater fails inside the sandbox; that is expected.
+  # The session folder also holds Claude's auto-memory, which later Claude sessions on the host load: what the agent writes there reaches them.
+  ~/.local/share/claude: ro                                               # the installed program; adapt
+  ~/.local/bin/claude: ro                                                 # its launcher; adapt
+  ~/.claude/.credentials.json: rw                                         # credentials; rw keeps refreshes, overlay loses them
+  ~/.claude.json: overlay                                                 # stops the theme and trust prompts; overlay: holds mcpServers
+  ~/.claude/settings.json: overlay                                        # e.g. permissions.defaultMode; overlay: holds hooks
+  ~/.claude/projects/${masen.ClaudeCodeEscapedWorkingDirectoryPath}: rw   # this folder's sessions and auto-memory; must exist: mkdir -p it
+  # Codex (Codex CLI)
+  ~/.nvm/versions/node/v24.0.0: ro                                        # the Node.js and the npm prefix that hold codex; adapt
+  ~/.codex/auth.json: rw                                                  # credentials; rw keeps refreshes, overlay loses them
+  # Git (git)
+  ~/.gitconfig: ro                                                        # your identity and settings; some setups use ~/.config/git/config; adapt
+  # GitHub CLI (gh)
+  # hosts.yml in ~/.config/gh/ can hold your GitHub token in plain text;
+  # this mount makes it readable inside the sandbox (see GH_TOKEN below).
+  ~/.config/gh/: ro                                                       # gh's settings and login; may hold the token
+allow:
+  # Claude (Claude Code)
+  - api.anthropic.com     # model requests
+  - platform.claude.com   # token exchange and refresh
+  - claude.ai             # account authentication
+  # Codex (Codex CLI)
+  - api.openai.com        # API key login
+  - chatgpt.com           # model requests with a ChatGPT login
+  - auth.openai.com       # login, token refresh and revocation
+  # Git (git)
+  - github.com            # git over HTTPS
+  # GitHub CLI (gh)
+  # - github.com          # (listed under Git)
+  - api.github.com        # the GitHub API
+env:
+  # Claude (Claude Code)
+  - CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC   # optional: turns off updater, telemetry and the like
+  # - CLAUDE_CODE_OAUTH_TOKEN                  # instead of the credentials file (from `claude setup-token`)
+  # - ANTHROPIC_API_KEY                        # or an API key, instead of the credentials file
+  # Codex (Codex CLI)
+  # - OPENAI_API_KEY                           # instead of the credentials file
+  # GitHub CLI (gh)
+  # - GH_TOKEN                                 # instead of mounting ~/.config/gh/
