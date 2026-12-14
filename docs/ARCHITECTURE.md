@@ -349,7 +349,7 @@ All code lives in one Go module. `cmd/masen` is the only `main` package, and eve
   - `port "80": programs in the sandbox cannot listen below 1024; let the program listen on 1024 or above and write HOSTPORT:PORT, for example 80:8080`
   - `port "3128": sandbox port 3128 is taken by masen's relay; let the program listen on another port`
 
-  **Duplicates.** `Build` and `Check` refuse two entries with the same host port, whatever their addresses, from the profile, the command line or one of each: `port "127.0.0.1:3000" (profile) and "0.0.0.0:3000:3000" (command line) both use host port 3000; remove one or choose another host port`. The host couldn't open both, and refusing before anything is opened gives a clearer message than the second listen's "address already in use". The same sandbox port on several host ports is allowed.
+  **Duplicates.** `Build` and `Check` refuse two entries with the same host port, whatever their addresses, from the profile, the command line or one of each: `port "127.0.0.1:3000:3000" (profile) and "0.0.0.0:3000:3000" (command line) both use host port 3000; remove one or choose another host port`. The host couldn't open both, and refusing before anything is opened gives a clearer message than the second listen's "address already in use". The same sandbox port on several host ports is allowed.
 
   `Port` holds `Entry` (as written), `Addr` (`netip.Addr`), `HostPort` and `SandboxPort` (`uint16`) and `Origin` (profile or command line), plus `Loopback()`, true when `Addr.Unmap().IsLoopback()` (so `127.0.0.2` and `::1` count as loopback, `0.0.0.0`, `::` and LAN addresses don't). `Build` keeps the profile's entries in file order, then the command line's.
 - **Interfaces:**
