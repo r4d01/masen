@@ -38,8 +38,11 @@ import (
 // bwrap.ControlFD.
 const controlFD = 3
 
+// relayPort is the port of the HTTP proxy relay on the sandbox's loopback.
+const relayPort = 3128
+
 // listenAddr is where the relay listens. Tests override it.
-var listenAddr = "127.0.0.1:3128"
+var listenAddr = "127.0.0.1:" + strconv.Itoa(relayPort)
 
 const usage = "usage: masen __init -- <binary> [args...]"
 
@@ -163,15 +166,19 @@ func runProgram(sb *control.Sandbox, prog []string, tty int) int {
 	pgid := cmd.Process.Pid
 	go func() {
 		for {
-			sig, err := sb.RecvSignal()
+			msg, err := sb.Recv()
 			if err != nil {
 				// The control channel is gone: kill the program. An error
 				// means the group has already exited.
 				_ = unix.Kill(-pgid, unix.SIGKILL)
 				return
 			}
+			if msg.Inbound != nil {
+				go ServeInbound(*msg.Inbound)
+				continue
+			}
 			// An error means the group has already exited.
-			_ = unix.Kill(-pgid, unix.Signal(sig))
+			_ = unix.Kill(-pgid, msg.Signal)
 		}
 	}()
 

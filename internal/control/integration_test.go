@@ -324,17 +324,17 @@ func TestSignals(t *testing.T) {
 		if err := r.l.SendSignal(sig); err != nil {
 			t.Fatal(err)
 		}
-		got, err := r.s.RecvSignal()
-		if err != nil || got != sig {
+		got, err := r.s.Recv()
+		if err != nil || got.Signal != sig || got.Inbound != nil {
 			t.Fatalf("got %v, %v; want %v", got, err, sig)
 		}
 	}
 }
 
-func TestRecvSignalErrorsWhenChannelCloses(t *testing.T) {
+func TestRecvErrorsWhenChannelCloses(t *testing.T) {
 	r := newRig(t)
 	errc := make(chan error, 1)
-	go func() { _, err := r.s.RecvSignal(); errc <- err }()
+	go func() { _, err := r.s.Recv(); errc <- err }()
 	r.l.Close()
 	select {
 	case err := <-errc:
@@ -342,11 +342,11 @@ func TestRecvSignalErrorsWhenChannelCloses(t *testing.T) {
 			t.Fatal("expected error")
 		}
 	case <-time.After(5 * time.Second):
-		t.Fatal("RecvSignal did not return")
+		t.Fatal("Recv did not return")
 	}
 }
 
-func TestRecvSignalMalformed(t *testing.T) {
+func TestRecvMalformed(t *testing.T) {
 	h, s, err := Pair()
 	if err != nil {
 		t.Fatal(err)
@@ -360,7 +360,7 @@ func TestRecvSignalMalformed(t *testing.T) {
 	if err := unix.Sendmsg(int(h.Fd()), []byte{msgSignal, 1}, nil, nil, 0); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := sb.RecvSignal(); err == nil {
+	if _, err := sb.Recv(); err == nil {
 		t.Fatal("malformed signal accepted")
 	}
 }
@@ -371,4 +371,93 @@ func TestAcceptAfterClose(t *testing.T) {
 	if _, err := r.l.Accept(); err == nil {
 		t.Fatal("Accept after Close succeeded")
 	}
+}
+
+func TestInboundFromSeveralGoroutines(t *testing.T) {
+	r := newRig(t)
+	const n = 20
+	for i := 0; i < n; i++ {
+		go func(i int) {
+			a, b, err := socketPair()
+			if err != nil {
+				t.Error(err)
+				return
+			}
+			defer a.Close()
+			defer b.Close()
+			if _, err := a.Write([]byte{byte(i)}); err != nil {
+				t.Error(err)
+			}
+			if err := r.l.SendInbound(Inbound{Port: uint16(1000 + i), Conn: b}); err != nil {
+				t.Error(err)
+			}
+		}(i)
+	}
+	seen := map[uint16]bool{}
+	for i := 0; i < n; i++ {
+		msg, err := r.s.Recv()
+		if err != nil || msg.Inbound == nil {
+			t.Fatalf("got %v, %v", msg, err)
+		}
+		in := msg.Inbound
+		flags, err := unix.FcntlInt(in.Conn.Fd(), unix.F_GETFD, 0)
+		if err != nil || flags&unix.FD_CLOEXEC == 0 {
+			t.Errorf("descriptor not close-on-exec: %v, %v", flags, err)
+		}
+		buf := make([]byte, 1)
+		if _, err := io.ReadFull(in.Conn, buf); err != nil {
+			t.Fatal(err)
+		}
+		if uint16(1000+int(buf[0])) != in.Port {
+			t.Errorf("port %d with payload %d", in.Port, buf[0])
+		}
+		seen[in.Port] = true
+		in.Conn.Close()
+	}
+	if len(seen) != n {
+		t.Errorf("got %d distinct messages, want %d", len(seen), n)
+	}
+}
+
+func socketPair() (*os.File, *os.File, error) {
+	fds, err := unix.Socketpair(unix.AF_UNIX, unix.SOCK_STREAM|unix.SOCK_CLOEXEC, 0)
+	if err != nil {
+		return nil, nil, err
+	}
+	return os.NewFile(uintptr(fds[0]), "a"), os.NewFile(uintptr(fds[1]), "b"), nil
+}
+
+func TestRecvInboundMalformed(t *testing.T) {
+	a, b, err := socketPair()
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer a.Close()
+	defer b.Close()
+	for name, send := range map[string]func(r *rig){
+		"no descriptor": func(r *rig) { r.sendRaw(t, encodeInbound(80)) },
+		"two descriptors": func(r *rig) {
+			r.sendRaw(t, encodeInbound(80), int(a.Fd()), int(b.Fd()))
+		},
+		"port zero":        func(r *rig) { r.sendRaw(t, encodeInbound(0), int(a.Fd())) },
+		"signal with a fd": func(r *rig) { r.sendRaw(t, encodeSignal(unix.SIGTERM), int(a.Fd())) },
+	} {
+		r := newRig(t)
+		send(r)
+		if _, err := r.s.Recv(); err == nil {
+			t.Errorf("%s: accepted", name)
+		}
+	}
+}
+
+func TestHostRefusesInbound(t *testing.T) {
+	a, b, err := socketPair()
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer a.Close()
+	defer b.Close()
+	r := newRig(t)
+	r.sendRaw(t, encodeInbound(80), int(a.Fd()))
+	waitClosed(t, r.l.Done(), "channel close")
 }

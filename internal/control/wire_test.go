@@ -72,3 +72,45 @@ func TestSetCloexec(t *testing.T) {
 		t.Fatal("expected error for bad descriptor")
 	}
 }
+
+func TestInboundRoundTrip(t *testing.T) {
+	got, err := decodeInbound(encodeInbound(8080))
+	if err != nil || got != 8080 {
+		t.Fatalf("got %v, %v", got, err)
+	}
+}
+
+func TestDecodeInboundMalformed(t *testing.T) {
+	for name, b := range map[string][]byte{
+		"empty":      {},
+		"short":      {msgInbound, 0},
+		"long":       {msgInbound, 0, 80, 0},
+		"wrong type": {msgSignal, 0, 80},
+		"port zero":  {msgInbound, 0, 0},
+	} {
+		if _, err := decodeInbound(b); err == nil {
+			t.Errorf("%s: accepted", name)
+		}
+	}
+}
+
+func TestDecodeSandboxDescriptorCount(t *testing.T) {
+	if _, err := decodeSandbox(encodeSignal(unix.SIGINT), []int{5}); err == nil {
+		t.Error("signal with a descriptor accepted")
+	}
+	if _, err := decodeSandbox(encodeInbound(80), nil); err == nil {
+		t.Error("inbound without a descriptor accepted")
+	}
+	if _, err := decodeSandbox(encodeInbound(80), []int{5, 6}); err == nil {
+		t.Error("inbound with two descriptors accepted")
+	}
+}
+
+func TestClassifyHostRefusesInboundAndSignal(t *testing.T) {
+	if _, err := classifyHost(encodeInbound(80), 1); err == nil {
+		t.Error("inbound from the sandbox accepted")
+	}
+	if _, err := classifyHost(encodeSignal(unix.SIGINT), 0); err == nil {
+		t.Error("signal from the sandbox accepted")
+	}
+}

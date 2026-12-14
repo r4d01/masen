@@ -56,11 +56,11 @@ func fakeBwrap(mode string) int {
 		}
 		return 0
 	case mode == "signal":
-		sig, err := sb.RecvSignal()
-		if err != nil {
+		msg, err := sb.Recv()
+		if err != nil || msg.Signal == 0 {
 			return 98
 		}
-		return 128 + int(sig)
+		return 128 + int(msg.Signal)
 	case mode == "refuse":
 		c, err := sb.SendConn()
 		if err != nil {
