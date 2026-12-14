@@ -7,6 +7,7 @@ import (
 	"bytes"
 	"fmt"
 	"io"
+	"net"
 	"os"
 	"path/filepath"
 	"strconv"
@@ -232,4 +233,41 @@ func TestNoProfileRunsWithDefaults(t *testing.T) {
 			t.Errorf("stderr lacks %q:\n%s", want, stderr)
 		}
 	}
+}
+
+func TestPortInUseNeverStartsBwrap(t *testing.T) {
+	l, err := net.Listen("tcp4", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer l.Close()
+	host := strconv.Itoa(l.Addr().(*net.TCPAddr).Port)
+	code, stderr, started := fakeMain(t, "--port", host+":3000")
+	if code != 125 || started {
+		t.Fatalf("exit = %d, started = %v; stderr:\n%s", code, started, stderr)
+	}
+	if !strings.Contains(stderr, "address already in use") || strings.Contains(stderr, "Profile:") {
+		t.Errorf("stderr:\n%s", stderr)
+	}
+}
+
+func TestPortShownAndFreedAfterRun(t *testing.T) {
+	l, err := net.Listen("tcp4", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	host := strconv.Itoa(l.Addr().(*net.TCPAddr).Port)
+	l.Close()
+	code, stderr, started := fakeMain(t, "--port", host+":3000")
+	if code != 0 || !started {
+		t.Fatalf("exit = %d, started = %v; stderr:\n%s", code, started, stderr)
+	}
+	if !strings.Contains(stderr, "Ports:") || !strings.Contains(stderr, host) {
+		t.Errorf("no Ports section:\n%s", stderr)
+	}
+	again, err := net.Listen("tcp4", "127.0.0.1:"+host)
+	if err != nil {
+		t.Fatalf("port not freed: %v", err)
+	}
+	again.Close()
 }

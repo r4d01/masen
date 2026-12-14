@@ -11,7 +11,8 @@ import (
 	"github.com/r4d01/masen/internal/spec"
 )
 
-const usageText = `usage: masen [--mount PATH[:MODE]]... PROGRAM [ARGS...]
+const usageText = `usage: masen [--mount PATH[:MODE]]... [--port [ADDRESS:][HOSTPORT:]PORT]...
+             PROGRAM [ARGS...]
        masen --edit
        masen --import FILE.yaml.tmpl|https://URL.yaml.tmpl
 
@@ -19,6 +20,8 @@ Run PROGRAM in a sandbox.
 
 options:
   --mount PATH[:MODE]  add a mount; MODE is hide, ro (default), overlay, rw or dev
+  --port ENTRY         expose a port the program listens on in the sandbox, as
+                       [ADDRESS:][HOSTPORT:]PORT, for example 8080:3000
   --edit               edit the profile of the current folder in $VISUAL or
                        $EDITOR
   --import SOURCE      create the profile of the current folder from a
@@ -37,6 +40,19 @@ func (m *mountFlag) Set(v string) error {
 		return errors.New("--mount needs a path")
 	}
 	*m = append(*m, v)
+	return nil
+}
+
+// portFlag collects the raw --port values.
+type portFlag []string
+
+func (p *portFlag) String() string { return strings.Join(*p, ",") }
+
+func (p *portFlag) Set(v string) error {
+	if v == "" {
+		return errors.New("--port needs a port entry")
+	}
+	*p = append(*p, v)
 	return nil
 }
 
@@ -93,6 +109,7 @@ func (i *importFlag) Set(v string) error {
 
 type options struct {
 	mounts    []spec.MountEntry
+	ports     []string
 	edit      bool
 	importSrc string
 	program   []string
@@ -108,6 +125,8 @@ func parseFlags(args []string) (options, error) {
 	fs := flag.NewFlagSet("masen", flag.ContinueOnError)
 	fs.SetOutput(io.Discard)
 	fs.Var(&mounts, "mount", "")
+	var ports portFlag
+	fs.Var(&ports, "port", "")
 	var cmd commandFlags
 	edit := &editFlag{cmd: &cmd}
 	imp := &importFlag{cmd: &cmd}
@@ -135,6 +154,7 @@ func parseFlags(args []string) (options, error) {
 	if len(o.program) == 0 {
 		return o, errors.New("no program to run")
 	}
+	o.ports = ports
 	for _, m := range mounts {
 		o.mounts = append(o.mounts, parseMount(m))
 	}

@@ -139,3 +139,32 @@ func TestParseFlagsHelpWithImport(t *testing.T) {
 		}
 	}
 }
+
+func TestParseFlagsPort(t *testing.T) {
+	o, err := parseFlags([]string{"--port", "3000", "--port=8080:3001", "--mount", "a", "run", "--port", "x"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := strings.Join(o.ports, " "); got != "3000 8080:3001" {
+		t.Errorf("ports = %q", got)
+	}
+	if got := strings.Join(o.program, " "); got != "run --port x" {
+		t.Errorf("program = %q", got)
+	}
+	for _, args := range [][]string{{"--port", "", "x"}, {"--port"}} {
+		if _, err := parseFlags(args); err == nil {
+			t.Errorf("parseFlags(%q) succeeded", args)
+		}
+	}
+	if _, err := parseFlags([]string{"--port", ""}); err == nil || !strings.Contains(err.Error(), "--port needs a port entry") {
+		t.Errorf("empty value: %v", err)
+	}
+	for _, args := range [][]string{{"--edit", "--port", "3000"}, {"--port", "3000", "--edit"}} {
+		if _, err := parseFlags(args); err == nil || err.Error() != "--edit takes no other option" {
+			t.Errorf("parseFlags(%q) error = %v", args, err)
+		}
+	}
+	if _, err := parseFlags([]string{"--import", "a", "--port", "3000"}); err == nil || err.Error() != "--import takes no other option" {
+		t.Errorf("import with port: %v", err)
+	}
+}

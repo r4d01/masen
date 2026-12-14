@@ -13,6 +13,7 @@ import (
 	"time"
 
 	"github.com/r4d01/masen/internal/control"
+	"github.com/r4d01/masen/internal/forward"
 	"github.com/r4d01/masen/internal/proxy"
 	"github.com/r4d01/masen/internal/spec"
 	"github.com/r4d01/masen/internal/summary"
@@ -27,11 +28,12 @@ const doneWait = 2 * time.Second
 // runConfig is everything the run entry point needs. run owns Files and must
 // close them.
 type runConfig struct {
-	Bwrap string // resolved path of bwrap
-	Argv  []string
-	Files []*os.File // data descriptors for bwrap, in order
-	Spec  spec.Spec
-	Color bool
+	Bwrap   string // resolved path of bwrap
+	Argv    []string
+	Files   []*os.File         // data descriptors for bwrap, in order
+	Forward *forward.Forwarder // the open exposed ports; nil when there are none; run closes it
+	Spec    spec.Spec
+	Color   bool
 }
 
 // runEnv holds what run takes from the process, so tests can replace it.
@@ -59,6 +61,9 @@ func closeFiles(files []*os.File) {
 }
 
 func runWith(cfg runConfig, env runEnv) int {
+	if cfg.Forward != nil {
+		defer cfg.Forward.Close() // safe to repeat
+	}
 	fail := func(err error) int {
 		return failf(env.stderr, "%s", summary.Escape(err.Error()))
 	}
@@ -114,6 +119,11 @@ func runWith(cfg runConfig, env runEnv) int {
 		return fail(startErr)
 	}
 
+	if cfg.Forward != nil {
+		cfg.Forward.Serve(func(port uint16, conn *os.File) error {
+			return l.SendInbound(control.Inbound{Port: port, Conn: conn})
+		})
+	}
 	waited := wait(&cmd)
 forward:
 	for {
@@ -142,6 +152,11 @@ forward:
 
 	relay.Stop()
 
+	dropped := 0
+	if cfg.Forward != nil {
+		cfg.Forward.Close()
+		dropped = cfg.Forward.Dropped()
+	}
 	p.Close()
 	// Serve ends with net.ErrClosed when the channel closed first (the
 	// sandbox ended) and with http.ErrServerClosed after our Close.
@@ -151,7 +166,7 @@ forward:
 	l.Close()
 
 	list, others := p.Refused()
-	summary.PrintRefusals(env.stderr, toSummary(list, others, l.Refused()), cfg.Color)
+	summary.PrintRefusals(env.stderr, toSummary(list, others, l.Refused(), dropped), cfg.Color)
 
 	state := cmd.ProcessState
 	if !started {
@@ -168,10 +183,10 @@ func describe(state *os.ProcessState) string {
 }
 
 // toSummary maps the proxy's refusals to the summary's, field by field.
-func toSummary(list []proxy.Refusal, others, refusedConns int) summary.Refusals {
+func toSummary(list []proxy.Refusal, others, refusedConns, dropped int) summary.Refusals {
 	out := make([]summary.Refusal, len(list))
 	for i, r := range list {
 		out[i] = summary.Refusal{Method: r.Method, Host: r.Host, Port: r.Port, Reason: r.Reason, Count: r.Count}
 	}
-	return summary.Refusals{List: out, Others: others, Control: refusedConns}
+	return summary.Refusals{List: out, Others: others, Control: refusedConns, Dropped: dropped}
 }
