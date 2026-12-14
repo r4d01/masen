@@ -52,6 +52,11 @@ func Build(in Input) (Spec, error) {
 		return Spec{}, fmt.Errorf("the path of the masen executable is missing")
 	}
 
+	ports, err := parsePorts(in.Ports, in.CLIPorts)
+	if err != nil {
+		return Spec{}, err
+	}
+
 	// 1. Parse, expand, refuse and de-duplicate.
 	var entries []userEntry
 	byDest := map[string]userEntry{}
@@ -157,7 +162,7 @@ func Build(in Input) (Spec, error) {
 	if err != nil {
 		return Spec{}, err
 	}
-	return Spec{Home: home, Mounts: mounts, Env: vars, Unset: unset, Allow: allow}, nil
+	return Spec{Home: home, Mounts: mounts, Ports: ports, Env: vars, Unset: unset, Allow: allow}, nil
 }
 
 func defaultMounts(f fsys, home, cwd, cwdSrc, masen string) ([]Mount, error) {

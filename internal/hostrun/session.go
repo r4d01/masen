@@ -199,7 +199,7 @@ func (s *session) checkText(data []byte) (code int, f flow) {
 	}
 	p, err := profile.Parse(data)
 	if err == nil {
-		err = spec.Check(specMounts(p.Mounts), p.Allow, p.Env, s.cfg.Home)
+		err = spec.Check(specMounts(p.Mounts), p.Ports, p.Allow, p.Env, s.cfg.Home)
 	}
 	if err == nil {
 		return 0, proceed

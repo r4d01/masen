@@ -30,6 +30,7 @@ type Mounts []Mount
 // Profile is a decoded and validated profile.
 type Profile struct {
 	Mounts Mounts   `yaml:"mounts"`
+	Ports  []string `yaml:"ports"`
 	Allow  []string `yaml:"allow"`
 	Env    []string `yaml:"env"`
 }
