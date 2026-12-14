@@ -33,20 +33,20 @@ func TestParseMount(t *testing.T) {
 }
 
 func TestParseFlags(t *testing.T) {
-	o, err := parseFlags([]string{"--mount", "a:rw", "--mount=b", "--dry-run", "true", "--dry-run", "-x"})
+	o, err := parseFlags([]string{"--mount", "a:rw", "--mount=b", "true", "--mount", "-x"})
 	if err != nil {
 		t.Fatal(err)
 	}
-	if !o.dryRun || len(o.mounts) != 2 {
+	if len(o.mounts) != 2 {
 		t.Errorf("options = %+v", o)
 	}
-	if got := strings.Join(o.program, " "); got != "true --dry-run -x" {
+	if got := strings.Join(o.program, " "); got != "true --mount -x" {
 		t.Errorf("program = %q", got)
 	}
 }
 
 func TestParseFlagsErrors(t *testing.T) {
-	for _, args := range [][]string{{}, {"--bogus", "x"}, {"--dry-run"}, {"--mount", "", "x"}} {
+	for _, args := range [][]string{{}, {"--bogus", "x"}, {"--mount", "", "x"}} {
 		if _, err := parseFlags(args); err == nil {
 			t.Errorf("parseFlags(%q) succeeded", args)
 		}
@@ -66,7 +66,6 @@ func TestParseFlagsExclusive(t *testing.T) {
 	for _, args := range [][]string{
 		{"--edit", "--mount", "x"},
 		{"--mount", "x", "--edit"},
-		{"--dry-run=false", "--edit"},
 		{"--edit", "ls"},
 	} {
 		_, err := parseFlags(args)
@@ -118,7 +117,7 @@ func TestParseFlagsImportErrors(t *testing.T) {
 		{[]string{"--import", "a", "--import", "b"}, only},
 		{[]string{"--import", "a", "--mount", "x"}, only},
 		{[]string{"--mount", "x", "--import", "a"}, only},
-		{[]string{"--import", "a", "--dry-run=false"}, only},
+		{[]string{"--import", "a", "--mount=x"}, only},
 		{[]string{"--import", "a", "ls"}, only},
 		{[]string{"--import", "a", "--edit"}, only},
 		{[]string{"--edit", "--import", "a"}, "--edit takes no other option"},

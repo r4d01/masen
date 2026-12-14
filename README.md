@@ -44,7 +44,7 @@ masen is never setuid. It refuses to run when its own binary, or the `bwrap` it 
 ## Usage
 
 ```
-masen [--mount PATH[:MODE]]... [--dry-run] PROGRAM [ARGS...]
+masen [--mount PATH[:MODE]]... PROGRAM [ARGS...]
 masen --edit
 masen --import FILE.yaml.tmpl|https://URL.yaml.tmpl
 ```
@@ -52,29 +52,28 @@ masen --import FILE.yaml.tmpl|https://URL.yaml.tmpl
 | Option | Meaning |
 |---|---|
 | `--mount PATH[:MODE]` | Add a mount for this run only; repeatable. `MODE` is `hide`, `ro` (the default), `overlay`, `rw` or `dev` (device nodes only). Same checks as profile mounts. |
-| `--dry-run` | Run every check and refusal exactly as for a real run, print the warning, the summary and the `bwrap` command line, and exit 0 without starting anything. |
 | `--edit` | Edit the current folder's existing profile in your editor. Takes no other option. |
 | `--import SOURCE` | Create the current folder's profile from a `.yaml.tmpl` template, a local file or an `https://` URL, after you have edited it. Takes no other option. See [Creating a profile](#creating-a-profile). |
 | `-h`, `--help` | Show usage, exit 0. |
 
-`--edit` and `--import` take no other option: with `--mount`, `--dry-run`, a program or each other (or a second `--import`), it is a usage error (125) that names the one that came first, for example `masen: --import takes no other option`. `--import` without a value, or with an empty one, is `masen: --import needs a template file or URL` (125). After the program, `--import` is the program's own argument: `masen ls --import x` runs `ls`.
+`--edit` and `--import` take no other option: with `--mount`, a program or each other (or a second `--import`), it is a usage error (125) that names the one that came first, for example `masen: --import takes no other option`. `--import` without a value, or with an empty one, is `masen: --import needs a template file or URL` (125). After the program, `--import` is the program's own argument: `masen ls --import x` runs `ls`.
 
 Parsing stops at the first argument that is not an option, so everything after `PROGRAM` goes to it unchanged. Only mounts have a command-line form; the allowlist and environment variables are set only in the profile, so network and environment access is always written down.
 
-All of masen's own output (warning, summary, refusals, errors, the `--dry-run` command line) goes to stderr, so the program's stdout stays clean. Output is coloured on a terminal and respects `NO_COLOR`. Strings that come from the sandbox or the profile are printed escaped.
+All of masen's own output (warning, summary, refusals, errors) goes to stderr, so the program's stdout stays clean. Output is coloured on a terminal and respects `NO_COLOR`. Strings that come from the sandbox or the profile are printed escaped.
 
 Example:
 
 ```sh
 cd ~/src/myproject
-masen --mount ~/notes:ro --dry-run go build ./...   # check everything, print the summary, start nothing
-masen go build ./...                                # run under this folder's profile
-masen --edit                                        # change this folder's profile
+masen true                                  # the summary, then a program that does nothing
+masen --mount ~/notes:ro go build ./...     # run with one more mount for this run
+masen --edit                                # change this folder's profile
 ```
 
 Without a profile file for the current folder, masen runs with the defaults, and the summary starts with `Profile: none for this folder, using the defaults; masen --import <file or URL> creates <path>`, so you can see where the profile goes. With one, the line is `Profile: <path>`. See [Editing profiles](#editing-profiles).
 
-The `--dry-run` summary looks like this (shortened):
+The summary, which every run prints, looks like this (shortened):
 
 ```
 DO NOT MOUNT SENSITIVE DATA YOU DON'T WANT TO SHARE WITH THE AGENT. DO NOT MOUNT FOLDERS WITH LINKS TO SENSITIVE DATA.
@@ -239,7 +238,7 @@ Merge by hand, then remove that folder. This is the only case where the editing 
 
 ### Running coding agents
 
-These examples show what a profile for Claude Code, Codex, git and the GitHub CLI needs. **None has been run under masen yet.** Each is built from facts in the agent's documentation (Claude Code) or source code (Codex) as of 2026-12-09, and each lists below what is still unknown. Treat them as a starting point, start with `--dry-run`, and read the summary before every run. Don't take them as proof that the agent works under masen.
+These examples show what a profile for Claude Code, Codex, git and the GitHub CLI needs. **None has been run under masen yet.** Each is built from facts in the agent's documentation (Claude Code) or source code (Codex) as of 2026-12-09, and each lists below what is still unknown. Treat them as a starting point, start with `masen true`, and read the summary before every run. Don't take them as proof that the agent works under masen.
 
 These examples are marked unverified. To use them, `cd` into the project folder and create its profile with `masen --import` (see [Creating a profile](#creating-a-profile)): from `templates/starter.yaml.tmpl`, which holds the same entries as the blocks below, or from a block saved as a `.yaml.tmpl` file.
 
@@ -273,7 +272,7 @@ The session line is the only one that depends on the folder: Claude names a fold
 
 ```sh
 cd ~/src/myproject
-masen --dry-run claude
+masen true      # check the summary first
 masen claude
 ```
 
@@ -295,7 +294,7 @@ env:
 
 ```sh
 cd ~/src/myproject
-masen --dry-run codex
+masen true      # check the summary first
 masen codex
 ```
 
@@ -314,7 +313,7 @@ allow:
 
 ```sh
 cd ~/src/myproject
-masen --dry-run git status
+masen git status
 ```
 
 Not verified, and therefore unknown: whether your setup needs more files (a credential helper, SSH keys for `git@` remotes, which this profile doesn't cover because it allows HTTPS only).
@@ -333,7 +332,7 @@ env:
 
 ```sh
 cd ~/src/myproject
-masen --dry-run gh pr list
+masen gh pr list
 ```
 
 `hosts.yml` in `~/.config/gh/` can hold your GitHub token in plain text, and this mount makes it readable inside the sandbox, by the agent and by any program it runs. The alternative is to leave the folder out and pass `GH_TOKEN` through `env` (the value stays in your host environment); the token is then readable just the same, but nothing else from the folder is.
@@ -369,7 +368,7 @@ A profile is one YAML file written by you under `~/.config/masen/`; change it wi
 - There is one profile per folder: `~/.config/masen/project-<hash>.yaml`, where `<hash>` is the first 32 hex characters of the SHA-256 of the current folder's absolute physical path. If that file does not exist, masen runs with the defaults (the current folder, no extra mounts, no network, no extra environment), and the summary prints the path it expected.
 - `$HOME` must be absolute; `XDG_CONFIG_HOME` is not used.
 - `masen --import` adds the first line `# masen profile for <folder>`, which names the folder the profile belongs to.
-- To move a profile with its folder, run `masen --dry-run true` in the new folder: it prints the expected path. Rename the file to that, then fix the first line and the Claude session line with `masen --edit`. Or import the template again in the new folder.
+- To move a profile with its folder, run `masen true` in the new folder: it prints the expected path. Rename the file to that, then fix the first line and the Claude session line with `masen --edit`. Or import the template again in the new folder.
 
 Format:
 
@@ -466,7 +465,7 @@ masen --mount /dev/ttyACM0:dev PROGRAM
 - **Host permissions still decide.** The user and groups of your masen process (for example `dialout` for serial ports, `kvm`) decide whether the program may open the device. masen adds no groups and changes no permissions.
 - **Devices inside a mounted folder stay unusable.** A folder mounted `ro` or `rw` that contains device nodes shows them, but they cannot be opened; mount each one with `dev`.
 - **The summary** lists a `dev` entry highlighted with its type, `character device` or `block device`, and, when any is shown, one note: `dev: a mode does not limit a device; the program can read and write it as far as your permissions allow`, plus `a block device exposes the whole disk or partition` when one is a block device.
-- Like other host-dependent checks, the `dev` rules run at the next run (and for `--dry-run`), not when `masen --edit` saves.
+- Like other host-dependent checks, the `dev` rules run at the next run, not when `masen --edit` saves.
 
 **Default paths.** An entry at a default path replaces the default, and the summary marks it "replaces default". The default paths are `$HOME`, the current folder, `/usr`, `/etc`, `/bin`, `/sbin`, `/lib`, `/lib64`, `/lib32`, `/libx32` and the hidden `/etc` entries. For example, `$HOME: ro` shows your real home folder read-only instead of the empty one; `.: ro` or `.: overlay` keeps the program from changing the current folder on the host; `/etc/machine-id: ro` un-hides that file. The checks on the current folder stay as strict when its mode is replaced.
 

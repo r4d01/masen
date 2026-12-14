@@ -387,46 +387,14 @@ func TestProcBackgroundProcessDoesNotOutliveRun(t *testing.T) {
 	sameListing(t, e.Project, before)
 }
 
-func TestProcDryRun(t *testing.T) {
-	e := newEnv(t)
-	before := listing(t, e.Project)
-	homeBefore := listing(t, e.Home)
-	r := run(t, e, "--dry-run", "sh", "-c", "touch ran-marker; echo program-ran")
-	if r.Code != 0 {
-		t.Fatalf("exit code %d\nstderr: %s", r.Code, r.Stderr)
-	}
-	if r.Stdout != "" {
-		t.Errorf("stdout is %q, want empty", r.Stdout)
-	}
-	if !strings.HasPrefix(r.Stderr, "DO NOT MOUNT SENSITIVE DATA") {
-		t.Errorf("the warning is missing:\n%s", r.Stderr)
-	}
-	for _, s := range []string{"Mounts:", "Network:", "Environment (names only):"} {
-		if !strings.Contains(r.Stderr, s) {
-			t.Errorf("the summary lacks %q:\n%s", s, r.Stderr)
-		}
-	}
-	var bwrapLine string
-	for _, l := range strings.Split(r.Stderr, "\n") {
-		if strings.HasPrefix(l, "bwrap ") {
-			bwrapLine = l
-		}
-	}
-	if bwrapLine == "" || !strings.Contains(bwrapLine, "--unshare-all") {
-		t.Errorf("no bwrap command line on stderr:\n%s", r.Stderr)
-	}
-	sameListing(t, e.Project, before) // the program did not run: no ran-marker
-	sameListing(t, e.Home, homeBefore)
-}
-
-func TestProcDryRunRefusals(t *testing.T) {
+func TestProcRunRefusals(t *testing.T) {
 	cases := []struct {
 		name string
 		args []string
 		msg  string
 	}{
-		{"root mount", []string{"--dry-run", "--mount", "/", "true"}, "refused"},
-		{"missing path", []string{"--dry-run", "--mount", "/masen-e2e-missing-path", "true"}, "does not exist"},
+		{"root mount", []string{"--mount", "/", "true"}, "refused"},
+		{"missing path", []string{"--mount", "/masen-e2e-missing-path", "true"}, "does not exist"},
 	}
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) {

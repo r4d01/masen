@@ -11,7 +11,7 @@ import (
 	"github.com/r4d01/masen/internal/spec"
 )
 
-const usageText = `usage: masen [--mount PATH[:MODE]]... [--dry-run] PROGRAM [ARGS...]
+const usageText = `usage: masen [--mount PATH[:MODE]]... PROGRAM [ARGS...]
        masen --edit
        masen --import FILE.yaml.tmpl|https://URL.yaml.tmpl
 
@@ -19,8 +19,6 @@ Run PROGRAM in a sandbox.
 
 options:
   --mount PATH[:MODE]  add a mount; MODE is hide, ro (default), overlay, rw or dev
-  --dry-run            run every check, print the summary and the bwrap
-                       command line, and exit without starting anything
   --edit               edit the profile of the current folder in $VISUAL or
                        $EDITOR
   --import SOURCE      create the profile of the current folder from a
@@ -95,7 +93,6 @@ func (i *importFlag) Set(v string) error {
 
 type options struct {
 	mounts    []spec.MountEntry
-	dryRun    bool
 	edit      bool
 	importSrc string
 	program   []string
@@ -111,7 +108,6 @@ func parseFlags(args []string) (options, error) {
 	fs := flag.NewFlagSet("masen", flag.ContinueOnError)
 	fs.SetOutput(io.Discard)
 	fs.Var(&mounts, "mount", "")
-	fs.BoolVar(&o.dryRun, "dry-run", false, "")
 	var cmd commandFlags
 	edit := &editFlag{cmd: &cmd}
 	imp := &importFlag{cmd: &cmd}

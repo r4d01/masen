@@ -121,9 +121,9 @@ func TestEditNewDefaultProfile(t *testing.T) {
 	editPerm(t, files[0], 0o600)
 	editEmpty(t, tmp)
 
-	d := run(t, e, "--dry-run", "true")
+	d := run(t, e, "true")
 	if d.Code != 0 {
-		t.Fatalf("dry-run exit %d: %s", d.Code, d.Stderr)
+		t.Fatalf("run exit %d: %s", d.Code, d.Stderr)
 	}
 	if !strings.Contains(d.Stderr, "Profile: "+files[0]) {
 		t.Errorf("summary does not show the profile: %s", d.Stderr)
@@ -158,7 +158,6 @@ func TestEditInHomeRefused(t *testing.T) {
 func TestEditUsageErrors(t *testing.T) {
 	for _, args := range [][]string{
 		{"--edit", "--mount", "x"},
-		{"--edit", "--dry-run"},
 		{"--edit", "true"},
 	} {
 		t.Run(strings.Join(args, " "), func(t *testing.T) {
