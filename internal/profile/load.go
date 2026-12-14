@@ -7,7 +7,6 @@ import (
 	"io"
 	"os"
 	"path/filepath"
-	"strconv"
 
 	"go.yaml.in/yaml/v3"
 	"golang.org/x/sys/unix"
@@ -24,7 +23,7 @@ type Result struct {
 
 // Load finds, checks and decodes the profile of physicalCwd (see PhysicalCwd).
 // A missing profile returns the empty profile with Found false and the
-// expected path. A profile without profileId is a *Refusal naming the fix.
+// expected path.
 func Load(home, physicalCwd string) (Result, error) {
 	return load(home, physicalCwd, os.Geteuid())
 }
@@ -43,9 +42,6 @@ func load(home, physicalCwd string, uid int) (Result, error) {
 		return res, nil
 	}
 	p, err := Parse(c.data)
-	if errors.Is(err, ErrNoProfileID) {
-		return res, &Refusal{path, "the profile has no profileId", "add profileId: " + strconv.Quote(physicalCwd) + " to " + path}
-	}
 	if err != nil {
 		return res, fmt.Errorf("%s: %w", path, err)
 	}
@@ -149,9 +145,6 @@ func Parse(data []byte) (Profile, error) {
 	}
 	p, err := decode(bytes.NewReader(data))
 	if err != nil {
-		return Profile{}, err
-	}
-	if err := p.findID(data); err != nil {
 		return Profile{}, err
 	}
 	return p, nil

@@ -11,8 +11,6 @@ import (
 )
 
 const usageText = `usage: masen [--mount PATH[:MODE]]... [--dry-run] PROGRAM [ARGS...]
-       masen --init
-       masen --create
        masen --edit
 
 Run PROGRAM in a sandbox.
@@ -21,8 +19,6 @@ options:
   --mount PATH[:MODE]  add a mount; MODE is hide, ro (default), overlay, rw or dev
   --dry-run            run every check, print the summary and the bwrap
                        command line, and exit without starting anything
-  --init               create the profile of the current folder
-  --create             write the empty profile template and print its path
   --edit               edit the profile of the current folder in $VISUAL or
                        $EDITOR
   -h, --help           show this help
@@ -44,8 +40,6 @@ func (m *mountFlag) Set(v string) error {
 type options struct {
 	mounts  []spec.MountEntry
 	dryRun  bool
-	init    bool
-	create  bool
 	edit    bool
 	program []string
 }
@@ -61,23 +55,15 @@ func parseFlags(args []string) (options, error) {
 	fs.SetOutput(io.Discard)
 	fs.Var(&mounts, "mount", "")
 	fs.BoolVar(&o.dryRun, "dry-run", false, "")
-	fs.BoolVar(&o.init, "init", false, "")
-	fs.BoolVar(&o.create, "create", false, "")
 	fs.BoolVar(&o.edit, "edit", false, "")
 	if err := fs.Parse(args); err != nil {
 		return o, err
 	}
-	if o.init || o.create || o.edit {
+	if o.edit {
 		set := map[string]bool{}
 		fs.Visit(func(f *flag.Flag) { set[f.Name] = true })
 		if len(set) > 1 || fs.NArg() > 0 {
-			// The first of the three on the command line names the message.
-			for _, a := range args[:len(args)-fs.NArg()] {
-				name := strings.SplitN(strings.TrimLeft(a, "-"), "=", 2)[0]
-				if (name == "init" || name == "create" || name == "edit") && set[name] && strings.HasPrefix(a, "-") {
-					return o, fmt.Errorf("--%s takes no other option", name)
-				}
-			}
+			return o, errors.New("--edit takes no other option")
 		}
 		return o, nil
 	}

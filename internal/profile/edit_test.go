@@ -21,22 +21,19 @@ func TestParse(t *testing.T) {
 		"bad env":       "env: ['A-B']\n",
 	}
 	for name, c := range bad {
-		if _, err := Parse([]byte(pid + c)); err == nil {
+		if _, err := Parse([]byte(c)); err == nil {
 			t.Errorf("%s: accepted", name)
 		}
 	}
-	p, err := Parse([]byte(pid + "mounts:\n  b: rw\n  a: ro\nallow: [a.com]\nenv: [X]\n"))
+	p, err := Parse([]byte("mounts:\n  b: rw\n  a: ro\nallow: [a.com]\nenv: [X]\n"))
 	if err != nil || len(p.Mounts) != 2 || p.Mounts[0].Path != "b" {
 		t.Errorf("got %+v, %v", p, err)
 	}
-	if _, err := Parse(nil); !errors.Is(err, ErrNoProfileID) {
-		t.Errorf("empty: %v", err)
-	}
-	_, err = Parse([]byte(pid + "# " + strings.Repeat("x", maxSize-1-len(pid))))
+	_, err = Parse([]byte("# " + strings.Repeat("x", maxSize-1)))
 	if err == nil || !strings.Contains(err.Error(), "larger than 1048576 bytes") || !strings.Contains(err.Error(), "shorten the profile to 1 MiB or less") {
 		t.Errorf("over 1 MiB: %v", err)
 	}
-	if _, err := Parse([]byte(pid + "# " + strings.Repeat("x", maxSize-2-len(pid)))); err != nil {
+	if _, err := Parse([]byte("# " + strings.Repeat("x", maxSize-2))); err != nil {
 		t.Errorf("exactly 1 MiB: %v", err)
 	}
 }
@@ -112,15 +109,8 @@ func TestReadForEditResults(t *testing.T) {
 	if err != nil || !o.Exists || o.Path != p || string(o.Data) != "mount: nonsense\n" || o.mode != 0o640 || o.ino == 0 {
 		t.Errorf("got %+v, %v", o, err)
 	}
-	// A profile without profileId is returned without being decoded.
-	write(t, p, "mounts:\n  a: ro\n", 0o640)
-	o, err = ReadForEdit(home, "/x")
-	if err != nil || !o.Exists || string(o.Data) != "mounts:\n  a: ro\n" {
-		t.Errorf("no profileId: %+v, %v", o, err)
-	}
-	// A missing profile, and other files in the folder never read.
+	// A missing profile.
 	os.Remove(p)
-	write(t, filepath.Join(dir, "claude.yaml"), "profileId: x\n", 0o600)
 	o, err = ReadForEdit(home, "/x")
 	if err != nil || o.Exists || o.Data != nil || o.Path != p {
 		t.Errorf("missing: %+v, %v", o, err)
@@ -176,7 +166,7 @@ func TestSaveNewCreatesFolders(t *testing.T) {
 		if err != nil || o.Exists {
 			t.Fatal(o, err)
 		}
-		if err := Save(home, o, []byte(pid+"allow: [a.com]\n")); err != nil {
+		if err := Save(home, o, []byte("allow: [a.com]\n")); err != nil {
 			t.Fatal(err)
 		}
 		for _, d := range []string{filepath.Join(home, ".config"), filepath.Join(home, ".config", "masen")} {
@@ -443,59 +433,4 @@ func TestSaveFailureLeavesNothing(t *testing.T) {
 	if got := listing(t, home); len(got) != 0 {
 		t.Errorf("left over in home: %v", got)
 	}
-}
-
-func TestParseProfileID(t *testing.T) {
-	ok := map[string]struct {
-		text, id, comment string
-		line              int
-	}{
-		"plain":          {"profileId: abc\n", "abc", "", 1},
-		"single quoted":  {"profileId: 'a b'\n", "a b", "", 1},
-		"double quoted":  {"profileId: \"a: b\"\n", "a: b", "", 1},
-		"comment":        {"profileId: \"x\"   # my label\n", "x", "# my label", 1},
-		"after comments": {"# c\n\nmounts:\n  a: ro\nprofileId: x\nallow: [h.com]\n", "x", "", 5},
-		"last, no eol":   {"allow: [h.com]\nprofileId: x", "x", "", 2},
-		"number":         {"profileId: 42\n", "42", "", 1},
-		"escapes":        {"profileId: \"a\\nb\"\n", "a\nb", "", 1},
-	}
-	for name, c := range ok {
-		p, err := Parse([]byte(c.text))
-		if err != nil || p.ID != c.id || p.IDLine != c.line || p.IDComment != c.comment {
-			t.Errorf("%s: %+v, %v", name, p, err)
-		}
-	}
-	for name, c := range map[string]string{
-		"missing": "mounts: {}\n", "null": "profileId:\n", "tilde": "profileId: ~\n", "empty": "profileId: \"\"\n", "comment only": "# x\n",
-	} {
-		if _, err := Parse([]byte(c)); !errors.Is(err, ErrNoProfileID) {
-			t.Errorf("%s: %v", name, err)
-		}
-	}
-	for name, c := range map[string]string{
-		"literal":         "profileId: |\n  abc\nmounts: {}\n",
-		"folded":          "profileId: >\n  abc\n",
-		"plain continued": "profileId: abc\n  def\n",
-		"quoted broken":   "profileId: \"abc\n  def\"\n",
-		"value next line": "profileId:\n  abc\n",
-		"inline":          "{profileId: x, mounts: {a: ro}}\n",
-		"inline later":    "mounts: {a: ro}\nprofileId: x\n---\n",
-	} {
-		_, err := Parse([]byte(c))
-		if err == nil {
-			t.Errorf("%s: accepted", name)
-			continue
-		}
-		if name != "inline later" && !strings.Contains(err.Error(), `profileId must be on one line, e.g. profileId: "/home/you/src/x"`) {
-			t.Errorf("%s: %v", name, err)
-		}
-	}
-}
-
-func TestLoadNoProfileID(t *testing.T) {
-	home, dir := setup(t)
-	p := filepath.Join(dir, FileName("/x y"))
-	write(t, p, "allow: [a.com]\n", 0o600)
-	_, err := Load(home, "/x y")
-	wantRefusal(t, err, p, `add profileId: "/x y" to `+p)
 }

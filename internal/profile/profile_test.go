@@ -15,9 +15,6 @@ import (
 )
 
 // setup returns a home with a 0755 ~/.config/masen folder.
-// pid is a valid profileId line, for fixtures.
-const pid = "profileId: x\n"
-
 func setup(t *testing.T) (home, dir string) {
 	t.Helper()
 	home = t.TempDir()
@@ -84,16 +81,12 @@ func TestLocation(t *testing.T) {
 
 func TestLoadMissing(t *testing.T) {
 	home, dir := setup(t)
-	write(t, filepath.Join(dir, "claude.yaml"), "profileId: x\nallow: [a.com]\n", 0o600)
 	r, err := Load(home, "/work/proj")
 	if err != nil || r.Found {
 		t.Fatalf("got %+v, %v", r, err)
 	}
 	if r.Path != filepath.Join(dir, FileName("/work/proj")) {
 		t.Errorf("path %q", r.Path)
-	}
-	if len(r.Profile.Allow) != 0 {
-		t.Error("another file in the folder was read")
 	}
 	// Also with no profile folder at all.
 	home2 := t.TempDir()
@@ -105,7 +98,7 @@ func TestLoadMissing(t *testing.T) {
 
 func TestLoadOK(t *testing.T) {
 	home, dir := setup(t)
-	write(t, filepath.Join(dir, FileName("/x")), pid+`
+	write(t, filepath.Join(dir, FileName("/x")), `
 mounts:
   ~/go/pkg/mod: ro
   .env: hide
@@ -142,7 +135,7 @@ env: [GOFLAGS, _X1]
 
 func TestLoadDefaultProfileFound(t *testing.T) {
 	home, dir := setup(t)
-	write(t, filepath.Join(dir, FileName("/w")), pid+"allow: [a.com]\n", 0o600)
+	write(t, filepath.Join(dir, FileName("/w")), "allow: [a.com]\n", 0o600)
 	r, err := Load(home, "/w")
 	if err != nil || !r.Found || len(r.Profile.Allow) != 1 {
 		t.Fatal(r, err)
@@ -152,7 +145,7 @@ func TestLoadDefaultProfileFound(t *testing.T) {
 func TestEmptyProfiles(t *testing.T) {
 	home, dir := setup(t)
 	for _, c := range []string{"", "# only a comment\n", "mounts:\nallow:\nenv:\n"} {
-		write(t, filepath.Join(dir, FileName("/x")), pid+c, 0o600)
+		write(t, filepath.Join(dir, FileName("/x")), c, 0o600)
 		r, err := Load(home, "/x")
 		if err != nil || !r.Found || len(r.Profile.Mounts)+len(r.Profile.Allow)+len(r.Profile.Env) != 0 {
 			t.Errorf("%q: %+v, %v", c, r, err)
@@ -165,7 +158,7 @@ func TestFileChecks(t *testing.T) {
 	p := filepath.Join(dir, FileName("/x"))
 
 	// Symlink.
-	write(t, filepath.Join(home, "real.yaml"), pid, 0o600)
+	write(t, filepath.Join(home, "real.yaml"), "", 0o600)
 	os.Symlink(filepath.Join(home, "real.yaml"), p)
 	_, err := Load(home, "/x")
 	wantRefusal(t, err, p, "symlink", "replace the symlink with a regular file")
@@ -184,7 +177,7 @@ func TestFileChecks(t *testing.T) {
 	os.Remove(p)
 
 	// Hardlink.
-	write(t, p, pid, 0o600)
+	write(t, p, "", 0o600)
 	os.Link(p, filepath.Join(home, "other"))
 	_, err = Load(home, "/x")
 	wantRefusal(t, err, p, "remove the extra hardlink")
@@ -192,12 +185,12 @@ func TestFileChecks(t *testing.T) {
 
 	// Modes.
 	for _, m := range []os.FileMode{0o620, 0o602, 0o666, 0o664} {
-		write(t, p, pid, m)
+		write(t, p, "", m)
 		_, err = Load(home, "/x")
 		wantRefusal(t, err, "chmod go-w "+p)
 	}
 	for _, m := range []os.FileMode{0o600, 0o640, 0o644, 0o700, 0o755, 0o400} {
-		write(t, p, pid, m)
+		write(t, p, "", m)
 		if _, err = Load(home, "/x"); err != nil {
 			t.Errorf("mode %o refused: %v", m, err)
 		}
@@ -277,7 +270,7 @@ func TestReadCheckedResult(t *testing.T) {
 
 func TestFolderChecks(t *testing.T) {
 	home, dir := setup(t)
-	write(t, filepath.Join(dir, FileName("/x")), pid, 0o600)
+	write(t, filepath.Join(dir, FileName("/x")), "", 0o600)
 	cfg := filepath.Dir(dir)
 	for _, d := range []string{dir, cfg, home} {
 		if err := os.Chmod(d, 0o775); err != nil {
@@ -342,7 +335,7 @@ func TestDecodeErrors(t *testing.T) {
 		"syntax":          "allow: [\n",
 	}
 	for name, c := range cases {
-		write(t, filepath.Join(dir, FileName("/x")), pid+c, 0o600)
+		write(t, filepath.Join(dir, FileName("/x")), c, 0o600)
 		_, err := Load(home, "/x")
 		if err == nil {
 			t.Errorf("%s: accepted", name)
@@ -355,11 +348,11 @@ func TestDecodeErrors(t *testing.T) {
 func TestTooLarge(t *testing.T) {
 	home, dir := setup(t)
 	path := filepath.Join(dir, FileName("/x"))
-	write(t, path, pid+"# "+strings.Repeat("x", maxSize-2-len(pid)), 0o600)
+	write(t, path, "# "+strings.Repeat("x", maxSize-2), 0o600)
 	if _, err := Load(home, "/x"); err != nil {
 		t.Errorf("profile of exactly 1 MiB refused: %v", err)
 	}
-	write(t, path, pid+"# "+strings.Repeat("x", maxSize-1-len(pid)), 0o600)
+	write(t, path, "# "+strings.Repeat("x", maxSize-1), 0o600)
 	_, err := Load(home, "/x")
 	var r *Refusal
 	if !errors.As(err, &r) {

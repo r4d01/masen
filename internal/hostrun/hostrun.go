@@ -30,8 +30,6 @@ type deps struct {
 	stdout, stderr   io.Writer
 	run              func(runConfig) int
 	edit             func(editConfig) int
-	initProfile      func(editConfig) int
-	create           func(editConfig) int
 }
 
 // Main runs the role and returns the exit code.
@@ -54,8 +52,6 @@ func Main(args []string) int {
 		stderr:           os.Stderr,
 		run:              run,
 		edit:             edit,
-		initProfile:      initProfile,
-		create:           create,
 	})
 }
 
@@ -89,7 +85,7 @@ func main(args []string, d deps) int {
 		return fail(fmt.Errorf("cannot find the current folder: %v", err))
 	}
 	if err := checkCwd(cwd, home); err != nil {
-		if opts.init || opts.create || opts.edit {
+		if opts.edit {
 			fmt.Fprintf(d.stderr, "masen does not run in %s; work in a project folder below it\n", summary.Escape(cwd))
 			return 125
 		}
@@ -97,10 +93,6 @@ func main(args []string, d deps) int {
 	}
 	cfg := editConfig{Home: home, Cwd: cwd}
 	switch {
-	case opts.init:
-		return d.initProfile(cfg)
-	case opts.create:
-		return d.create(cfg)
 	case opts.edit:
 		return d.edit(cfg)
 	}
@@ -150,7 +142,7 @@ func main(args []string, d deps) int {
 	}
 
 	color := summary.UseColor(d.stderrIsTerminal, d.getenv("NO_COLOR"))
-	summary.Print(d.stderr, summary.Info{ProfilePath: res.Path, ProfileFound: res.Found, ProfileID: res.Profile.ID, Spec: sp}, color)
+	summary.Print(d.stderr, summary.Info{ProfilePath: res.Path, ProfileFound: res.Found, Spec: sp}, color)
 
 	if opts.dryRun {
 		for _, f := range files {
