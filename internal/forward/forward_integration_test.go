@@ -10,6 +10,7 @@ import (
 	"net/netip"
 	"os"
 	"strconv"
+	"syscall"
 	"testing"
 	"time"
 
@@ -22,9 +23,12 @@ const wait = 10 * time.Second
 
 func freePort(t *testing.T, network, addr string) uint16 {
 	t.Helper()
-	l, err := net.Listen(network, addr+":0")
+	l, err := net.Listen(network, net.JoinHostPort(addr, "0"))
+	if errors.Is(err, syscall.EADDRNOTAVAIL) {
+		t.Skipf("%s is not available on this host: %v", addr, err)
+	}
 	if err != nil {
-		t.Skipf("cannot listen on %s: %v", addr, err)
+		t.Fatalf("cannot listen on %s: %v", addr, err)
 	}
 	defer l.Close()
 	return uint16(l.Addr().(*net.TCPAddr).Port)
@@ -62,9 +66,12 @@ func dupFile(f *os.File) (*os.File, error) {
 // server accepts on addr:p and echoes until the connection ends.
 func server(t *testing.T, network, addr string) uint16 {
 	t.Helper()
-	l, err := net.Listen(network, addr+":0")
+	l, err := net.Listen(network, net.JoinHostPort(addr, "0"))
+	if errors.Is(err, syscall.EADDRNOTAVAIL) {
+		t.Skipf("%s is not available on this host: %v", addr, err)
+	}
 	if err != nil {
-		t.Skipf("cannot listen on %s: %v", addr, err)
+		t.Fatalf("cannot listen on %s: %v", addr, err)
 	}
 	t.Cleanup(func() { l.Close() })
 	go func() {
