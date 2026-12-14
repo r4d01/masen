@@ -3,6 +3,8 @@ package summary
 import (
 	"fmt"
 	"io"
+	"net/netip"
+	"strconv"
 	"strings"
 
 	"github.com/r4d01/masen/internal/spec"
@@ -110,6 +112,14 @@ func Print(w io.Writer, info Info, color bool) {
 		p("  %s", note)
 	}
 
+	p("%s", st.bold("Ports:"))
+	if len(s.Ports) == 0 {
+		p("  none")
+	}
+	for _, port := range s.Ports {
+		p("  %s", portLine(st, port))
+	}
+
 	p("%s", st.bold("Network:"))
 	if len(s.Allow) == 0 {
 		p("  no hosts allowed")
@@ -162,6 +172,21 @@ func userLine(st style, m spec.Mount) string {
 	}
 	if m.Replaced {
 		line += "  replaces default"
+	}
+	return line
+}
+
+// portLine describes one exposed port. A host address other than loopback is
+// highlighted and marked, because anyone who can reach the host can connect.
+func portLine(st style, p spec.Port) string {
+	hostPort := ":" + strconv.Itoa(int(p.HostPort))
+	addr := strings.TrimSuffix(netip.AddrPortFrom(p.Addr, p.HostPort).String(), hostPort)
+	if !p.Loopback() {
+		addr = st.yellow(addr)
+	}
+	line := fmt.Sprintf("%s%s -> sandbox %d  %s", addr, hostPort, p.SandboxPort, p.Origin)
+	if !p.Loopback() {
+		line += "  " + st.yellow("open to the network")
 	}
 	return line
 }
