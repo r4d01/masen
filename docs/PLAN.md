@@ -2,56 +2,33 @@
 
 ## Open features
 
-### P3
-
-#### 094-forward
-- **Status:** to do
-- **Depends on:** 092-spec-ports, 093-control-inbound
-- **Touches:** internal/forward/ (new: forward.go, forward_test.go, forward_integration_test.go), internal/sandboxinit/controlfd_test.go
-- **Goal:** The new package `internal/forward` opens the exposed ports on the host and hands each inbound connection to a send function, with a cap of 256 open connections.
-- **Acceptance criteria:**
-  - `Listen(ports []spec.Port) (*Forwarder, error)`, `Serve(send func(port uint16, conn *os.File) error)`, `Close() error`, `Dropped() int`, `MaxOpen = 256`, exactly as in *`internal/forward`*: `net.Listen("tcp", …)` per port in order; on failure the opened ones are closed and the first failing entry's error is returned with the fix chosen by `EADDRINUSE`, `EADDRNOTAVAIL`, `EACCES` or neither, using the entry's own sandbox port; one goroutine per port; a `SOCK_STREAM` `socketpair` per connection, one end to `send` and closed, the other copied to and from the TCP connection with half-close, no timeout; the shared 256 slots, a dropped connection closed at once and counted; `Close` closes listeners and connections and waits for every goroutine.
-  - controlfd_test.go checks that `sandboxinit`'s relay port constant equals `spec.RelayPort` (test-only import), like `ControlFD`.
-  - It doesn't import `control`; integration tests play `__init` with `sandboxinit.ServeInbound` (test-only import) and cover every `forward` case of the Integration scope.
-- **Tests:** Lint, Unit, Integration.
-- **Plan:**
-  1. forward.go: package comment (opens exposed ports, hands connections to a send function, knows nothing of bubblewrap or the wire format); `MaxOpen = 256`; `Forwarder` with the listeners (paired with their `spec.Port`), a slot semaphore (a buffered channel of `MaxOpen`), an atomic dropped counter, a `sync.WaitGroup`, and a set of open TCP connections under a mutex so `Close` can close them.
-  2. `Listen`: for each port, `net.Listen("tcp", netip.AddrPortFrom(p.Addr, p.HostPort).String())`; on error close the ones opened and return `listenError(p, err)`. `listenError` picks the fix with `errors.Is(err, unix.EADDRINUSE)` / `EADDRNOTAVAIL` / `EACCES`, formatting the architecture's four texts with `p.Entry`, the `host:port` string and `p.SandboxPort` (the `EACCES` example is `<SandboxPort>:<SandboxPort>`); the error part is the syscall error's text (`address already in use`, …), not Go's whole `listen tcp …` chain.
-  3. `Serve(send)`: one goroutine per listener running `Accept` until the listener is closed. Per connection: take a slot without blocking, or close the connection and count it dropped; otherwise `unix.Socketpair(AF_UNIX, SOCK_STREAM|SOCK_CLOEXEC, 0)`, wrap both ends in `*os.File`, call `send(p.SandboxPort, theirs)`, close `theirs`; on a send error close everything and free the slot; else turn `ours` into a `net.Conn` with `net.FileConn` and copy both ways with half-close (`CloseWrite` on both sides, as `sandboxinit`'s `join` does; a small copy of that function here, since the packages must not import each other), then close both and free the slot.
-  4. `Close`: close the listeners, then every open connection, then wait for the goroutines; return the first close error. `Dropped()` reads the counter.
-  5. forward_test.go (unit): `listenError`'s four messages for wrapped `EADDRINUSE`, `EADDRNOTAVAIL`, `EACCES` and another error, compared with literal texts.
-  6. forward_integration_test.go (`//go:build integration`): free loopback ports picked by listening on `:0` and closing; `send` built on `sandboxinit.ServeInbound(control.Inbound{Port: …, Conn: f})` run in a goroutine (dup the file first, since `forward` closes its copy when `send` returns); every `forward` case of the Integration scope, waiting for conditions with deadlines, never sleeping (the cap case: hold `MaxOpen` connections, check the next is closed and `Dropped()` rises, close one, connect again).
-  7. controlfd_test.go: `TestRelayPortAgreesWithSpec` comparing `relayPort` with `spec.RelayPort`, next to the `ControlFD` test.
-
-#### 095-summary-ports
-- **Status:** to do
-- **Depends on:** 092-spec-ports
-- **Touches:** internal/summary/ (summary.go, refusals.go, summary_test.go)
-- **Goal:** The summary shows a `Ports:` section, and the after-run list shows connections the forwarder dropped.
-- **Acceptance criteria:**
-  - `Ports:` after the mounts and before `Network:`, one line per port in `Spec` order, `netip.AddrPort` host side, `-> sandbox N`, the origin, `open to the network` and the address highlighted for a non-loopback address, `  none` without ports, exactly as in *`internal/summary`*.
-  - `Refusals.Dropped` and the line `- exposed ports: inbound connection dropped (over 256 open at once) (xN)`, printed after the proxy entries, never cut, not counted in `and N more`; nothing printed when all four fields are empty.
-  - Unit tests compare the texts with literals, with and without colour, as the Unit scope lists.
-  - `hostrun` doesn't fill `Dropped` yet (096 does); adding the field breaks no caller.
-- **Tests:** Lint, Unit.
-- **Plan:**
-  1. summary.go: after the mounts block and before `Network:`, `Ports:` and one line per `info.Spec.Ports` entry: `netip.AddrPortFrom(p.Addr, p.HostPort).String()`, ` -> sandbox N`, two spaces and `p.Origin` (`profile` or `command line`, the same words as the mounts' origins); for `!p.Loopback()`, the address part highlighted (the existing highlight style used for `rw`) and `  open to the network` appended, highlighted too. Without ports, `  none`. Keep it in a small helper (`portLine`), like `userLine` for mounts.
-  2. refusals.go: `Dropped int` in `Refusals` with a doc comment; a `droppedReason` constant `inbound connection dropped (over 256 open at once)`; in `PrintRefusals`, after the proxy entries and before the control entry, `printEntry(w, "- exposed ports", droppedReason, r.Dropped)` when it isn't zero; the empty check includes `Dropped`. Update the function comment.
-  3. summary_test.go: the `Ports:` cases of the Unit scope (`127.0.0.1:3000 -> sandbox 3000  profile`, `[::1]:8080 -> sandbox 3000  command line`, `0.0.0.0` and `[::]` with `open to the network`, `none`), with `NO_COLOR` and with colour; `PrintRefusals` with `Dropped` alone, with 150 entries plus `Dropped` (the line after the 100 entries, not in `and N more`), and all four empty. Texts as literals in the test.
-
 ### P4
 
 #### 096-hostrun-ports
 - **Status:** to do
 - **Depends on:** 092-spec-ports, 093-control-inbound, 094-forward, 095-summary-ports
-- **Touches:** internal/hostrun/ (flags.go, flags_test.go, hostrun.go, hostrun_test.go, run.go, run_test.go, run_integration_test.go), README.md
+- **Touches:** internal/hostrun/ (flags.go, flags_test.go, hostrun.go, hostrun_test.go, run.go, run_test.go, run_integration_test.go), internal/forward/forward_integration_test.go (the IPv6 test fix only), README.md
 - **Goal:** `--port` and the profile's `ports` work end to end in `hostrun`: the ports open before the summary, connections reach `__init`, and the README documents exposed ports.
 - **Acceptance criteria:**
   - `--port ENTRY` repeatable (a `flag.Value` collecting strings), passed to `spec.Input` in order with the profile's `ports`; `--import` or `--edit` with `--port` is the usual usage error; the usage text and option list name `--port`.
   - `forward.Listen(spec.Ports)` after every other check and before the summary; its error exits 125 before anything is printed or started. After `bwrap` starts, `Serve` with a send function that calls the control listener's `SendInbound`; at the end the forwarder is closed with the proxy, and `Dropped()` fills `summary.Refusals.Dropped`. The forwarder is closed on every exit path after `Listen`.
   - Unit tests for the `--port` flag cases; integration tests for a run (fake `bwrap`) with a host port the test holds open: exit 125 with `address already in use`, before the summary and before `bwrap`.
+  - 094's `TestIPv6Fallback` runs and passes on a host with IPv6 loopback (this one does): its `server` helper builds the address with `net.JoinHostPort(addr, "0")` and skips only when IPv6 loopback is really missing, not on any listen error.
   - README: the *Usage* synopsis and option table; a section on exposed ports with every point of the architecture's *User documentation* list (syntax and examples, TCP only, quote the entries, the default address and highlighting, where the program must listen, 1024 and 3128, duplicates, every `spec` and `forward` error message with its fix, closed at exit, fixed at start, the 256 cap and its after-run line, the `Ports:` lines); the dev-server example `masen --port 3000 npm run dev` with `http://localhost:3000`; the threat-model entry for exposed ports and the limitations (3128 can't be exposed; ports fixed at start); the summary example with a `Ports:` section.
 - **Tests:** Lint, Unit, Integration, End-to-end, Vulnerabilities.
+- **Plan:**
+  1. First, the test fix in internal/forward/forward_integration_test.go: `server` uses `net.JoinHostPort(addr, "0")`. Skip only when the listen error says the address isn't available (`EADDRNOTAVAIL`, or `::1` missing from the host's interfaces); any other listen error fails the test. Run `go test -count=1 -tags integration -run IPv6 -v ./internal/forward` and check `TestIPv6Fallback` passes, not skips; record the result in `DONE.md`.
+  2. flags.go: a `portFlag []string` (`flag.Value`, refusing an empty value with `--port needs a port entry`, like `--mount`) and `options.ports`; `--port` counts as another option for the `--import`/`--edit` exclusivity; the usage line `[--port [ADDRESS:][HOSTPORT:]PORT]...` and an option-list entry. flags_test.go and hostrun_test.go: the `--port` cases of the Unit scope.
+  3. hostrun.go: `spec.Input` gets `Ports: res.Profile.Ports` and `CLIPorts: opts.ports`. After `bwrap.Args` and before the summary, `fwd, err := forward.Listen(sp.Ports)`; on error close the data files and `fail(err)` (exit 125, nothing printed before). Pass `fwd` in `runConfig` (`Forward *forward.Forwarder`); `run` owns it, like `Files`. The fake `run` in unit tests closes it.
+  4. run.go: after `cmd.Start` succeeds, `cfg.Forward.Serve(func(port uint16, conn *os.File) error { return l.SendInbound(control.Inbound{Port: port, Conn: conn}) })`. On a start failure, and at the end after the program has exited and before the proxy and the control listener close, `cfg.Forward.Close()`. `toSummary` gets the dropped count and fills `Dropped` from `cfg.Forward.Dropped()` (read after `Close`). Every return path after `Listen` closes the forwarder; a `defer` in `runWith` right after the config is taken is the simplest way, if `Close` is safe to call twice (check 094's code; otherwise one explicit close per path).
+  5. run_test.go and run_integration_test.go: the fake `bwrap` run with a host port the test holds open (exit 125 with `address already in use`, before the summary, `bwrap` never started); a run with a free port in `--port` shows it under `Ports:` and leaves the port free again after the run.
+  6. README:
+     - *Usage*: synopsis and option table with `--port`; the exclusivity sentence names `--port`; the summary example gets a `Ports:` section.
+     - A new section *Exposed ports* (after *Mounts* or under *Network*, whichever reads better): `ports:` and `--port`; the syntax with `3000`, `8080:3000`, `0.0.0.0:8080:3000`, `[::1]:8080:3000`; TCP only; quote every entry in YAML; the default `127.0.0.1`, other addresses open to the network and highlighted; the program listens on the sandbox's `127.0.0.1`, `::1` or all addresses, on 1024 or above and not 3128; duplicates; every error message from `spec.ParsePort`, the duplicate rule and `forward.Listen`, copied from the code and its tests; ports close when masen exits and are fixed at start; the 256 cap and its after-run line; the `Ports:` lines.
+     - A dev-server example: `masen --port 3000 npm run dev`, then `http://localhost:3000` in the host browser.
+     - *Threat model*: exposed ports (whoever reaches the address and port talks to the program; a page from the sandbox opened in the host browser runs with the browser's network access, so use a separate browser profile). *Known limitations*: 3128 can't be exposed; ports are fixed at start.
+     - *Refused requests*: the dropped-connections line.
+  7. Run all five test scopes; the IPv6 test must show as passed.
 
 ### P5
 
@@ -279,6 +256,8 @@
 - **P2 (092, 093) verified on `main` (2026-12-14, at 90ccb95; 093 merged in 3fa7866, 092 in 90ccb95).** Run by the Planner with go1.27.4: Lint (the architecture's command), Unit (`-count=1`), Integration (`-count=1`, `./internal/...`), End-to-end (`-count=1`, `./e2e`), all pass. Vulnerabilities, run by the Planner with go1.27.5 because neither Developer ran the full scan: exit 0, no vulnerability in masen's code or imported packages; one in a required module, GO-2026-5024 (`golang.org/x/sys` v0.41.0, fixed in v0.44.0), not called and already accepted. Criteria checked on `main`: ports.go with `ParsePort`, `RelayPort` and the architecture's error texts; one `parsePorts` helper for `Build` and `Check`; `Check(mounts, ports, allow, envKeys, home)` with session.go passing `p.Ports`; `profile.Profile.Ports`; the commented-out `ports` block in the template; `msgInbound`, `SendInbound`, `Recv` (no `RecvSignal` left); `relayPort` named in sandboxinit.go; `ServeInbound` and the relay sharing one `join`. The branches are deleted.
 - **P2's deviations are accepted.** 093 also changed one line of internal/hostrun/run_integration_test.go, outside its *Touches*: the test called `RecvSignal`, which the plan removed, so the change was forced and no other P2 feature touched that file. 092: the template block follows `env:`'s last item with a short comment and no blank line. 092's duplicate message uses the entries as written (see the next decision). 093's follow-up (the relay-port check) is already in 094.
 - **The architecture's duplicate-port example is not a valid entry; the Architect should fix it before 096.** *Ports* under `internal/spec` gives `port "127.0.0.1:3000" (profile) and "0.0.0.0:3000:3000" (command line) both use host port 3000; …`. `127.0.0.1:3000` is not an entry masen accepts: `ParsePort` refuses it before the duplicate check (checked on `main`: `port "127.0.0.1:3000": not a port entry; write [ADDRESS:][HOSTPORT:]PORT, for example 8080:3000`). 092 formats the message from the entries as written, which matches the architecture's format exactly; only the example's first entry is wrong (for example `127.0.0.1:3000:3000`). The README quotes these messages in 096, so the example should be right before then. The vision's prose example of the same rule (`127.0.0.1:3000` and `0.0.0.0:3000`) describes host addresses, not entries, and needs no change.
+- **P3 (094, 095) verified on `main` (2026-12-14, at db64607; 095 merged in 41c0d4a, 094 in db64607), with one defect in 094's tests.** Run by the Planner with go1.27.4: Lint (the architecture's command), Unit (`-count=1`), Integration (`-count=1`, `./internal/...`), End-to-end (`-count=1`, `./e2e`), all pass; Vulnerabilities with go1.27.5: exit 0, only GO-2026-5024 (not called, accepted). `go test -tags integration -run IPv6 -v` shows `forward`'s `TestIPv6Fallback` skipped and `sandboxinit`'s `TestServeInboundIPv6Fallback` passed. 095 has no deviations; its `Ports:` section and `Dropped` line are on `main`. 094's `forward` package is on `main` and `TestRelayPortAgreesWithSpec` is in controlfd_test.go. The architecture's duplicate-port example was fixed by the Architect in 4b3dbd0.
+- **094's `TestIPv6Fallback` always skips; its fix is the first step of 096, not a fix feature (coordinator's request, 2026-12-14).** The test's `server` helper listens on `addr+":0"`, which for `::1` is the invalid address `::1:0`, and skips on any listen error, so the fallback through `forward` is never tested; 094's `DONE.md` called it "no IPv6 loopback", but this host has it (`sandboxinit`'s `TestServeInboundIPv6Fallback` passes here). The Planner's default would be to close 094 as failed verification with a fix feature under a new id. That rule would also move 096, which depends on 094, behind the fix, delaying it for a test-only change it doesn't need. So 094 is closed as done with this defect recorded, and 096 adds internal/forward/forward_integration_test.go to its *Touches* and fixes the test first (`net.JoinHostPort`, skip only when IPv6 loopback is missing), checking that it passes. No other P4 feature touches that file.
 
 ## Closed features
 - 001-project-skeleton: done (merged in c18696d)
@@ -374,3 +353,5 @@
 - 091-remove-dry-run: done (merged in 5f6f7f4)
 - 093-control-inbound: done (merged in 3fa7866)
 - 092-spec-ports: done (merged in 90ccb95)
+- 095-summary-ports: done (merged in 41c0d4a)
+- 094-forward: done (merged in db64607; `TestIPv6Fallback` always skipped, fixed in 096, see *Decisions*)
