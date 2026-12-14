@@ -102,10 +102,9 @@ Network:
   [::1]:8080
 Environment (names only):
   GOFLAGS, HOME, HTTPS_PROXY, ..., GITHUB_TOKEN (unset)
-bwrap --unshare-all --die-with-parent --new-session --clearenv ...
 ```
 
-`rw` mounts and sockets are highlighted, and so are host addresses other than `127.0.0.1` and `::1` for exposed ports (marked `open to the network`), and so are environment names that look secret (`*TOKEN*`, `*SECRET*`, `*PASSWORD*`, `*KEY*`, `*CREDENTIAL*`). Read the summary every time.
+`rw` mounts and sockets are highlighted, and so are host addresses that are not loopback for exposed ports (marked `open to the network`), and so are environment names that look secret (`*TOKEN*`, `*SECRET*`, `*PASSWORD*`, `*KEY*`, `*CREDENTIAL*`). Read the summary every time.
 
 ### Creating a profile
 
@@ -512,7 +511,7 @@ Rules:
 
 - Only TCP is exposed.
 - **Quote every entry in YAML.** An unquoted `[::1]:8080:3000` starts a YAML list, and an unquoted `8080:3000` can be read as a number in some YAML versions.
-- The default address is `127.0.0.1`. Any other address opens the program to everyone who can reach it, so the summary marks it `open to the network` and highlights it.
+- The default address is `127.0.0.1`. An address that is not loopback opens the program to everyone who can reach it, so the summary marks it `open to the network` and highlights it.
 - The program must listen on the sandbox's `127.0.0.1`, `::1` or all addresses, on a port from 1024 up. masen tries `127.0.0.1` first, then `::1`. Ports below 1024 and port 3128 (masen's own relay) can't be exposed.
 - Two entries can't use the same host address and port, whether they come from the profile, from `--port` or both.
 - The ports are opened before the summary and closed when masen exits. They are fixed at start: a port the program opens later isn't exposed, and a host port can't be changed during the run.
