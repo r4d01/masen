@@ -5,8 +5,10 @@ package ide_test
 import (
 	"bufio"
 	"bytes"
+	"context"
 	"io"
 	"net"
+	"runtime"
 	"strings"
 	"sync/atomic"
 	"testing"
@@ -193,5 +195,44 @@ func TestLinkCloseWaits(t *testing.T) {
 	case <-done:
 	case <-time.After(10 * time.Second):
 		t.Fatal("Close did not return with a connection open")
+	}
+}
+
+func TestLinkCloseCancelsDial(t *testing.T) {
+	r := newRig(t, 1)
+	dialing := make(chan struct{})
+	r.link.SetDial(func(ctx context.Context, addr string) (net.Conn, error) {
+		close(dialing)
+		<-ctx.Done()
+		return nil, ctx.Err()
+	})
+	before := runtime.NumGoroutine()
+	c, err := net.Dial("tcp", r.relayAddr)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer c.Close()
+	io.WriteString(c, "GET / HTTP/1.1\r\n\r\n")
+	select {
+	case <-dialing:
+	case <-time.After(10 * time.Second):
+		t.Fatal("no dial started")
+	}
+	r.l.Close()
+	start := time.Now()
+	r.link.Close()
+	if d := time.Since(start); d > time.Second {
+		t.Fatalf("Close took %v", d)
+	}
+	c.SetReadDeadline(time.Now().Add(10 * time.Second))
+	if _, err := c.Read(make([]byte, 1)); err == nil {
+		t.Fatal("the sandbox connection is still open")
+	}
+	<-r.served
+	for deadline := time.Now().Add(10 * time.Second); runtime.NumGoroutine() > before; {
+		if time.Now().After(deadline) {
+			t.Fatalf("goroutines left: %d, before %d", runtime.NumGoroutine(), before)
+		}
+		time.Sleep(10 * time.Millisecond)
 	}
 }
