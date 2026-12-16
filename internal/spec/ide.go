@@ -45,13 +45,17 @@ func needsIDEMount(dir string, lists [][]MountEntry, home, cwd string) bool {
 // lock file's name decides which host port a later run connects to, so a
 // program there must never be able to plant one.
 func checkIDEDirReadOnly(f fsys, dir, cwd string, mounts []Mount, byDest map[string]userEntry) error {
-	rw := writableThrough(mounts, dir, resolveAsFarAsItExists(f, dir))
-	if rw == nil {
-		return nil
-	}
 	through := "the current folder " + cwd
-	if e, ok := byDest[rw.Dest]; ok {
-		through = fmt.Sprintf("%q (%s, rw)", e.Path, e.origin)
+	// The current folder covering the lock folder is refused whatever mounts
+	// lie below it: the program works in that folder.
+	if dir != cwd && !inside(dir, cwd) {
+		rw := writableThrough(mounts, dir, resolveAsFarAsItExists(f, dir))
+		if rw == nil {
+			return nil
+		}
+		if e, ok := byDest[rw.Dest]; ok {
+			through = fmt.Sprintf("%q (%s, rw)", e.Path, e.origin)
+		}
 	}
 	return fmt.Errorf("claude: ide: %s would be writable inside the sandbox through %s; "+
 		"a program there could plant a lock file that a later run follows; "+

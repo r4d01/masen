@@ -166,6 +166,8 @@ func TestIDEWritable(t *testing.T) {
 		{"claude rw no window", false, []MountEntry{{"~/.claude", ModeRW}}, nil, "", nil, `"~/.claude" (profile, rw)`},
 		{"ide child rw", true, []MountEntry{{"~/.claude/ide/x", ModeRW}}, nil, "", func(f *fixture) { f.dirs("/home/u/.claude/ide/x") }, `"~/.claude/ide/x" (profile, rw)`},
 		{"cli claude rw", true, nil, []MountEntry{{"~/.claude", ModeRW}}, "", nil, `"~/.claude" (command line, rw)`},
+		{"cwd is claude with window", true, nil, nil, "/home/u/.claude", nil, "the current folder /home/u/.claude"},
+		{"cwd is ide folder with window", true, nil, nil, ideDir, nil, "the current folder " + ideDir},
 		{"cwd is claude", false, nil, nil, "/home/u/.claude", nil, "the current folder /home/u/.claude"},
 		{"cwd is home", false, nil, nil, "/home/u", nil, "the current folder /home/u"},
 		{"missing folder", true, []MountEntry{{"~/.claude", ModeRW}}, nil, "", func(f *fixture) {}, `"~/.claude" (profile, rw)`},

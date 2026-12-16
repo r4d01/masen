@@ -28,7 +28,7 @@ New profile option `claude: ide: true` links Claude Code in the sandbox to the V
 ## Deviations from the plan
 - `summary.Info` also has `Folder` (the current folder), because the `IDE: no VS Code window for <folder>` line needs it and `Spec` doesn't hold the folder. The architecture lists only the profile path, found flag, `IDE` and `Spec` for `Info`.
 - The writable-folder check also covers an `rw` mount whose source holds the resolved lock folder, reached at its place under that mount unless a nearer mount covers it. This is how `~/.claude` as a symlink into the current folder is caught while `~/.claude: rw` plus `~/.claude/ide: ro` stays accepted. Not in the architecture's wording as a separate rule.
-- With the current folder at `~/.claude` and an existing lock folder plus a window, the added `ro` mount is the nearest mount, so it is accepted (the architecture's nearest-mount rule); it is refused without a window or with a missing folder.
+- Decided by the user: with ide on, a current folder that is `~/.claude/ide` or a folder above it is always refused (window or not, folder existing or not), even though the added `ro` mount would be the nearest mount. The architecture's nearest-mount wording would have accepted it with a window.
 
 ## Follow-ups
 - ARCHITECTURE.md, `summary` section: add `Folder` to the description of `Info`.

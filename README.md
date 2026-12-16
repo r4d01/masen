@@ -578,7 +578,7 @@ masen: port "20000:12345": sandbox port 12345 is the VS Code window's port (clau
 masen: claude: ide: /home/you/.claude/ide would be writable inside the sandbox through "~/.claude" (profile, rw); a program there could plant a lock file that a later run follows; mount /home/you/.claude/ide ro, overlay or hide, or set ide to false
 ```
 
-The second one is refused with `ide` on whether or not a window matches: a lock file's name decides which host port a later run connects to, so the sandbox must never be able to write the folder. `ro`, `overlay` and `hide` are allowed. It also names `the current folder <folder>` when the current folder itself holds `~/.claude/ide`.
+The second one is refused with `ide` on whether or not a window matches: a lock file's name decides which host port a later run connects to, so the sandbox must never be able to write the folder. `ro`, `overlay` and `hide` are allowed. It names `the current folder <folder>` when the current folder is `~/.claude/ide` or a folder above it; that is always refused, with or without a window, whatever the mounts below it.
 
 What this opens up is in the [threat model](#threat-model-and-known-limitations).
 
