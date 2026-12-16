@@ -6,7 +6,6 @@ package forward
 import (
 	"errors"
 	"fmt"
-	"io"
 	"net"
 	"net/netip"
 	"os"
@@ -16,6 +15,7 @@ import (
 
 	"golang.org/x/sys/unix"
 
+	"github.com/r4d01/masen/internal/pipe"
 	"github.com/r4d01/masen/internal/spec"
 )
 
@@ -137,7 +137,7 @@ func (f *Forwarder) handle(conn net.Conn, port uint16, send func(uint16, *os.Fil
 		return
 	}
 	defer f.untrack(conn, local)
-	join(conn, local)
+	pipe.Join(conn, local)
 }
 
 // track registers the connections so Close can end them. It reports false if
@@ -184,26 +184,3 @@ func (f *Forwarder) Close() error {
 // Dropped is the number of connections closed at once because MaxOpen were
 // already open.
 func (f *Forwarder) Dropped() int { return int(f.dropped.Load()) }
-
-type closeWriter interface{ CloseWrite() error }
-
-// join copies both ways until both directions end, passing a half-close on,
-// then closes both.
-func join(a, b net.Conn) {
-	done := make(chan struct{}, 2)
-	pipe := func(dst, src net.Conn) {
-		_, _ = io.Copy(dst, src)
-		if cw, ok := dst.(closeWriter); ok {
-			_ = cw.CloseWrite() // the peer may already be closed
-		} else {
-			dst.Close()
-		}
-		done <- struct{}{}
-	}
-	go pipe(a, b)
-	go pipe(b, a)
-	<-done
-	<-done
-	a.Close()
-	b.Close()
-}

@@ -7,6 +7,7 @@ import (
 	"syscall"
 
 	"github.com/r4d01/masen/internal/control"
+	"github.com/r4d01/masen/internal/pipe"
 )
 
 // ServeInbound connects an inbound connection from the host to the program's
@@ -27,5 +28,5 @@ func ServeInbound(in control.Inbound) {
 		host.Close()
 		return
 	}
-	join(host, prog)
+	pipe.Join(host, prog)
 }
