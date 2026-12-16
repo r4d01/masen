@@ -2,27 +2,6 @@
 
 ## Open features
 
-### P1
-
-#### 098-pipe
-- **Status:** to do
-- **Depends on:** none (091 to 097 are done)
-- **Touches:** internal/pipe/ (new), internal/forward/forward.go, internal/sandboxinit/relay.go
-- **Goal:** The half-close copy rule exists once: `internal/pipe.Join(a, b net.Conn)` copies both ways until both directions end, passing a half-close on (`CloseWrite`), then closes both. It replaces the identical `join` functions in `forward` and `sandboxinit` (architecture, `internal/pipe`). No behaviour changes.
-- **Acceptance criteria:**
-  - `internal/pipe` has `Join(a, b net.Conn)` and depends on the standard library only.
-  - The `join` functions in internal/forward/forward.go and internal/sandboxinit/relay.go are gone; both packages call `pipe.Join`. `proxy` keeps its own copy loop and is not touched.
-  - A unit test in `internal/pipe` covers bytes both ways, a half-close passed on to the other side, and both connections closed once both directions have ended.
-  - The existing `forward` and `sandboxinit` tests pass unchanged (no test file in either package is edited).
-  - The CLAUDE.md checks pass; `go.mod` and `go.sum` are unchanged.
-- **Tests:** Lint, Unit, Integration, End-to-end, Vulnerabilities (docs/ARCHITECTURE.md, *Testing scopes*).
-- **Plan:**
-  1. Compare the two `join` functions. On `main` (36fb4a6) they differ only in `sandboxinit`'s comment on copy errors (half-close and let the other direction finish, unlike a proxy); if they differ in behaviour, stop and report it instead of choosing one.
-  2. Create `internal/pipe/pipe.go` with `Join`, taken from them, keeping that comment.
-  3. Replace both `join` functions with `pipe.Join` and delete them.
-  4. Write the unit test with real loopback TCP connections (`net.Pipe` has no `CloseWrite`).
-  5. Run every CLAUDE.md check, then write `DONE.md`.
-
 ### P2
 
 #### 099-claude-ide
@@ -280,6 +259,8 @@
 - **README line 583 (the *Security* note on exposed ports), closed:** it said "with an address other than `127.0.0.1` or `::1` that is everyone on the network", the same wording 097 fixed on lines 107 and 514 (`127.0.0.2` is loopback and not open to the network), and was not in 097's criteria. The user approved the one-line fix and it was made directly on `main` in 6277fc5, with no feature branch; the line now says "with an address that is not loopback, that is everyone on the network".
 - **The VS Code link (vision a8d9393, cabead7; architecture 36fb4a6): what is on `main` (checked 2026-12-16, at 36fb4a6).** None of it: there is no `internal/ide` or `internal/pipe`, `forward` and `sandboxinit` each have their own `join`, `profile` has no `claude` key, `spec` has no `IDE` input, `control.NewListener` takes no `ide` flag and `sandboxinit.Relay` takes a `*control.Sandbox`, not a send function. No open features, no feature branches, no `DONE.md` waiting for verification.
 - **The VS Code link is two features: 098-pipe, then 099-claude-ide (user's choice, 2026-12-16).** The user first asked for one feature, `claude-ide`. The Planner recommended a split, because that feature would touch ten packages (two of them new), the starter template, the README and a new e2e file. The user chose the smaller of the two proposed splits (the other was one feature per package, like the ports work 091 to 097). 098 is the behaviour-preserving `internal/pipe` refactoring, checked on its own by the existing `forward` and `sandboxinit` tests, so 099's diff is only the new behaviour. 099 has everything else and depends on 098, because `ide.Link` and `sandboxinit` use `pipe.Join`. Because `NewListener` and `Relay` change signature, 099 updates their callers in the same feature. `main` stays releasable after 098 (no behaviour change).
+- **098 verified on `main` (2026-12-16, at fd9e997; merged in fd9e997).** Run by the Planner with go1.27.4: Lint (the architecture's command), Unit (`-count=1`), Integration (`-count=1`, `./internal/...`), End-to-end (`-count=1`, `./e2e`), all pass; Vulnerabilities with go1.27.5: exit 0, no vulnerability in called code, one in a required module, not called (the same count as before; previously identified as the accepted GO-2026-5024). Criteria checked on `main`: `internal/pipe/pipe.go` has `Join` with only standard-library imports and keeps the copy-error comment; no `join` function is left in `internal/`; `proxy` is unchanged; the merge changes no test file in `forward` or `sandboxinit` and neither `go.mod` nor `go.sum`; `pipe_test.go` covers both directions, the half-close reaching the other side as EOF while the other direction still works, `Join` returning only after both directions end, and both joined connections closed. 098 has no follow-ups.
+- **098's deviation is accepted.** internal/sandboxinit/inbound.go, outside 098's *Touches*, also called `join` and now calls `pipe.Join`; the change was forced by deleting `join`, it is in the same package, and no other feature was open. 099's *Touches* already covers all of internal/sandboxinit/.
 
 ## Closed features
 - 001-project-skeleton: done (merged in c18696d)
@@ -379,3 +360,4 @@
 - 094-forward: done (merged in db64607; `TestIPv6Fallback` always skipped, fixed in 096, see *Decisions*)
 - 096-hostrun-ports: done (merged in dbde3d3; fixes 094's `TestIPv6Fallback`)
 - 097-e2e-ports: done (merged in 84e999f)
+- 098-pipe: done (merged in fd9e997)
