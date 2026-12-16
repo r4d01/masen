@@ -536,3 +536,35 @@ func TestPortsDecode(t *testing.T) {
 		}
 	}
 }
+
+func TestClaudeSection(t *testing.T) {
+	for text, want := range map[string]bool{
+		"claude: {ide: true}\n":  true,
+		"claude:\n  ide: true\n": true,
+		"claude: {ide: false}\n": false,
+		"allow: [a.com]\n":       false,
+		"claude:\n":              false,
+		"claude:\n  ide:\n":      false,
+	} {
+		p, err := Parse([]byte(text))
+		if err != nil {
+			t.Fatalf("%q: %v", text, err)
+		}
+		if bool(p.Claude.IDE) != want {
+			t.Errorf("%q: ide %v, want %v", text, p.Claude.IDE, want)
+		}
+	}
+	_, err := Parse([]byte("allow: [a.com]\nclaude: {idx: true}\n"))
+	if err == nil || !strings.Contains(err.Error(), "line 2") || !strings.Contains(err.Error(), "idx") {
+		t.Errorf("unknown field: %v", err)
+	}
+	for _, v := range []string{"yes", "on", "True", `"true"`, "1", "[true]", "'false'", "TRUE"} {
+		_, err := Parse([]byte("claude:\n  ide: " + v + "\n"))
+		if err == nil || !strings.Contains(err.Error(), "line 2: claude: ide must be true or false") {
+			t.Errorf("ide: %s: %v", v, err)
+		}
+	}
+	if _, err := Parse([]byte("claude: true\n")); err == nil {
+		t.Error("claude: true accepted")
+	}
+}
