@@ -4,27 +4,21 @@
 
 ### P1
 
-#### 100-ide-close-dial
+#### 101-spec-ide-missing-folder-case
 - **Status:** to do
-- **Depends on:** none (099-claude-ide is done)
-- **Touches:** internal/ide/link.go, internal/ide/link_integration_test.go, internal/spec/ide_test.go, internal/spec/ide.go (only if a new case below fails)
-- **Goal:** `ide.Link.Close` never waits for a dial: a context that `Close` cancels is used by every dial, so masen's exit is never delayed by a hung dial to the VS Code window (architecture, `internal/ide`, *`Close` never waits for a dial*, db13b62). The feature also adds the lock-folder unit cases that the architecture's *Testing scopes* now lists and 099's tests lack.
+- **Depends on:** none (fixes 100-ide-close-dial's test, see *Closed features*)
+- **Touches:** internal/spec/ide_test.go
+- **Goal:** The unit case "the current folder `~/.claude` with the lock folder missing" tests what its name says: 100's `TestIDEWritableLockFolder` creates `~/.claude/ide` for every non-symlink case before `setup` runs, so its case `cwd claude, folder missing` runs with the folder present.
 - **Acceptance criteria:**
-  - `NewLink` creates a context; `Close` cancels it before it closes the open connections; every dial is `net.Dialer{Timeout: 10s}.DialContext(ctx, "tcp", <the fixed address>)`. A dial in progress when `Close` runs returns at once, and its sandbox connection is closed. A dial that succeeds just as `Close` runs is closed by the existing check that refuses new connections once `Close` has begun. The destination stays built only from `127.0.0.1` and the chosen port.
-  - Integration (`internal/ide`, `-tags integration`): `Close` during a dial that doesn't complete returns within 1 second and the sandbox's connection is closed (sees EOF or an error); no goroutine is left after `Close` (waited for, not sampled). The hang must be deterministic: a loopback listener that never accepts still completes the TCP handshake from its backlog, so use an injected dial function (an unexported field or constructor used only by tests) that blocks until its context is cancelled, or another way that provably hangs. The existing `link_integration_test.go` cases pass unchanged.
-  - Unit (`internal/spec`, `Build` with the lock-folder rules), the cases missing from 099's tests, each with the exact writable-folder message where refused:
-    - the current folder `~/.claude/ide` without a window, refused (099 tests it only with a window);
-    - the current folder `~/.claude` and `~/.claude/ide` with the lock folder missing (so no window), refused (099's "missing folder" case covers only `~/.claude: rw`);
-    - `~/.claude` a symlink into an `rw` mount outside the current folder (for example `~/data: rw` with `~/.claude` → `~/data/c`), refused naming that `rw` entry, with and without a window (099 tests a symlink into the current folder only);
-    - the same with a nearer `ro` entry covering the place under the `rw` mount (`~/data/c/ide: ro`, or `~/data/c: ro`), accepted.
-  - If one of these cases fails, `internal/spec/ide.go` is fixed so that it matches the architecture, and the fix is recorded under *Deviations*.
-  - The CLAUDE.md checks pass; `go.mod` and `go.sum` are unchanged; README.md needs no change (it says nothing about the dial timeout; check with `grep`).
+  - In `TestIDEWritableLockFolder`, the case `cwd claude, folder missing` runs with `~/.claude` present and `~/.claude/ide` absent, and the test asserts the absence (`os.Lstat` on the fixture path gives "not exist") before calling `Build`. Without a window, `Build` refuses with the exact writable-folder message naming `the current folder /home/u/.claude`. No window variant: a window needs a lock file in the folder, so with the folder missing `Build` reports the missing lock folder instead, which is correct.
+  - The case `cwd ide folder, folder missing` is removed: the current folder is the lock folder, so the folder can't be missing, and the case is the same as `cwd is ide folder no window`.
+  - All other cases are unchanged and pass; no production file changes (the Planner checked on a copy of `main` at 7838982 that `Build` already refuses the corrected case).
+  - The CLAUDE.md checks pass.
 - **Tests:** Lint, Unit, Integration, End-to-end, Vulnerabilities (docs/ARCHITECTURE.md, *Testing scopes*).
 - **Plan:**
-  1. Add the four groups of `spec` cases to `TestIDEWritable` (or a new table next to it), using the existing `fixture` helpers (`dirs`, `files`, `link`). Run them first: they test code already on `main`.
-  2. In `internal/ide/link.go`, add the context and its cancel function to `Link`, cancel in `Close` before closing the connections, and dial with `DialContext`. Make sure the sandbox connection being dialed for is closed when the dial fails, and that `Close`'s wait covers the dialing goroutine.
-  3. Add the test hook for the dial, kept unexported, and the integration case with a 1-second limit.
-  4. Run every CLAUDE.md check, then write `DONE.md`.
+  1. Let the case decide whether `~/.claude/ide` is created (for example a `noIDEDir bool` field, or creating `ideDir` in the cases that need it instead of in the shared `else` branch), and add the absence check.
+  2. Remove the impossible case.
+  3. Run every CLAUDE.md check, then write `DONE.md`.
 
 ## Decisions
 - **`go.mod` and `go.sum` are written once, by 001.** All three allowed modules are pinned up front, so no later feature edits these shared files. Later features must not run `go mod tidy` or change module versions. If one has to, it records this under *Deviations*. Because nothing imported them yet, 001 left the three `require` lines marked `// indirect`. The Planner checked on 2026-12-05, on 001's branch, that a package importing all three builds and vets without any change to `go.mod` or `go.sum` (`go.sum` already has the full module hashes), and that `go mod tidy` then only removes the `// indirect` comments. That cosmetic cleanup was done once, by 011-hostrun-cli: verified on `main` (0981c49), its `go.mod` change removes only the three comments, with no version, `go` line or `go.sum` change (011's `DONE.md` calls it "golang.org/x/term added", which is inaccurate: the module was already required). No later feature changes `go.mod` or `go.sum`.
@@ -257,7 +251,9 @@
 - **099's low-priority follow-up, now planned as 100-ide-close-dial (the user's request, 2026-12-16; the architecture describes it since db13b62):** `ide.Link.Close` doesn't cancel a dial still in progress, so `Close` can wait up to the 10-second dial timeout on a hung dial. Loopback dials fail at once in practice (a refused port gives an immediate error), so this only delays masen's exit in an unusual case. The fix is a dial with a context cancelled by `Close`.
 - **`main` is releasable from dd1b16c.** 098 and 099 are verified, and the README matches the code. Changelog note from 099: new profile option `claude: ide: true` links Claude Code in the sandbox to the VS Code window that has the current folder open; off by default; it lets the sandbox read every VS Code window's token in `~/.claude/ide` and use the chosen window's editor channel (see the README threat model). The user has not asked for a release.
 - **100-ide-close-dial also carries four missing `spec` test groups (checked 2026-12-16, at db13b62).** db13b62 added lock-folder cases to the architecture's *Testing scopes*. Compared with internal/spec/ide_test.go on `main`: the current folder `~/.claude` with and without a window and `~/.claude/ide` with a window are tested; missing are the current folder `~/.claude/ide` without a window, the current folder cases with the lock folder missing, `~/.claude` as a symlink into an `rw` mount (only a symlink into the current folder is tested), and that symlink with a nearer `ro` entry, accepted. They test code already on `main`, so they go into the one open feature rather than a feature of their own; `internal/spec/ide.go` is in 100's *Touches* only for the case that one of them fails.
-- **After 100, the architecture's note "(Planned as a follow-up feature; …)" under `internal/ide` is out of date.** The Architect removes it once 100 is verified; no feature needed.
+- **The architecture's note "(Planned as a follow-up feature; …)" under `internal/ide` is out of date since 100 (merged in 7838982).** `Close` now cancels dials as described; the Architect removes the note. No feature needed; still open.
+- **100 verified on `main` (2026-12-16, at 7838982; merged in 7838982): failed verification, fixed by 101-spec-ide-missing-folder-case.** Run by the Planner with go1.27.4: Lint (the architecture's command), Unit (`-count=1`), Integration (`-count=1`, `./internal/...`; `TestLinkCloseCancelsDial` passes in 0.01 s), End-to-end (`-count=1`, `./e2e`), all pass; Vulnerabilities with go1.27.5 (`-show verbose`): exit 0, 0 affecting the code, GO-2026-5024 in a required module, not called (accepted). The `Link` part meets its criteria: `NewLink` creates the context, `Close` cancels it first, every dial goes through `DialContext` with the 10-second timeout and the fixed `127.0.0.1:<port>`, a dial that succeeds after `Close` began is closed by `add`, and the test hangs the dial deterministically through an injected function, checks `Close` within 1 second, the sandbox connection closed and no goroutine left (waited for). `go.mod`, `go.sum`, README.md and internal/spec/ide.go are unchanged. One `spec` criterion is not met: in `TestIDEWritableLockFolder`, the shared `else` branch creates `~/.claude/ide` before `setup`, so the case `cwd claude, folder missing` runs with the folder present. The Planner ran the intended case on a copy of `main`: without a window `Build` refuses it with the expected message, so the code is right and only the test needs fixing. With a window, `Build` gives the missing-path error for the lock folder, which is correct (a window needs a lock file there). The case `cwd ide folder, folder missing` is impossible as written (the current folder exists) and duplicates `cwd is ide folder no window`; the Planner's criterion asked for it, so that half was the plan's mistake, not the Developer's.
+- **100's deviation is accepted.** The test hook `SetDial` is in a new test-only file, internal/ide/export_integration_test.go (build tag `integration`, package `ide`), outside 100's *Touches*: the integration tests are in package `ide_test` and need an exported hook, and the file exists only in test builds, so production code has no way to change the dial.
 
 ## Closed features
 - 001-project-skeleton: done (merged in c18696d)
@@ -359,3 +355,4 @@
 - 097-e2e-ports: done (merged in 84e999f)
 - 098-pipe: done (merged in fd9e997)
 - 099-claude-ide: done (merged in dd1b16c)
+- 100-ide-close-dial: failed verification, fixed by 101-spec-ide-missing-folder-case (merged in 7838982; the `Link.Close` change is correct, one `spec` test case doesn't test what it names)
