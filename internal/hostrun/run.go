@@ -14,6 +14,7 @@ import (
 
 	"github.com/r4d01/masen/internal/control"
 	"github.com/r4d01/masen/internal/forward"
+	"github.com/r4d01/masen/internal/ide"
 	"github.com/r4d01/masen/internal/proxy"
 	"github.com/r4d01/masen/internal/spec"
 	"github.com/r4d01/masen/internal/summary"
@@ -86,7 +87,7 @@ func runWith(cfg runConfig, env runEnv) int {
 		return fail(err)
 	}
 	defer relay.Restore()
-	l, err := control.NewListener(host) // l owns host from here on
+	l, err := control.NewListener(host, cfg.Spec.IDE != nil) // l owns host from here on
 	if err != nil {
 		return fail(err)
 	}
@@ -124,6 +125,12 @@ func runWith(cfg runConfig, env runEnv) int {
 			return l.SendInbound(control.Inbound{Port: port, Conn: conn})
 		})
 	}
+	var link *ide.Link
+	linkDone := make(chan struct{})
+	if cfg.Spec.IDE != nil {
+		link = ide.NewLink(cfg.Spec.IDE.Port)
+		go func() { link.Serve(l.IDE()); close(linkDone) }()
+	}
 	waited := wait(&cmd)
 forward:
 	for {
@@ -157,6 +164,9 @@ forward:
 		cfg.Forward.Close()
 		dropped = cfg.Forward.Dropped()
 	}
+	if link != nil {
+		link.Close()
+	}
 	p.Close()
 	// Serve ends with net.ErrClosed when the channel closed first (the
 	// sandbox ended) and with http.ErrServerClosed after our Close.
@@ -164,6 +174,9 @@ forward:
 		fmt.Fprintf(env.stderr, "masen: proxy: %s\n", summary.Escape(err.Error()))
 	}
 	l.Close()
+	if link != nil {
+		<-linkDone
+	}
 
 	list, others := p.Refused()
 	summary.PrintRefusals(env.stderr, toSummary(list, others, l.Refused(), dropped), cfg.Color)

@@ -33,7 +33,7 @@ func stack(t *testing.T, allow ...string) (*proxy.Proxy, string) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	l, err := control.NewListener(host)
+	l, err := control.NewListener(host, false)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -47,7 +47,7 @@ func stack(t *testing.T, allow ...string) (*proxy.Proxy, string) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	go sandboxinit.Relay(rl, sb)
+	go sandboxinit.Relay(rl, sb.SendConn)
 	t.Cleanup(func() { rl.Close(); sb.Close(); p.Close(); l.Close() })
 	return p, rl.Addr().String()
 }

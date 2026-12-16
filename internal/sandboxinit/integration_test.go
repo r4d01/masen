@@ -57,7 +57,7 @@ func startInitWith(t *testing.T, addr string, setup func(*exec.Cmd), prog ...str
 	if err != nil {
 		t.Fatal(err)
 	}
-	l, err := control.NewListener(h)
+	l, err := control.NewListener(h, true)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -488,5 +488,65 @@ func TestServeInboundNothingListening(t *testing.T) {
 	host.SetDeadline(time.Now().Add(5 * time.Second))
 	if b, err := io.ReadAll(host); err != nil || len(b) != 0 {
 		t.Fatalf("got %q, %v; want a closed socket", b, err)
+	}
+}
+
+// withIDEPort adds `--ide-port <port>` to the command line.
+func withIDEPort(port string) func(*exec.Cmd) {
+	return func(c *exec.Cmd) {
+		c.Args = append([]string{c.Args[0], "__init", "--ide-port", port}, c.Args[2:]...)
+	}
+}
+
+func TestIDEListener(t *testing.T) {
+	ideAddr := freeAddr(t)
+	_, port, _ := net.SplitHostPort(ideAddr)
+	p := startInitWith(t, freeAddr(t), withIDEPort(port), "sleep", "30")
+	p.waitStarted()
+
+	got := make(chan string, 1)
+	go func() {
+		c, err := p.l.IDE().Accept()
+		if err != nil {
+			got <- "accept: " + err.Error()
+			return
+		}
+		defer c.Close()
+		b, _ := io.ReadAll(c)
+		c.Write([]byte("re:" + string(b)))
+		got <- string(b)
+	}()
+	c, err := net.Dial("tcp", ideAddr)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer c.Close()
+	c.Write([]byte("hello"))
+	c.(*net.TCPConn).CloseWrite()
+	c.SetReadDeadline(time.Now().Add(10 * time.Second))
+	reply, err := io.ReadAll(c)
+	if err != nil || string(reply) != "re:hello" {
+		t.Fatalf("reply = %q, %v", reply, err)
+	}
+	if g := <-got; g != "hello" {
+		t.Fatalf("host received %q", g)
+	}
+}
+
+func TestIDEListenFailure(t *testing.T) {
+	busy, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer busy.Close()
+	_, port, _ := net.SplitHostPort(busy.Addr().String())
+	p := startInitWith(t, freeAddr(t), withIDEPort(port), "sleep", "30")
+	if c := p.wait(); c != 125 {
+		t.Fatalf("exit = %d, want 125", c)
+	}
+	select {
+	case <-p.l.Started():
+		t.Fatal("started was sent")
+	default:
 	}
 }

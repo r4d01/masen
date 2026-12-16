@@ -10,6 +10,8 @@
 //	msgStarted sandbox to host: 1 byte, carries no descriptor
 //	msgSignal  host to sandbox: 5 bytes, carries no descriptor
 //	msgInbound host to sandbox: 3 bytes, carries exactly one descriptor
+//	msgIDE     sandbox to host: 1 byte, carries exactly one descriptor; malformed
+//	           unless the host enabled VS Code connections
 //
 // Anything with a wrong length, an unknown type, a type sent in the wrong
 // direction, or a wrong number of descriptors is malformed.
@@ -28,6 +30,7 @@ const (
 	msgStarted byte = 2
 	msgSignal  byte = 3
 	msgInbound byte = 4
+	msgIDE     byte = 5
 
 	signalLen  = 5
 	inboundLen = 3
@@ -35,7 +38,7 @@ const (
 	// seen as such (with MSG_TRUNC) instead of being cut to a valid length.
 	readBuf = 16
 
-	// MaxConns is the number of proxy connections that may be open at once.
+	// MaxConns is the number of proxy and VS Code connections that may be open at once.
 	MaxConns = 256
 )
 
@@ -118,11 +121,12 @@ type hostMsg int
 const (
 	hostConn hostMsg = iota
 	hostStarted
+	hostIDE
 )
 
 // classifyHost checks a packet received by the host side for its length, type
-// and descriptor count.
-func classifyHost(b []byte, nfds int) (hostMsg, error) {
+// and descriptor count. VS Code connections are valid only when ide is true.
+func classifyHost(b []byte, nfds int, ide bool) (hostMsg, error) {
 	if len(b) != 1 {
 		return 0, errMalformed
 	}
@@ -132,6 +136,11 @@ func classifyHost(b []byte, nfds int) (hostMsg, error) {
 			return 0, errMalformed
 		}
 		return hostConn, nil
+	case msgIDE:
+		if nfds != 1 || !ide {
+			return 0, errMalformed
+		}
+		return hostIDE, nil
 	case msgStarted:
 		if nfds != 0 {
 			return 0, errMalformed

@@ -44,7 +44,7 @@ const relayPort = 3128
 // listenAddr is where the relay listens. Tests override it.
 var listenAddr = "127.0.0.1:" + strconv.Itoa(relayPort)
 
-const usage = "usage: masen __init -- <binary> [args...]"
+const usage = "usage: masen __init [--ide-port <port>] -- <binary> [args...]"
 
 func fail(format string, a ...any) int {
 	fmt.Fprintf(os.Stderr, "masen: init: "+format+"\n", a...)
@@ -53,11 +53,11 @@ func fail(format string, a ...any) int {
 
 // Main runs the role and returns the exit code.
 func Main(args []string) int {
-	if len(args) < 4 || args[1] != "__init" || args[2] != "--" {
+	idePort, prog, ok := parseArgs(args)
+	if !ok {
 		fmt.Fprintln(os.Stderr, usage)
 		return 125
 	}
-	prog := args[3:]
 
 	if err := control.SetCloexec(controlFD); err != nil {
 		return fail("%v", err)
@@ -88,14 +88,48 @@ func Main(args []string) int {
 	if err != nil {
 		return fail("%v", err)
 	}
+	var il net.Listener
+	if idePort != 0 {
+		// Only 127.0.0.1: the extension and Claude Code connect there.
+		il, err = net.Listen("tcp", net.JoinHostPort("127.0.0.1", strconv.Itoa(idePort)))
+		if err != nil {
+			return fail("%v", err)
+		}
+	}
 	// Relay's only error is a failed Accept after setup; the program keeps
 	// running without published ports, so there is nobody to report it to.
-	go func() { _ = Relay(l, sb) }()
+	go func() { _ = Relay(l, sb.SendConn) }()
+	if il != nil {
+		go func() { _ = Relay(il, sb.SendIDE) }()
+	}
 
 	if err := sb.SendStarted(); err != nil {
 		return fail("%v", err)
 	}
 	return runProgram(sb, prog, tty)
+}
+
+// parseArgs parses `__init [--ide-port <port>] -- <binary> [args...]`. The
+// port is 0 without the option.
+func parseArgs(args []string) (idePort int, prog []string, ok bool) {
+	if len(args) < 2 || args[1] != "__init" {
+		return 0, nil, false
+	}
+	rest := args[2:]
+	if len(rest) >= 1 && rest[0] == "--ide-port" {
+		if len(rest) < 2 {
+			return 0, nil, false
+		}
+		n, err := strconv.ParseUint(rest[1], 10, 16)
+		if err != nil || n == 0 || strconv.FormatUint(n, 10) != rest[1] {
+			return 0, nil, false
+		}
+		idePort, rest = int(n), rest[2:]
+	}
+	if len(rest) < 2 || rest[0] != "--" {
+		return 0, nil, false
+	}
+	return idePort, rest[1:], true
 }
 
 // cloexecAbove marks every descriptor above n close-on-exec.

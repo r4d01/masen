@@ -279,3 +279,36 @@ func TestStarterTemplatePorts(t *testing.T) {
 		t.Errorf("imported template has ports %v", got.Ports)
 	}
 }
+
+func TestStarterTemplateClaudeIDE(t *testing.T) {
+	raw := string(readStarter(t))
+	if strings.Contains(raw, "\nclaude:") {
+		t.Error("template has an active claude key")
+	}
+	lines := strings.Split(raw, "\n")
+	header := slices.Index(lines, "# Claude (Claude Code): link to the VS Code window of this folder")
+	start := slices.Index(lines, "# claude:")
+	ports := slices.Index(lines, "# ports:")
+	if header < 0 || start < header || header < slices.Index(lines, "env:") || start > ports {
+		t.Fatalf("commented-out claude block misplaced: header %d, claude %d, ports %d", header, start, ports)
+	}
+	comment := strings.Join(lines[header:start], "\n")
+	for _, want := range []string{"diffs", "every VS Code window's token", "~/.claude/ide", "editor channel", "VS Code restarts"} {
+		if !strings.Contains(strings.ReplaceAll(comment, "\n# ", " "), want) {
+			t.Errorf("claude comment lacks %q", want)
+		}
+	}
+	var block []string
+	for _, l := range lines[start:] {
+		if !strings.HasPrefix(l, "# claude:") && !strings.HasPrefix(l, "#   ") {
+			break
+		}
+		block = append(block, strings.TrimPrefix(l, "# "))
+	}
+	if p := parseAndCheck(t, strings.Join(block, "\n")); !p.Claude.IDE {
+		t.Error("uncommented block does not turn ide on")
+	}
+	if got := parseAndCheck(t, importStarter(t, starterFolders[0])); got.Claude.IDE {
+		t.Error("imported template turns ide on")
+	}
+}

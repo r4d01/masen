@@ -17,6 +17,8 @@ import (
 	"time"
 
 	"github.com/r4d01/masen/internal/control"
+	"github.com/r4d01/masen/internal/ide"
+	"github.com/r4d01/masen/internal/profile"
 	"github.com/r4d01/masen/internal/spec"
 )
 
@@ -62,6 +64,15 @@ func fakeBwrap(mode string) int {
 			return 98
 		}
 		return 128 + int(msg.Signal)
+	case mode == "ide":
+		c, err := sb.SendIDE()
+		if err != nil {
+			return 97
+		}
+		fmt.Fprint(c, "ping\n")
+		line, _ := bufio.NewReader(c).ReadString('\n')
+		fmt.Print("answer: ", line)
+		return 0
 	case mode == "refuse":
 		c, err := sb.SendConn()
 		if err != nil {
@@ -158,6 +169,36 @@ func TestSignalForwarded(t *testing.T) {
 		}
 	case <-time.After(20 * time.Second):
 		t.Fatal("run did not finish")
+	}
+}
+
+func TestIDELinkInRun(t *testing.T) {
+	l, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer l.Close()
+	go func() {
+		for {
+			c, err := l.Accept()
+			if err != nil {
+				return
+			}
+			go func() {
+				defer c.Close()
+				line, _ := bufio.NewReader(c).ReadString('\n')
+				fmt.Fprint(c, "echo "+line)
+			}()
+		}
+	}()
+	port := uint16(l.Addr().(*net.TCPAddr).Port)
+	env, _ := testEnv(t)
+	cfg := runConfig{Spec: spec.Spec{IDE: &spec.IDE{Port: port}}}
+	if c := runFake(t, "ide", cfg, env); c != 0 {
+		t.Fatalf("code = %d", c)
+	}
+	if out := readAll(t, env.stdout); out != "answer: echo ping\n" {
+		t.Errorf("output %q", out)
 	}
 }
 
@@ -270,4 +311,114 @@ func TestPortShownAndFreedAfterRun(t *testing.T) {
 		t.Fatalf("port not freed: %v", err)
 	}
 	again.Close()
+}
+
+func TestIDERealFindAndFakeBwrap(t *testing.T) {
+	for _, tc := range []struct {
+		name   string
+		lock   func(proj string) string // the lock file's content; "" writes none
+		wantIn []string
+		wantNo []string
+	}{
+		{"window", func(proj string) string {
+			return fmt.Sprintf(`{"pid":%d,"workspaceFolders":[%q]}`, os.Getpid(), proj)
+		}, []string{"IDE: VS Code on 127.0.0.1:12345 (", "/.claude/ide/12345.lock)", "claude: ide"}, nil},
+		{"other folder", func(string) string {
+			return fmt.Sprintf(`{"pid":%d,"workspaceFolders":["/elsewhere"]}`, os.Getpid())
+		}, []string{"IDE: no VS Code window for "}, []string{"claude: ide"}},
+		{"no lock", func(string) string { return "" }, []string{"IDE: no VS Code window for "}, []string{"claude: ide"}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			var argv []string
+			code, stderr, started := fakeMainIDE(t, func(home, proj string) {
+				if body := tc.lock(proj); body != "" {
+					if err := os.WriteFile(filepath.Join(home, ".claude", "ide", "12345.lock"), []byte(body), 0o600); err != nil {
+						t.Fatal(err)
+					}
+				}
+			}, &argv)
+			if code != 0 || !started {
+				t.Fatalf("exit = %d, started = %v; stderr:\n%s", code, started, stderr)
+			}
+			for _, w := range tc.wantIn {
+				if !strings.Contains(stderr, w) {
+					t.Errorf("stderr lacks %q:\n%s", w, stderr)
+				}
+			}
+			for _, w := range tc.wantNo {
+				if strings.Contains(stderr, w) {
+					t.Errorf("stderr has %q:\n%s", w, stderr)
+				}
+			}
+			joined := strings.Join(argv, " ")
+			has := strings.Contains(joined, "--ide-port 12345") && strings.Contains(joined, "--ro-bind")
+			if has != (tc.name == "window") {
+				t.Errorf("argv has the link = %v: %s", has, joined)
+			}
+		})
+	}
+}
+
+// fakeMainIDE runs main with a profile that turns claude: ide on, the real
+// ide.Find and the real run with this test binary as bwrap.
+func fakeMainIDE(t *testing.T, setup func(home, proj string), argv *[]string, args ...string) (code int, stderr string, started bool) {
+	t.Helper()
+	base, err := filepath.EvalSymlinks(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	home := filepath.Join(base, "home")
+	proj := filepath.Join(home, "proj")
+	for _, d := range []string{filepath.Join(home, ".config", "masen"), filepath.Join(home, ".claude", "ide"), proj} {
+		if err := os.MkdirAll(d, 0o700); err != nil {
+			t.Fatal(err)
+		}
+	}
+	prof := filepath.Join(home, ".config", "masen", profile.FileName(proj))
+	if err := os.WriteFile(prof, []byte("claude:\n  ide: true\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	setup(home, proj)
+	bw := filepath.Join(base, "bwrap")
+	if err := os.WriteFile(bw, []byte("x"), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv(fakeEnv, "exit:0")
+	var out, errb bytes.Buffer
+	marker := false
+	d := deps{
+		getenv:       func(k string) string { return map[string]string{"HOME": home}[k] },
+		environ:      func() []string { return []string{"HOME=" + home, "PATH=/usr/bin"} },
+		physicalCwd:  func() (string, error) { return proj, nil },
+		executable:   func() (string, error) { return os.Args[0], nil },
+		lookupBwrap:  func() (string, error) { return bw, nil },
+		findIDE:      ide.Find,
+		checkVersion: func(string, bool) error { return nil },
+		stdout:       &out,
+		stderr:       &errb,
+		run: func(c runConfig) int {
+			*argv = c.Argv
+			marker = true
+			c.Bwrap = os.Args[0]
+			return run(c)
+		},
+	}
+	code = main(append(append([]string{"masen"}, args...), "true"), d)
+	return code, errb.String(), marker
+}
+
+func TestIDEPortClashWithFakeBwrap(t *testing.T) {
+	var argv []string
+	code, stderr, started := fakeMainIDE(t, func(home, proj string) {
+		body := fmt.Sprintf(`{"pid":%d,"workspaceFolders":[%q]}`, os.Getpid(), proj)
+		if err := os.WriteFile(filepath.Join(home, ".claude", "ide", "12345.lock"), []byte(body), 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}, &argv, "--port", "20000:12345")
+	if code != 125 || started {
+		t.Fatalf("exit = %d, started = %v; stderr:\n%s", code, started, stderr)
+	}
+	if !strings.Contains(stderr, "sandbox port 12345 is the VS Code window's port") || strings.Contains(stderr, "Profile:") {
+		t.Errorf("stderr:\n%s", stderr)
+	}
 }

@@ -410,3 +410,23 @@ func TestOverlayFileIsBlocking(t *testing.T) {
 		t.Errorf("flags = %#x, errno %v", fl, errno)
 	}
 }
+
+func TestIDEPortArgument(t *testing.T) {
+	s := spec.Spec{Home: "/home/u", IDE: &spec.IDE{Port: 12345}}
+	argv, _, err := Args(s, "/work", []string{"/bin/sh"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	tail := []string{"/run/masen/masen", "__init", "--ide-port", "12345", "--", "/bin/sh"}
+	if !reflect.DeepEqual(argv[len(argv)-len(tail):], tail) {
+		t.Errorf("argv = %q", argv)
+	}
+	argv, _, err = Args(spec.Spec{Home: "/home/u"}, "/work", []string{"/bin/sh"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	tail = []string{"/run/masen/masen", "__init", "--", "/bin/sh"}
+	if !reflect.DeepEqual(argv[len(argv)-len(tail):], tail) {
+		t.Errorf("argv = %q", argv)
+	}
+}
