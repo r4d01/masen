@@ -48,6 +48,14 @@ env:
   # - OPENAI_API_KEY                           # instead of the credentials file
   # GitHub CLI (gh)
   # - GH_TOKEN                                 # instead of mounting ~/.config/gh/
+# Claude (Claude Code): link to the VS Code window of this folder
+# Lets claude in the sandbox use the VS Code window that has this folder open
+# (diffs, the open file, the selection). The sandbox can then read every VS
+# Code window's token in ~/.claude/ide and use the chosen window's editor
+# channel. If VS Code restarts during the run, the link breaks until masen runs
+# again.
+# claude:
+#   ide: true
 # Ports: expose a port that a program in the sandbox listens on, so that the
 # host can connect to it. [ADDRESS:][HOSTPORT:]PORT, quoted; see the README.
 # ports:
