@@ -356,3 +356,40 @@ func TestRefusalsDropped(t *testing.T) {
 		t.Fatalf("order: %q", got)
 	}
 }
+
+func TestPrintIDE(t *testing.T) {
+	s := defaults()
+	s.IDE = &spec.IDE{Lock: "/home/u/.claude/ide/12345.lock", Port: 12345}
+	s.Mounts = append(s.Mounts, spec.Mount{Dest: "/home/u/.claude/ide", Source: "/home/u/.claude/ide", Mode: spec.ModeRO, Origin: spec.OriginIDE, Dir: true})
+	got := render(Info{IDE: true, Folder: "/work", Spec: s}, false)
+	for _, want := range []string{
+		"  /home/u/.claude/ide  ro  claude: ide\n",
+		"Ports:\n  none\nIDE: VS Code on 127.0.0.1:12345 (/home/u/.claude/ide/12345.lock)\nNetwork:\n",
+	} {
+		if !strings.Contains(got, want) {
+			t.Errorf("missing %q in:\n%s", want, got)
+		}
+	}
+
+	got = render(Info{IDE: true, Folder: "/work", Spec: defaults()}, false)
+	if want := "Ports:\n  none\nIDE: no VS Code window for /work\nNetwork:\n"; !strings.Contains(got, want) {
+		t.Errorf("missing %q in:\n%s", want, got)
+	}
+
+	if got := render(Info{Folder: "/work", Spec: defaults()}, false); strings.Contains(got, "IDE") {
+		t.Errorf("IDE line with ide off:\n%s", got)
+	}
+}
+
+func TestPrintIDEColorAndEscape(t *testing.T) {
+	s := defaults()
+	s.IDE = &spec.IDE{Lock: "/h/\x1b[31m/1.lock", Port: 12345}
+	on := render(Info{IDE: true, Spec: s}, true)
+	if want := "\x1b[1;33mIDE: VS Code on 127.0.0.1:12345 (/h/\\x1b[31m/1.lock)\x1b[0m"; !strings.Contains(on, want) {
+		t.Errorf("missing %q in %q", want, on)
+	}
+	off := render(Info{IDE: true, Folder: "/w\x1b[0m", Spec: defaults()}, false)
+	if strings.Contains(off, "\x1b") || !strings.Contains(off, `IDE: no VS Code window for /w\x1b[0m`) {
+		t.Errorf("not escaped: %q", off)
+	}
+}

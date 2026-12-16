@@ -14,6 +14,8 @@ import (
 type Info struct {
 	ProfilePath  string // the profile used, or the path where one is expected
 	ProfileFound bool
+	IDE          bool   // claude: ide is on, whether or not a window was found
+	Folder       string // the current folder, named when no VS Code window matches
 	Spec         spec.Spec
 }
 
@@ -120,6 +122,10 @@ func Print(w io.Writer, info Info, color bool) {
 		p("  %s", portLine(st, port))
 	}
 
+	if info.IDE {
+		p("%s", st.yellow(ideLine(info.Folder, s.IDE)))
+	}
+
 	p("%s", st.bold("Network:"))
 	if len(s.Allow) == 0 {
 		p("  no hosts allowed")
@@ -189,4 +195,13 @@ func portLine(st style, p spec.Port) string {
 		line += "  " + st.yellow("open to the network")
 	}
 	return line
+}
+
+// ideLine says which VS Code window the sandbox is linked to, or that none
+// matches the folder.
+func ideLine(folder string, w *spec.IDE) string {
+	if w == nil {
+		return "IDE: no VS Code window for " + Escape(folder)
+	}
+	return fmt.Sprintf("IDE: VS Code on 127.0.0.1:%d (%s)", w.Port, Escape(w.Lock))
 }
