@@ -1,6 +1,9 @@
 package spec
 
 import (
+	"errors"
+	"io/fs"
+	"os"
 	"strings"
 	"testing"
 )
@@ -255,8 +258,15 @@ func TestIDEWritableLockFolder(t *testing.T) {
 		want    string // the "through" part, or "" for accepted
 	}{
 		{"cwd is ide folder no window", false, nil, ideDir, nil, "the current folder " + ideDir},
-		{"cwd claude, folder missing", false, nil, "/home/u/.claude", func(f *fixture) { f.dirs("/home/u/.claude") }, "the current folder /home/u/.claude"},
-		{"cwd ide folder, folder missing", false, nil, ideDir, func(f *fixture) { f.dirs(ideDir) }, "the current folder " + ideDir},
+		{"cwd claude, folder missing", false, nil, "/home/u/.claude", func(f *fixture) {
+			f.dirs("/home/u/.claude")
+			if err := os.Remove(f.root + ideDir); err != nil {
+				f.t.Fatal(err)
+			}
+			if _, err := os.Lstat(f.root + ideDir); !errors.Is(err, fs.ErrNotExist) {
+				f.t.Fatalf("lock folder present, Lstat err = %v", err)
+			}
+		}, "the current folder /home/u/.claude"},
 		{"symlink into rw mount", true, []MountEntry{{"~/data", ModeRW}}, "", nil, `"~/data" (profile, rw)`},
 		{"symlink into rw mount no window", false, []MountEntry{{"~/data", ModeRW}}, "", nil, `"~/data" (profile, rw)`},
 		{"symlink into rw mount, ro below", true, []MountEntry{{"~/data", ModeRW}, {"~/data/c/ide", ModeRO}}, "", nil, ""},
