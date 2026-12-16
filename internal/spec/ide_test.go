@@ -244,3 +244,58 @@ func TestIDEDirBehindSymlinkInCwd(t *testing.T) {
 		t.Fatalf("err = %v", err)
 	}
 }
+
+func TestIDEWritableLockFolder(t *testing.T) {
+	cases := []struct {
+		name    string
+		window  bool
+		profile []MountEntry
+		cwd     string
+		setup   func(f *fixture)
+		want    string // the "through" part, or "" for accepted
+	}{
+		{"cwd is ide folder no window", false, nil, ideDir, nil, "the current folder " + ideDir},
+		{"cwd claude, folder missing", false, nil, "/home/u/.claude", func(f *fixture) { f.dirs("/home/u/.claude") }, "the current folder /home/u/.claude"},
+		{"cwd ide folder, folder missing", false, nil, ideDir, func(f *fixture) { f.dirs(ideDir) }, "the current folder " + ideDir},
+		{"symlink into rw mount", true, []MountEntry{{"~/data", ModeRW}}, "", nil, `"~/data" (profile, rw)`},
+		{"symlink into rw mount no window", false, []MountEntry{{"~/data", ModeRW}}, "", nil, `"~/data" (profile, rw)`},
+		{"symlink into rw mount, ro below", true, []MountEntry{{"~/data", ModeRW}, {"~/data/c/ide", ModeRO}}, "", nil, ""},
+		{"symlink into rw mount, ro below no window", false, []MountEntry{{"~/data", ModeRW}, {"~/data/c/ide", ModeRO}}, "", nil, ""},
+		{"symlink into rw mount, ro parent", true, []MountEntry{{"~/data", ModeRW}, {"~/data/c", ModeRO}}, "", nil, ""},
+		{"symlink into rw mount, ro parent no window", false, []MountEntry{{"~/data", ModeRW}, {"~/data/c", ModeRO}}, "", nil, ""},
+	}
+	for _, c := range cases {
+		t.Run(c.name, func(t *testing.T) {
+			f := newFixture(t)
+			if strings.HasPrefix(c.name, "symlink") {
+				f.dirs("/home/u/data/c/ide")
+				f.files("/home/u/data/c/ide/12345.lock")
+				f.link("/home/u/.claude", "/home/u/data/c")
+			} else {
+				f.dirs(ideDir)
+			}
+			if c.setup != nil {
+				c.setup(f)
+			}
+			in := ideInput(f, c.window)
+			if strings.HasPrefix(c.name, "symlink") && c.window {
+				in.IDE.Lock = "/home/u/data/c/ide/12345.lock"
+			}
+			in.Profile = c.profile
+			if c.cwd != "" {
+				in.Cwd = c.cwd
+				f.dirs(c.cwd)
+			}
+			_, err := Build(in)
+			if c.want == "" {
+				if err != nil {
+					t.Fatal(err)
+				}
+				return
+			}
+			if err == nil || err.Error() != writableMsg(c.want) {
+				t.Fatalf("err = %v\nwant   %s", err, writableMsg(c.want))
+			}
+		})
+	}
+}

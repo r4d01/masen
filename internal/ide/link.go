@@ -1,6 +1,7 @@
 package ide
 
 import (
+	"context"
 	"net"
 	"strconv"
 	"sync"
@@ -14,6 +15,10 @@ const dialTimeout = 10 * time.Second
 // Link connects connections from the sandbox to one host loopback port.
 type Link struct {
 	addr string
+	// dial connects to addr; tests replace it.
+	dial func(ctx context.Context, addr string) (net.Conn, error)
+	ctx  context.Context
+	stop context.CancelFunc
 
 	mu     sync.Mutex
 	closed bool
@@ -23,10 +28,19 @@ type Link struct {
 
 // NewLink fixes the destination, 127.0.0.1:<port>, once.
 func NewLink(port uint16) *Link {
+	ctx, stop := context.WithCancel(context.Background())
 	return &Link{
 		addr:  net.JoinHostPort("127.0.0.1", strconv.Itoa(int(port))),
+		dial:  dialTCP,
+		ctx:   ctx,
+		stop:  stop,
 		conns: make(map[net.Conn]struct{}),
 	}
+}
+
+func dialTCP(ctx context.Context, addr string) (net.Conn, error) {
+	d := net.Dialer{Timeout: dialTimeout}
+	return d.DialContext(ctx, "tcp", addr)
 }
 
 // Serve dials the destination for each connection l accepts and copies both
@@ -49,8 +63,7 @@ func (k *Link) Serve(l net.Listener) {
 func (k *Link) handle(c net.Conn) {
 	defer k.wg.Done()
 	defer k.remove(c)
-	d := net.Dialer{Timeout: dialTimeout}
-	out, err := d.Dial("tcp", k.addr)
+	out, err := k.dial(k.ctx, k.addr)
 	if err != nil {
 		c.Close()
 		return
@@ -81,8 +94,10 @@ func (k *Link) remove(c net.Conn) {
 	k.mu.Unlock()
 }
 
-// Close closes every open connection and waits for the goroutines.
+// Close cancels dials in progress, closes every open connection and waits for
+// the goroutines.
 func (k *Link) Close() {
+	k.stop()
 	k.mu.Lock()
 	k.closed = true
 	for c := range k.conns {
