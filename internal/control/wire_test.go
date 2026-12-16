@@ -47,7 +47,7 @@ func TestClassifyHost(t *testing.T) {
 		{"long", []byte{msgConn, 0}, 1, false, 0},
 	}
 	for _, tt := range tests {
-		kind, err := classifyHost(tt.b, tt.fds)
+		kind, err := classifyHost(tt.b, tt.fds, false)
 		if (err == nil) != tt.ok || (tt.ok && kind != tt.kind) {
 			t.Errorf("%s: kind %v err %v", tt.name, kind, err)
 		}
@@ -107,10 +107,32 @@ func TestDecodeSandboxDescriptorCount(t *testing.T) {
 }
 
 func TestClassifyHostRefusesInboundAndSignal(t *testing.T) {
-	if _, err := classifyHost(encodeInbound(80), 1); err == nil {
+	if _, err := classifyHost(encodeInbound(80), 1, true); err == nil {
 		t.Error("inbound from the sandbox accepted")
 	}
-	if _, err := classifyHost(encodeSignal(unix.SIGINT), 0); err == nil {
+	if _, err := classifyHost(encodeSignal(unix.SIGINT), 0, true); err == nil {
 		t.Error("signal from the sandbox accepted")
+	}
+}
+
+func TestClassifyHostIDE(t *testing.T) {
+	for _, tt := range []struct {
+		name string
+		fds  int
+		ide  bool
+		ok   bool
+	}{
+		{"one descriptor", 1, true, true},
+		{"no descriptor", 0, true, false},
+		{"two descriptors", 2, true, false},
+		{"disabled", 1, false, false},
+	} {
+		kind, err := classifyHost([]byte{msgIDE}, tt.fds, tt.ide)
+		if (err == nil) != tt.ok || (tt.ok && kind != hostIDE) {
+			t.Errorf("%s: kind %v err %v", tt.name, kind, err)
+		}
+	}
+	if _, err := classifyHost([]byte{msgIDE, 0}, 1, true); err == nil {
+		t.Error("long VS Code message accepted")
 	}
 }

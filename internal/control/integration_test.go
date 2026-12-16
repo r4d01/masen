@@ -18,7 +18,9 @@ type rig struct {
 	raw int // raw sandbox-side descriptor for hostile messages
 }
 
-func newRig(t *testing.T) *rig {
+func newRig(t *testing.T) *rig { return newRigIDE(t, false) }
+
+func newRigIDE(t *testing.T, ide bool) *rig {
 	t.Helper()
 	h, s, err := Pair()
 	if err != nil {
@@ -28,7 +30,7 @@ func newRig(t *testing.T) *rig {
 	if err != nil {
 		t.Fatal(err)
 	}
-	l, err := NewListener(h)
+	l, err := NewListener(h, ide)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -460,4 +462,102 @@ func TestHostRefusesInbound(t *testing.T) {
 	r := newRig(t)
 	r.sendRaw(t, encodeInbound(80), int(a.Fd()))
 	waitClosed(t, r.l.Done(), "channel close")
+}
+
+func TestIDEConnBothWays(t *testing.T) {
+	r := newRigIDE(t, true)
+	local, err := r.s.SendIDE()
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer local.Close()
+	type res struct {
+		c   net.Conn
+		err error
+	}
+	ch := make(chan res, 1)
+	go func() { c, err := r.l.IDE().Accept(); ch <- res{c, err} }()
+	var got res
+	select {
+	case got = <-ch:
+	case <-time.After(5 * time.Second):
+		t.Fatal("timeout accepting a VS Code connection")
+	}
+	if got.err != nil {
+		t.Fatal(got.err)
+	}
+	defer got.c.Close()
+	if _, err := local.Write([]byte("ping")); err != nil {
+		t.Fatal(err)
+	}
+	buf := make([]byte, 4)
+	if _, err := io.ReadFull(got.c, buf); err != nil || string(buf) != "ping" {
+		t.Fatalf("got %q, %v", buf, err)
+	}
+}
+
+func TestIDEAcceptAfterClose(t *testing.T) {
+	r := newRigIDE(t, true)
+	r.l.Close()
+	if _, err := r.l.IDE().Accept(); err != net.ErrClosed {
+		t.Fatalf("Accept = %v, want net.ErrClosed", err)
+	}
+	if err := r.l.IDE().Close(); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func TestIDEDisabledClosesChannel(t *testing.T) {
+	r := newRig(t)
+	c, err := r.s.SendIDE()
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer c.Close()
+	waitClosed(t, r.l.Done(), "done")
+}
+
+func TestIDEMalformedClosesChannel(t *testing.T) {
+	a, _ := unix.Socket(unix.AF_UNIX, unix.SOCK_STREAM, 0)
+	defer unix.Close(a)
+	for name, fds := range map[string][]int{"no descriptor": nil, "two descriptors": {a, a}} {
+		t.Run(name, func(t *testing.T) {
+			r := newRigIDE(t, true)
+			r.sendRaw(t, []byte{msgIDE}, fds...)
+			waitClosed(t, r.l.Done(), "done")
+		})
+	}
+}
+
+func TestIDEAndProxyShareCap(t *testing.T) {
+	r := newRigIDE(t, true)
+	var locals []net.Conn
+	defer func() {
+		for _, c := range locals {
+			c.Close()
+		}
+	}()
+	for i := 0; i < MaxConns; i++ {
+		send := r.s.SendConn
+		if i%2 == 1 {
+			send = r.s.SendIDE
+		}
+		c, err := send()
+		if err != nil {
+			t.Fatal(err)
+		}
+		locals = append(locals, c)
+	}
+	extra, err := r.s.SendIDE()
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer extra.Close()
+	extra.SetReadDeadline(time.Now().Add(5 * time.Second))
+	if _, err := extra.Read(make([]byte, 1)); err != io.EOF {
+		t.Fatalf("extra connection read: %v, want EOF", err)
+	}
+	if got := r.l.Refused(); got != 1 {
+		t.Fatalf("refused = %d, want 1", got)
+	}
 }

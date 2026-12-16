@@ -57,7 +57,7 @@ func startInitWith(t *testing.T, addr string, setup func(*exec.Cmd), prog ...str
 	if err != nil {
 		t.Fatal(err)
 	}
-	l, err := control.NewListener(h)
+	l, err := control.NewListener(h, false)
 	if err != nil {
 		t.Fatal(err)
 	}

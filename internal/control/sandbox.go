@@ -30,14 +30,19 @@ func NewSandboxFD(fd int) (*Sandbox, error) {
 // Close closes the channel.
 func (s *Sandbox) Close() error { return s.conn.Close() }
 
-// SendConn creates a stream socketpair, sends one end to the host and returns
-// the other end.
-func (s *Sandbox) SendConn() (net.Conn, error) {
+// SendConn creates a stream socketpair, sends one end to the host as a proxy
+// connection and returns the other end.
+func (s *Sandbox) SendConn() (net.Conn, error) { return s.send(msgConn) }
+
+// SendIDE is SendConn for a VS Code connection.
+func (s *Sandbox) SendIDE() (net.Conn, error) { return s.send(msgIDE) }
+
+func (s *Sandbox) send(kind byte) (net.Conn, error) {
 	fds, err := unix.Socketpair(unix.AF_UNIX, unix.SOCK_STREAM|unix.SOCK_CLOEXEC, 0)
 	if err != nil {
 		return nil, fmt.Errorf("control: socketpair: %w", err)
 	}
-	_, _, err = s.conn.WriteMsgUnix([]byte{msgConn}, unix.UnixRights(fds[0]), nil)
+	_, _, err = s.conn.WriteMsgUnix([]byte{kind}, unix.UnixRights(fds[0]), nil)
 	unix.Close(fds[0])
 	if err != nil {
 		unix.Close(fds[1])
