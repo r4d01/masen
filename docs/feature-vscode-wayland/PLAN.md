@@ -51,7 +51,7 @@ VS Code opens next to the host's and Claude Code works in it, with a hand-writte
 - **Done when:** unit tests cover the value, the `wayland-0` fallback and each refusal; the README quotes them; all Test commands pass.
 
 ### 04-starter-vscode
-- **Status:** to do
+- **Status:** done
 - **Goal:** the starter holds only Claude Code, VS Code (socket line as in Design), git and gh; Codex leaves the starter and the README entirely. README: a VS Code example block, the start command with `VSCODE_CLI=1`, expected noise, the Wayland threat-model entry (reuse `git show 6156965:README.md`), and every description of the starter updated; unverified points stay marked.
 - **Touches:** templates/starter.yaml.tmpl, internal/profile/ (starter test), README.md
 - **Depends on:** 03-wayland-display
