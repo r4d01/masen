@@ -23,7 +23,8 @@ In John Wyndham's *The Day of the Triffids*, Bill Masen works with triffids: use
 - Default view: the current folder read-write, system folders read-only with sensitive `/etc` files hidden, a fresh in-memory home.
 - Mounts with the modes `hide`, `ro`, `overlay`, `rw` and `dev`, in the profile or with `--mount`.
 - One profile per folder, created with `--import` from a `.yaml.tmpl` file or `https://` URL and changed with `--edit`.
-- The starter template for Claude Code, VS Code, Git and GitHub CLI (VS Code on a Wayland desktop was tried by hand; the other parts are not yet verified).
+- The starter template for Claude Code, VS Code, Git and GitHub CLI.
+- VS Code itself in the sandbox on a Wayland desktop, with Claude Code inside it and the network through the allowlist.
 - Network only through the proxy, to allowlisted hosts: plain HTTP, HTTPS and ssh tunnels; refused requests listed after the run.
 - Exposed ports with `--port` or `ports:`.
 - Claude Code in the sandbox linked to the VS Code window of the folder (`claude: ide: true`).
