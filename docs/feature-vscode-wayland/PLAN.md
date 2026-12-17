@@ -30,7 +30,7 @@ VS Code opens next to the host's and Claude Code works in it, with the profile i
 ## Tasks
 
 ### 02-import-variables
-- **Status:** to do
+- **Status:** done
 - **Goal:** `${masen.UserID}` and `${masen.WaylandSocket}` as in Design, with their errors and the longer "known" list.
 - **Touches:** internal/profile/ (import.go and its tests), internal/hostrun/ (import), README.md ("Creating a profile", the `unknown variable` example, the new errors)
 - **Depends on:** none
