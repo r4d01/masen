@@ -35,7 +35,7 @@ func TestImportText(t *testing.T) {
 }
 
 func TestImportTextErrors(t *testing.T) {
-	const known = "known: ${masen.WorkingDirectory}, ${masen.ClaudeCodeEscapedWorkingDirectoryPath}, ${masen.UserID}, ${masen.WaylandSocket}"
+	const known = "known: ${masen.WorkingDirectory}, ${masen.ClaudeCodeEscapedWorkingDirectoryPath}, ${masen.UserID}, ${masen.WaylandDisplay}"
 	tests := []struct{ name, in, want string }{
 		{"unknown", "a: b\nc: ${masen.Foo}\n", "line 2: unknown variable ${masen.Foo}; " + known},
 		{"wrong case", "${masen.workingDirectory}\n", "line 1: unknown variable ${masen.workingDirectory}; " + known},
@@ -112,10 +112,8 @@ func TestImportTextHostVariables(t *testing.T) {
 		want string
 	}{
 		{"user id", ImportHost{UserID: 1000}, "/run/user/${masen.UserID}\n", first + "/run/user/1000\n"},
-		{"relative display", ImportHost{WaylandDisplay: "wayland-0", XDGRuntimeDir: "/run/user/1000"},
-			"${masen.WaylandSocket}: ro\n", first + "/run/user/1000/wayland-0: ro\n"},
-		{"absolute display ignores runtime dir", ImportHost{WaylandDisplay: "/tmp/w/sock"},
-			"${masen.WaylandSocket}\n", first + "/tmp/w/sock\n"},
+		{"display", ImportHost{WaylandDisplay: "wayland-1"}, "${masen.WaylandDisplay}: ro\n", first + "wayland-1: ro\n"},
+		{"unset falls back", ImportHost{}, "${masen.WaylandDisplay}\n", first + "wayland-0\n"},
 		{"unused and unset is fine", ImportHost{}, "a: 1\n", first + "a: 1\n"},
 	}
 	for _, tt := range tests {
@@ -128,24 +126,21 @@ func TestImportTextHostVariables(t *testing.T) {
 	}
 }
 
-func TestImportTextWaylandSocketErrors(t *testing.T) {
-	const tail = "; run --import in your Wayland session or use a template without ${masen.WaylandSocket}"
-	const pre = "line 2: cannot expand ${masen.WaylandSocket}: "
-	const refuse = "the socket path contains a control character or one of the characters YAML can read differently; use a template without ${masen.WaylandSocket}"
-	tests := []struct {
-		name string
-		host ImportHost
-		want string
-	}{
-		{"display unset", ImportHost{XDGRuntimeDir: "/run/user/1"}, pre + "WAYLAND_DISPLAY is not set" + tail},
-		{"runtime dir unset", ImportHost{WaylandDisplay: "wayland-0"}, pre + "XDG_RUNTIME_DIR is not set or not absolute" + tail},
-		{"runtime dir relative", ImportHost{WaylandDisplay: "wayland-0", XDGRuntimeDir: "run"}, pre + "XDG_RUNTIME_DIR is not set or not absolute" + tail},
-		{"punctuation", ImportHost{WaylandDisplay: "/tmp/a#b"}, pre + refuse},
-		{"control character", ImportHost{WaylandDisplay: "/tmp/a\nb"}, pre + refuse},
+func TestImportTextWaylandDisplayErrors(t *testing.T) {
+	const pre = "line 2: cannot expand ${masen.WaylandDisplay}: WAYLAND_DISPLAY is "
+	const notName = ", not a socket name; write the socket path into the template instead"
+	const refuse = ", which contains a control character or one of the characters YAML can read differently; write the socket path into the template instead"
+	tests := []struct{ name, display, want string }{
+		{"absolute path", "/x/y", pre + `"/x/y"` + notName},
+		{"relative path", "a/b", pre + `"a/b"` + notName},
+		{"dot", ".", pre + `"."` + notName},
+		{"dot dot", "..", pre + `".."` + notName},
+		{"punctuation", "a#b", pre + `"a#b"` + refuse},
+		{"control character", "a\nb", pre + `"a\nb"` + refuse},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			_, err := ImportText([]byte("\n${masen.WaylandSocket}\n"), "/a", tt.host)
+			_, err := ImportText([]byte("\n${masen.WaylandDisplay}\n"), "/a", ImportHost{WaylandDisplay: tt.display})
 			if err == nil || err.Error() != tt.want {
 				t.Errorf("got %v, want %q", err, tt.want)
 			}

@@ -43,7 +43,7 @@ VS Code opens next to the host's and Claude Code works in it, with a hand-writte
 - **Status:** replaced by 03-wayland-display and 04-starter-vscode (branch at `6156965`, never merged; its README section can be reused)
 
 ### 03-wayland-display
-- **Status:** to do
+- **Status:** done
 - **Goal:** `${masen.WaylandSocket}` becomes `${masen.WaylandDisplay}` as in Design, with its fallback and refusals.
 - **Touches:** internal/profile/, internal/hostrun/, README.md (the variables paragraph, the "known" list, the errors)
 - **Depends on:** none
