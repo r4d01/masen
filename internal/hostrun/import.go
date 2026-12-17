@@ -32,7 +32,7 @@ func importWith(cfg editConfig, src string, env editEnv) int {
 	if err != nil {
 		return failf(env.stderr, "cannot read %s: %s; %s not created", summary.Escape(src), summary.Escape(err.Error()), summary.Escape(orig.Path))
 	}
-	host := profile.ImportHost{UserID: os.Getuid(), WaylandDisplay: env.getenv("WAYLAND_DISPLAY"), XDGRuntimeDir: env.getenv("XDG_RUNTIME_DIR")}
+	host := profile.ImportHost{UserID: os.Getuid(), WaylandDisplay: env.getenv("WAYLAND_DISPLAY")}
 	text, err := profile.ImportText(template, cfg.Cwd, host)
 	if err != nil {
 		return failf(env.stderr, "%s: %s", summary.Escape(src), summary.Escape(err.Error()))
