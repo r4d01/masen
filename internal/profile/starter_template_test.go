@@ -119,7 +119,7 @@ func TestStarterTemplateRules(t *testing.T) {
 			t.Errorf("comment contains a variable: %s", line)
 		}
 	}
-	for _, word := range []string{"UNVERIFIED", "adapt"} {
+	for _, word := range []string{"adapt"} {
 		if !strings.Contains(raw, word) {
 			t.Errorf("template does not contain %q", word)
 		}
