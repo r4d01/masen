@@ -8,6 +8,8 @@ package profile
 import (
 	"bytes"
 	"fmt"
+	"path/filepath"
+	"strconv"
 	"strings"
 	"unicode"
 )
@@ -16,17 +18,41 @@ const (
 	variablePrefix = "${masen."
 	varWorkingDir  = "WorkingDirectory"
 	varClaudeName  = "ClaudeCodeEscapedWorkingDirectoryPath"
-	knownVariables = "${masen." + varWorkingDir + "}, ${masen." + varClaudeName + "}"
+	varUserID      = "UserID"
+	varWayland     = "WaylandSocket"
+	knownVariables = "${masen." + varWorkingDir + "}, ${masen." + varClaudeName + "}, ${masen." + varUserID + "}, ${masen." + varWayland + "}"
 
 	// yamlPunctuation holds the characters that make YAML read a path
 	// differently in a plain, quoted or flow value.
 	yamlPunctuation = "\"'\\#:,[]{}"
 )
 
+// ImportHost is what --import reads from the host: the user's numeric id and
+// the Wayland environment variables, empty when unset.
+type ImportHost struct {
+	UserID         int
+	WaylandDisplay string // $WAYLAND_DISPLAY
+	XDGRuntimeDir  string // $XDG_RUNTIME_DIR
+}
+
+// waylandSocket is $WAYLAND_DISPLAY if absolute, else $XDG_RUNTIME_DIR/$WAYLAND_DISPLAY.
+func (h ImportHost) waylandSocket() (string, error) {
+	if h.WaylandDisplay == "" {
+		return "", fmt.Errorf("WAYLAND_DISPLAY is not set")
+	}
+	if filepath.IsAbs(h.WaylandDisplay) {
+		return h.WaylandDisplay, nil
+	}
+	if !filepath.IsAbs(h.XDGRuntimeDir) {
+		return "", fmt.Errorf("XDG_RUNTIME_DIR is not set or not absolute")
+	}
+	return filepath.Join(h.XDGRuntimeDir, h.WaylandDisplay), nil
+}
+
 // ImportText returns "# masen profile for <physicalCwd>" followed by the
 // template with its variables expanded. Errors from the template carry its
 // 1-based line number.
-func ImportText(template []byte, physicalCwd string) ([]byte, error) {
+func ImportText(template []byte, physicalCwd string, host ImportHost) ([]byte, error) {
 	if strings.IndexFunc(physicalCwd, unicode.IsControl) >= 0 {
 		return nil, fmt.Errorf("--import does not work in %s: its path contains a control character; rename the folder", physicalCwd)
 	}
@@ -40,6 +66,19 @@ func ImportText(template []byte, physicalCwd string) ([]byte, error) {
 			return physicalCwd, nil
 		case varClaudeName:
 			return claudeName(physicalCwd), nil
+		case varUserID:
+			return strconv.Itoa(host.UserID), nil
+		case varWayland:
+			socket, err := host.waylandSocket()
+			if err != nil {
+				return "", fmt.Errorf("line %d: cannot expand ${masen.%s}: %v; run --import in your Wayland session or use a template without ${masen.%s}",
+					line, varWayland, err, varWayland)
+			}
+			if strings.IndexFunc(socket, func(r rune) bool { return unicode.IsControl(r) || strings.ContainsRune(yamlPunctuation, r) }) >= 0 {
+				return "", fmt.Errorf("line %d: cannot expand ${masen.%s}: the socket path contains a control character or one of the characters YAML can read differently; use a template without ${masen.%s}",
+					line, varWayland, varWayland)
+			}
+			return socket, nil
 		}
 		return "", fmt.Errorf("line %d: unknown variable %s%s}; known: %s", line, variablePrefix, name, knownVariables)
 	}

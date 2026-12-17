@@ -38,7 +38,7 @@ func readStarter(t *testing.T) []byte {
 // importStarter imports the starter template for folder and returns the text.
 func importStarter(t *testing.T, folder string) string {
 	t.Helper()
-	text, err := ImportText(readStarter(t), folder)
+	text, err := ImportText(readStarter(t), folder, ImportHost{})
 	if err != nil {
 		t.Fatalf("import for %s: %v", folder, err)
 	}
@@ -235,7 +235,7 @@ func TestImportTextWorkingDirectoryDecodes(t *testing.T) {
 	}
 	for _, folder := range folders {
 		t.Run(folder, func(t *testing.T) {
-			text, err := ImportText([]byte(tmpl), folder)
+			text, err := ImportText([]byte(tmpl), folder, ImportHost{})
 			if err != nil {
 				t.Fatal(err)
 			}
