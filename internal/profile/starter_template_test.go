@@ -38,7 +38,7 @@ func readStarter(t *testing.T) []byte {
 // importStarter imports the starter template for folder and returns the text.
 func importStarter(t *testing.T, folder string) string {
 	t.Helper()
-	text, err := ImportText(readStarter(t), folder, ImportHost{})
+	text, err := ImportText(readStarter(t), folder, ImportHost{UserID: 1000})
 	if err != nil {
 		t.Fatalf("import for %s: %v", folder, err)
 	}
@@ -106,8 +106,13 @@ func TestStarterTemplateImports(t *testing.T) {
 
 func TestStarterTemplateRules(t *testing.T) {
 	raw := string(readStarter(t))
-	if got := strings.Count(raw, "${masen."); got != 1 || !strings.Contains(raw, "${masen.ClaudeCodeEscapedWorkingDirectoryPath}") {
-		t.Errorf("want exactly one variable, ${masen.ClaudeCodeEscapedWorkingDirectoryPath}; found %d ${masen.", got)
+	for _, v := range []string{"ClaudeCodeEscapedWorkingDirectoryPath", "UserID", "WaylandDisplay"} {
+		if got := strings.Count(raw, "${masen."+v+"}"); got != 1 {
+			t.Errorf("${masen.%s} appears %d times, want once", v, got)
+		}
+	}
+	if got := strings.Count(raw, "${masen."); got != 3 {
+		t.Errorf("found %d ${masen. variables, want 3", got)
 	}
 	for _, line := range strings.Split(raw, "\n") {
 		if strings.HasPrefix(strings.TrimSpace(line), "#") && strings.Contains(line, "${masen.") {
@@ -127,7 +132,7 @@ func TestStarterTemplateRules(t *testing.T) {
 
 	p := parseAndCheck(t, importStarter(t, starterFolders[0]))
 	for _, m := range p.Mounts {
-		if !strings.HasPrefix(m.Path, "~/") {
+		if !strings.HasPrefix(m.Path, "~/") && m.Path != "/run/user/1000/wayland-0" {
 			t.Errorf("mount %s does not start with ~/", m.Path)
 		}
 		if m.Mode == "dev" {
@@ -149,7 +154,7 @@ func TestStarterTemplateRules(t *testing.T) {
 		}
 		if strings.HasPrefix(trimmed, "#") {
 			if section == "mounts" {
-				for _, name := range []string{"Claude (", "Codex (", "Git (", "GitHub CLI ("} {
+				for _, name := range []string{"Claude (", "VS Code (", "Git (", "GitHub CLI ("} {
 					if strings.HasPrefix(trimmed, "# "+name) {
 						parts = append(parts, strings.TrimSuffix(name, " ("))
 					}
@@ -161,7 +166,7 @@ func TestStarterTemplateRules(t *testing.T) {
 			t.Errorf("%s: active line without a trailing comment: %q", section, line)
 		}
 	}
-	if want := []string{"Claude", "Codex", "Git", "GitHub CLI"}; !slices.Equal(parts, want) {
+	if want := []string{"Claude", "VS Code", "Git", "GitHub CLI"}; !slices.Equal(parts, want) {
 		t.Errorf("part comments in mounts = %v, want %v", parts, want)
 	}
 }
@@ -201,7 +206,7 @@ func entries(text string) map[string][]string {
 
 func TestStarterTemplateMatchesReadme(t *testing.T) {
 	var union string
-	for _, marker := range []string{"**Claude Code.**", "**Codex.**", "**Git.**", "**GitHub CLI.**"} {
+	for _, marker := range []string{"**Claude Code.**", "**VS Code.**", "**Git.**", "**GitHub CLI.**"} {
 		union += readmeBlock(t, marker)
 	}
 	want := entries(union)

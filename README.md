@@ -23,7 +23,7 @@ In John Wyndham's *The Day of the Triffids*, Bill Masen works with triffids: use
 - Default view: the current folder read-write, system folders read-only with sensitive `/etc` files hidden, a fresh in-memory home.
 - Mounts with the modes `hide`, `ro`, `overlay`, `rw` and `dev`, in the profile or with `--mount`.
 - One profile per folder, created with `--import` from a `.yaml.tmpl` file or `https://` URL and changed with `--edit`.
-- The starter template for Claude Code, Codex, Git and GitHub CLI (the agent parts are not yet verified by hand).
+- The starter template for Claude Code, VS Code, Git and GitHub CLI (VS Code on a Wayland desktop was tried by hand; the other parts are not yet verified).
 - Network only through the proxy, to allowlisted hosts: plain HTTP, HTTPS and ssh tunnels; refused requests listed after the run.
 - Exposed ports with `--port` or `ports:`.
 - Claude Code in the sandbox linked to the VS Code window of the folder (`claude: ide: true`).
@@ -129,7 +129,7 @@ masen --import ~/opt/masen-src/templates/starter.yaml.tmpl
 masen --import https://raw.githubusercontent.com/r4d01/masen/main/templates/starter.yaml.tmpl
 ```
 
-`templates/starter.yaml.tmpl` in the masen repository (the checkout from [Requirements and installation](#requirements-and-installation), or its raw URL) is a starting point: it holds the parts for Claude Code, Codex, git and the GitHub CLI, and none of it is verified. Delete the parts you don't need and read [Running coding agents](#running-coding-agents) before you use it.
+`templates/starter.yaml.tmpl` in the masen repository (the checkout from [Requirements and installation](#requirements-and-installation), or its raw URL) is a starting point: it holds the parts for Claude Code, VS Code, git and the GitHub CLI. Only VS Code was tried by hand. Delete the parts you don't need and read [Running coding agents](#running-coding-agents) before you use it.
 
 - **Only templates.** The name must end in `.yaml.tmpl`, so a saved profile is never imported by mistake. A source with `://` must be an `https://` URL: `http://` and every other scheme are refused, and so is a redirect to anything but `https://`. A download is limited to 1 MiB and 30 seconds, and masen honours `HTTPS_PROXY` and `NO_PROXY`. A local file is limited to 1 MiB too.
 - **Refused as a run is refused.** The folders and files a run refuses are refused here, with the same messages and exit code 125, before anything is read (see [Folders masen refuses to start in](#folders-masen-refuses-to-start-in)). Nothing is read and no editor starts when the profile already exists, whatever it holds.
@@ -255,12 +255,12 @@ Merge by hand, then remove that folder. This is the only case where the editing 
 
 ### Running coding agents
 
-These examples show what a profile for Claude Code, Codex, git and the GitHub CLI needs. **None has been run under masen yet.** Each is built from facts in the agent's documentation (Claude Code) or source code (Codex) as of 2026-12-09, and each lists below what is still unknown. Treat them as a starting point, start with `masen true`, and read the summary before every run. Don't take them as proof that the agent works under masen.
+These examples show what a profile for Claude Code, VS Code, git and the GitHub CLI needs. **Only the VS Code example was tried by hand; the others have not been run under masen yet.** Claude Code's is built from facts in its documentation as of 2026-12-09, and each lists below what is still unknown. Treat them as a starting point, start with `masen true`, and read the summary before every run. Don't take them as proof that the agent works under masen.
 
-These examples are marked unverified. To use them, `cd` into the project folder and create its profile with `masen --import` (see [Creating a profile](#creating-a-profile)): from `templates/starter.yaml.tmpl`, which holds the same entries as the blocks below, or from a block saved as a `.yaml.tmpl` file.
+To use them, `cd` into the project folder and create its profile with `masen --import` (see [Creating a profile](#creating-a-profile)): from `templates/starter.yaml.tmpl`, which holds the same entries as the blocks below, or from a block saved as a `.yaml.tmpl` file.
 
-- The agent's installed program must be mounted, because the sandbox sees nothing else of your home folder. The paths below are examples: adapt them to where you installed the agent.
-- Both agents talk HTTPS to port 443 through the proxy variables masen sets, so a plain host name in `allow` is enough. The profiles list only the hosts a login and model requests need.
+- The program's installed files must be mounted, because the sandbox sees nothing else of your home folder. The paths below are examples: adapt them to where you installed the agent.
+- Claude Code talks HTTPS to port 443 through the proxy variables masen sets, so a plain host name in `allow` is enough. The profile lists only the hosts a login and model requests need.
 - The credentials file is rewritten when the agent refreshes its token. Mounted `rw`, refreshes are kept, but the file is readable and writable by the agent, and by any program it runs, which can send it to every allowed host. Mounted `overlay`, the agent can read it but refreshes are lost after the run, so you may have to log in again on the host.
 - Alternative: do not mount the credentials file, and pass a token through `env` (the name goes in the profile, the value stays in your host environment). The token is then readable by the agent just the same; the summary shows its name highlighted.
 - Log in on the host first. A browser login inside the sandbox redirects to a callback on the sandbox's own loopback, which your browser can't reach. If you must log in inside, use a device-code or pasted-code flow.
@@ -295,29 +295,35 @@ masen claude
 
 Not verified, and therefore unknown: whether the agent needs other files; `overlay` is enough for the credentials and any other file; whether a login inside the sandbox works; whether every code path of the agent (MCP servers, plugin and update checks) honours the proxy variables.
 
-**Codex.** The profile of the project folder:
+**VS Code.** On a Wayland desktop, VS Code can run inside masen, with Claude Code's extension and `claude` in its terminal. All traffic then goes through the allowlist, and the editor sees only the project. The extension and `claude` talk over the sandbox's own loopback, so `claude: ide` is not needed. Requirements: VS Code installed from the `.deb` or `.rpm` package (under `/usr`; Snap and Flatpak installs won't work), its extensions installed on the host, Claude Code's part above, and `--import` run in your Wayland session. The profile of the project folder:
 
 ```yaml
 mounts:
-  ~/.nvm/versions/node/v24.0.0: ro   # example: the Node.js and the npm prefix that hold codex; adapt
-  ~/.codex/auth.json: rw             # credentials; rw keeps refreshes, overlay loses them
+  /run/user/1000/wayland-0: ro       # the Wayland socket of your session; the template fills in your user id and $WAYLAND_DISPLAY
+  ~/.config/Code: overlay            # VS Code writes logs and state here; ro fails at startup
+  ~/.vscode/extensions: ro           # host extensions, Claude Code's included; install them on the host
+  # /dev/dri/renderD128: dev         # optional GPU; without it Chromium draws in software
 allow:
-  - api.openai.com                   # API key login
-  - chatgpt.com                      # model requests with a ChatGPT login
-  - auth.openai.com                  # login, token refresh and revocation
+  - marketplace.visualstudio.com     # extension gallery
 env:
-  # - OPENAI_API_KEY                 # instead of the credentials file
+  - WAYLAND_DISPLAY                  # the socket's name, as on the host
+  - XDG_RUNTIME_DIR                  # the folder that holds it, as on the host
 ```
 
 ```sh
 cd ~/src/myproject
 masen true      # check the summary first
-masen codex
+masen env VSCODE_CLI=1 /usr/share/code/code --ozone-platform=wayland --password-store=basic .
 ```
 
-For a login without a browser callback, run `codex login --device-auth` on the host. Node's own `fetch` honours the proxy variables only from Node 24.0.0 (and 22.21.0).
+- **Start.** The Electron binary directly, because the `code` launcher detaches and exits. `VSCODE_CLI=1` keeps masen's `PATH`: without it VS Code reads its environment from `$SHELL -i -l -c`, where Debian's `/etc/profile` resets `PATH`, and `claude` isn't found in the integrated terminal. `--password-store=basic` because there is no D-Bus and so no OS keyring. Chromium's own sandbox works inside masen.
+- **Next to the host's VS Code.** The sandboxed one starts while the host's is open; `/run` is private, so neither finds the other's IPC sockets.
+- **Data.** The host's own files at their usual paths: `~/.config/Code` is `overlay` (`ro` fails at startup; what VS Code writes is gone after the run) and `~/.vscode/extensions` is `ro`. Settings and extensions installed inside the sandbox are not saved. The sandbox can read all of both, including every extension's `globalStorage`.
+- **Network.** Only the hosts above. `update.code.visualstudio.com` is not allowed: VS Code can't update `/usr` from inside.
+- **Expected noise.** Software rendering without `/dev/dri/renderD128`, no D-Bus messages, the refused update host, and missing host sign-ins that the desktop keyring holds (Claude Code's login is unaffected).
+- **Not verified.** The GPU line, other distributions than Debian, and compositors other than GNOME Wayland.
 
-Not verified, and therefore unknown: whether the agent needs other files; whether `overlay` is enough for `auth.json`; whether a login inside the sandbox works; whether Codex's own Linux sandbox can start inside masen's (it needs namespaces or Landlock inside bubblewrap's user namespace), or has to be turned off; whether every code path (the responses WebSocket, MCP servers, web search) honours the proxy variables.
+The Wayland socket is a risk, see the [threat model](#threat-model-and-known-limitations).
 
 **Git.** The profile of the project folder:
 
@@ -640,6 +646,7 @@ When any of stdin, stdout or stderr is a terminal, masen allocates a new pseudo-
 - **Links.** A hardlink in the current folder or a mount exposes its target's content; a mounted symlink exposes its target; a symlink the program creates in the current folder or an `rw` mount is followed by host tools after the run.
 - **Exposed ports.** Everyone who can reach the host address and port talks to the program in the sandbox; with an address that is not loopback, that is everyone on the network, and even on loopback it is every user and program on the host. A page served from the sandbox and opened in the host browser runs with the browser's network access and can reach whatever the browser can, so open it in a separate browser profile.
 - **The VS Code link (`claude: ide: true`).** The sandbox can read every VS Code window's token in `~/.claude/ide`, and anything in the sandbox can use the chosen window's editor channel (open files, read and apply edits, as Claude Code does). The link is a route past the proxy and the allowlist to one host loopback port. Lock files left on the host by anyone who could write `~/.claude/ide` decide which port that is; masen never writes there and refuses to start when the sandbox could. masen doesn't check which editor wrote a lock file, so a fork or another editor that writes the same files is linked too; only VS Code is supported.
+- **The Wayland socket (VS Code in the sandbox).** A program with the socket can open windows and read the clipboard while it has focus. On compositors that offer screen-capture or virtual-keyboard protocols to every app (wlroots-based ones such as sway), it can also see the screen and type into other windows.
 - **Anything in the current folder** can be read, changed or deleted. Commit or back up first.
 - **Code in the current folder that later runs on the host:** git hooks (also in submodules), `.git/config` settings such as `core.hooksPath` or `core.fsmonitor`, `.envrc`, build files (`Makefile`, `package.json` scripts), editor tasks. Review the changes (`git diff`, plus `.git/hooks/` and `.git/config`, which `git diff` does not show) before running anything in the project on the host. The same goes for anything mounted `rw`.
 - **The configuration, if you mount it.** Mounting `~/.config/masen/` (or `~/.config`, or `$HOME`) `ro` or `overlay` makes your profiles readable inside. `rw` is refused. `masen --edit` inside the sandbox can't change the host's profiles: with a `ro` folder the save fails, and with `overlay` or no mount it stays in memory.
@@ -656,7 +663,7 @@ When any of stdin, stdout or stderr is a terminal, masen allocates a new pseudo-
 
 **Known limitations:**
 
-- Only programs that honour `HTTP_PROXY`/`HTTPS_PROXY`, or use ssh, get network. curl and git over HTTPS are verified; pip, npm, go, Node `fetch`, Claude Code and Codex are expected to work but not yet verified.
+- Only programs that honour `HTTP_PROXY`/`HTTPS_PROXY`, or use ssh, get network. curl and git over HTTPS are verified; pip, npm, go, Node `fetch` and Claude Code are expected to work but not yet verified.
 - Agents that need credentials work only if you mount them, which makes them readable inside.
 - Toolchains, caches and everything outside the default folders are invisible until mounted.
 - Port 3128 can't be exposed, and exposed ports are fixed at start (see [Exposed ports](#exposed-ports)).
