@@ -1,6 +1,8 @@
 package hostrun
 
 import (
+	"os"
+
 	"github.com/r4d01/masen/internal/profile"
 	"github.com/r4d01/masen/internal/source"
 	"github.com/r4d01/masen/internal/summary"
@@ -30,7 +32,8 @@ func importWith(cfg editConfig, src string, env editEnv) int {
 	if err != nil {
 		return failf(env.stderr, "cannot read %s: %s; %s not created", summary.Escape(src), summary.Escape(err.Error()), summary.Escape(orig.Path))
 	}
-	text, err := profile.ImportText(template, cfg.Cwd)
+	host := profile.ImportHost{UserID: os.Getuid(), WaylandDisplay: env.getenv("WAYLAND_DISPLAY"), XDGRuntimeDir: env.getenv("XDG_RUNTIME_DIR")}
+	text, err := profile.ImportText(template, cfg.Cwd, host)
 	if err != nil {
 		return failf(env.stderr, "%s: %s", summary.Escape(src), summary.Escape(err.Error()))
 	}
