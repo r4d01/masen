@@ -44,7 +44,7 @@ Third-party modules are limited to `go.yaml.in/yaml/v3`, `golang.org/x/term` and
 - `internal/source`: reads an import template from a file or an `https://` URL.
 - `internal/sandboxinit`: the `__init` role.
 - `internal/connect`: the `__connect` role.
-- `templates/starter.yaml.tmpl`: the starter template (Claude, Codex, Git, GitHub CLI); a test keeps it equal to the README examples.
+- `templates/starter.yaml.tmpl`: the starter template (Claude, VS Code, Git, GitHub CLI); a test keeps it equal to the README examples.
 
 ## Test commands
 | Scope | Command |
