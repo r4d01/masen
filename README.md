@@ -295,7 +295,7 @@ masen claude
 
 Not verified, and therefore unknown: whether the agent needs other files; `overlay` is enough for the credentials and any other file; whether a login inside the sandbox works; whether every code path of the agent (MCP servers, plugin and update checks) honours the proxy variables.
 
-**VS Code.** On a Wayland desktop, VS Code can run inside masen, with Claude Code's extension and `claude` in its terminal. All traffic then goes through the allowlist, and the editor sees only the project. The extension and `claude` talk over the sandbox's own loopback, so `claude: ide` is not needed. Requirements: VS Code installed from the `.deb` or `.rpm` package (under `/usr`; Snap and Flatpak installs won't work), its extensions installed on the host, Claude Code's part above, and `--import` run in your Wayland session. The profile of the project folder:
+**VS Code.** On a Wayland desktop, VS Code can run inside masen, with Claude Code's extension and `claude` in its terminal. All traffic then goes through the allowlist, and the editor sees only the project. The extension and `claude` talk over the sandbox's own loopback, so `claude: ide` is not needed. Requirements: VS Code installed from the `.deb` or `.rpm` package (under `/usr`; Snap and Flatpak installs won't work), its extensions installed on the host, and Claude Code's part above. The profile of the project folder:
 
 ```yaml
 mounts:
