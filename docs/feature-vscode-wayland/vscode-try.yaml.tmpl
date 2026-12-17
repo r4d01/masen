@@ -1,0 +1,23 @@
+# Try-out profile for the vscode-wayland spike. Adapt the marked lines, then:
+#   masen --import <this file>
+#   masen true
+#   masen /usr/share/code/code --ozone-platform=wayland --password-store=basic .
+mounts:
+  /run/user/1000/wayland-0: ro       # adapt: your uid (id -u) and $WAYLAND_DISPLAY
+  ~/.config/Code: ro                 # switch to overlay if VS Code fails or misbehaves
+  ~/.vscode/extensions: ro           # same
+  # /dev/dri/renderD128: dev         # optional GPU; else add --disable-gpu to the start command
+  ~/.local/share/claude: ro          # the installed Claude program; adapt (maybe not needed: the extension brings its own)
+  ~/.local/bin/claude: ro            # its launcher; adapt (same)
+  ~/.claude/.credentials.json: rw
+  ~/.claude.json: overlay
+  ~/.claude/settings.json: overlay
+  ~/.claude/projects/${masen.ClaudeCodeEscapedWorkingDirectoryPath}: rw   # must exist: mkdir -p it
+allow:
+  - api.anthropic.com
+  - platform.claude.com
+  - claude.ai
+  - marketplace.visualstudio.com
+env:
+  - WAYLAND_DISPLAY
+  - XDG_RUNTIME_DIR
