@@ -1,5 +1,7 @@
-# masen starter template: Claude Code, Codex, git and GitHub CLI.
-# UNVERIFIED: none of these parts has been tried under masen yet.
+# masen starter template: Claude Code, VS Code, git and GitHub CLI.
+# VS Code needs a Wayland desktop, the .deb or .rpm package (under /usr), and its
+# extensions, Claude Code's included, on the host. Start it with:
+#   masen env VSCODE_CLI=1 /usr/share/code/code --ozone-platform=wayland --password-store=basic .
 # Delete the parts you don't need, change the lines marked "adapt",
 # then run "masen true" first and read the summary.
 #
@@ -16,9 +18,12 @@ mounts:
   ~/.claude.json: overlay                                                 # stops the theme and trust prompts; overlay: holds mcpServers
   ~/.claude/settings.json: overlay                                        # e.g. permissions.defaultMode; overlay: holds hooks
   ~/.claude/projects/${masen.ClaudeCodeEscapedWorkingDirectoryPath}: rw   # this folder's sessions and auto-memory; must exist: mkdir -p it
-  # Codex (Codex CLI)
-  ~/.nvm/versions/node/v24.0.0: ro                                        # the Node.js and the npm prefix that hold codex; adapt
-  ~/.codex/auth.json: rw                                                  # credentials; rw keeps refreshes, overlay loses them
+  # VS Code (VS Code)
+  # Host sign-ins kept in the desktop keyring can't be decrypted inside (no D-Bus); that is expected.
+  /run/user/${masen.UserID}/${masen.WaylandDisplay}: ro                  # the Wayland socket of your session
+  ~/.config/Code: overlay                                                 # VS Code writes logs and state here; ro fails at startup
+  ~/.vscode/extensions: ro                                                # host extensions, Claude Code's included; install them on the host
+  # /dev/dri/renderD128: dev                                              # optional GPU; without it Chromium draws in software
   # Git (git)
   ~/.gitconfig: ro                                                        # your identity and settings; some setups use ~/.config/git/config; adapt
   # GitHub CLI (gh)
@@ -30,10 +35,9 @@ allow:
   - api.anthropic.com     # model requests
   - platform.claude.com   # token exchange and refresh
   - claude.ai             # account authentication
-  # Codex (Codex CLI)
-  - api.openai.com        # API key login
-  - chatgpt.com           # model requests with a ChatGPT login
-  - auth.openai.com       # login, token refresh and revocation
+  # VS Code (VS Code)
+  - marketplace.visualstudio.com   # extension gallery
+  # update.code.visualstudio.com is left out: VS Code can't update /usr from inside
   # Git (git)
   - github.com            # git over HTTPS
   # GitHub CLI (gh)
@@ -44,8 +48,9 @@ env:
   - CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC   # optional: turns off updater, telemetry and the like
   # - CLAUDE_CODE_OAUTH_TOKEN                  # instead of the credentials file (from `claude setup-token`)
   # - ANTHROPIC_API_KEY                        # or an API key, instead of the credentials file
-  # Codex (Codex CLI)
-  # - OPENAI_API_KEY                           # instead of the credentials file
+  # VS Code (VS Code)
+  - WAYLAND_DISPLAY                            # the socket's name, as on the host
+  - XDG_RUNTIME_DIR                            # the folder that holds it, as on the host
   # GitHub CLI (gh)
   # - GH_TOKEN                                 # instead of mounting ~/.config/gh/
 # Claude (Claude Code): link to the VS Code window of this folder

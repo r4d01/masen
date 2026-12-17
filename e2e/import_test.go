@@ -5,6 +5,7 @@ package e2e
 import (
 	"bytes"
 	"context"
+	"fmt"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -89,8 +90,29 @@ func TestImportStarter(t *testing.T) {
 		t.Errorf("no session line for %s in:\n%s", session, saved)
 	}
 
+	// The socket line holds the user id; point it at a file we can create.
+	socket := fmt.Sprintf("/run/user/%d/", os.Getuid())
+	if !strings.Contains(string(saved), "\n  "+socket) {
+		t.Errorf("no Wayland socket line under %s in:\n%s", socket, saved)
+	}
+	fakeSocket := filepath.Join(e.Home, "wayland-0")
+	if err := os.WriteFile(fakeSocket, nil, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	var lines []string
+	for _, l := range strings.Split(string(saved), "\n") {
+		if strings.HasPrefix(l, "  "+socket) {
+			l = "  " + fakeSocket + ": ro"
+		}
+		lines = append(lines, l)
+	}
+	saved = []byte(strings.Join(lines, "\n"))
+	if err := os.WriteFile(e.profilePath(), saved, 0o600); err != nil {
+		t.Fatal(err)
+	}
+
 	// The starter's mount paths exist; the session folder does not yet.
-	for _, f := range []string{".claude/.credentials.json", ".claude.json", ".claude/settings.json", ".codex/auth.json", ".gitconfig", ".local/bin/claude"} {
+	for _, f := range []string{".claude/.credentials.json", ".claude.json", ".claude/settings.json", ".gitconfig", ".local/bin/claude"} {
 		p := filepath.Join(e.Home, f)
 		if err := os.MkdirAll(filepath.Dir(p), 0o700); err != nil {
 			t.Fatal(err)
@@ -99,7 +121,7 @@ func TestImportStarter(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	for _, d := range []string{".local/share/claude", ".nvm/versions/node/v24.0.0", ".config/gh"} {
+	for _, d := range []string{".local/share/claude", ".config/Code", ".vscode/extensions", ".config/gh"} {
 		if err := os.MkdirAll(filepath.Join(e.Home, d), 0o700); err != nil {
 			t.Fatal(err)
 		}
@@ -117,7 +139,7 @@ func TestImportStarter(t *testing.T) {
 	if d.Code != 0 {
 		t.Fatalf("run: exit %d, stderr %q", d.Code, d.Stderr)
 	}
-	for _, h := range []string{"api.anthropic.com", "api.openai.com", "github.com", "api.github.com"} {
+	for _, h := range []string{"api.anthropic.com", "marketplace.visualstudio.com", "github.com", "api.github.com"} {
 		if !strings.Contains(d.Stderr, h) {
 			t.Errorf("summary lacks %s: %s", h, d.Stderr)
 		}
