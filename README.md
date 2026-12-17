@@ -17,6 +17,18 @@ masen prints this before every run. What to mount is your decision and your resp
 
 In John Wyndham's *The Day of the Triffids*, Bill Masen works with triffids: useful but dangerous plants, kept staked so they can do no harm. `masen` does the same with untrusted software: you decide which tools, folders, files and network hosts a program can reach, and masen keeps it from harming the host. His colleague Walter Lucknor warned that people stay safe only while they can still see, so masen also shows on every run exactly what the program can reach. Sight stands for your oversight: the summary is printed on every run, and the configuration stays out of the program's reach.
 
+## What works today
+
+- Run any program in the sandbox, with terminal relay, signal forwarding and its exit code (125 for masen's own errors).
+- Default view: the current folder read-write, system folders read-only with sensitive `/etc` files hidden, a fresh in-memory home.
+- Mounts with the modes `hide`, `ro`, `overlay`, `rw` and `dev`, in the profile or with `--mount`.
+- One profile per folder, created with `--import` from a `.yaml.tmpl` file or `https://` URL and changed with `--edit`.
+- The starter template for Claude Code, Codex, Git and GitHub CLI (the agent parts are not yet verified by hand).
+- Network only through the proxy, to allowlisted hosts: plain HTTP, HTTPS and ssh tunnels; refused requests listed after the run.
+- Exposed ports with `--port` or `ports:`.
+- Claude Code in the sandbox linked to the VS Code window of the folder (`claude: ide: true`).
+- A warning and a summary of everything the sandbox can reach, before every run.
+
 ## Requirements and installation
 
 - Linux with unprivileged user namespaces.
