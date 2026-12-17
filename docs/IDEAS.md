@@ -1,7 +1,7 @@
 # Ideas
 
 - Remove the `claude: ide` relay link if the VS Code-in-the-sandbox spike works.
-- `wayland: true` profile setting: socket checked before the run, no hard-coded uid, private 0700 `/run/user/<uid>`, a `Wayland:` summary line.
+- `wayland: true` profile setting: socket checked before the run, private 0700 `/run/user/<uid>`, a `Wayland:` summary line.
 - Credential injection by the proxy: secrets stored on the host, bound to hosts by one rule list shared with the allowlist.
 - Claude Code with a long-lived `claude setup-token` token swapped in by the proxy, so no credentials are mounted.
 - `~/.claude` support through nested modes and `hide` (e.g. settings and hooks `ro`, `.credentials.json` hidden, `projects` `rw`).
