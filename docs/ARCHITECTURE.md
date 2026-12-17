@@ -70,3 +70,4 @@ Third-party modules are limited to `go.yaml.in/yaml/v3`, `golang.org/x/term` and
 - **Race detector in CI only:** ThreadSanitizer does not start on the arm64 development machine.
 - **No messages during a run; refusals listed after it, escaped and capped at 100:** live output would garble agent TUIs.
 - **The editor runs without a shell on a private 0600 copy:** the profile changes only on a valid save, written by `rename` or `link`; a profile changed meanwhile is a conflict.
+- **GUI programs through a mounted Wayland socket, with no code of their own:** the starter mounts `/run/user/${masen.UserID}/${masen.WaylandDisplay}` `ro`; `${masen.WaylandDisplay}` is never empty and never a path, so it can't widen the mount; X11, D-Bus and portals are not passed.
