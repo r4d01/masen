@@ -1,7 +1,10 @@
 package menu
 
 import (
+	"bufio"
 	"fmt"
+	"io"
+	"os/exec"
 	"reflect"
 	"syscall"
 
@@ -210,8 +213,8 @@ func TestLoneEscCancelsAfterTheWait(t *testing.T) {
 	}
 }
 
-func TestWakeCancelsWhileIdle(t *testing.T) {
-	if _, _, err := runKeys(t, items, 0, 0, true); !errors.Is(err, ErrCancelled) {
+func TestWakeEndsTheMenuWhileIdle(t *testing.T) {
+	if _, _, err := runKeys(t, items, 0, 0, true); !errors.Is(err, errWoken) {
 		t.Fatalf("err = %v", err)
 	}
 }
@@ -219,7 +222,7 @@ func TestWakeCancelsWhileIdle(t *testing.T) {
 // openPty returns a pseudo-terminal pair of the given size.
 func openPty(t *testing.T, rows, cols uint16) (master, slave *os.File) {
 	t.Helper()
-	fd, err := unix.Open("/dev/ptmx", unix.O_RDWR|unix.O_NOCTTY, 0)
+	fd, err := unix.Open("/dev/ptmx", unix.O_RDWR|unix.O_NOCTTY|unix.O_CLOEXEC, 0)
 	if err != nil {
 		t.Skipf("no pseudo-terminal: %v", err)
 	}
@@ -231,7 +234,7 @@ func openPty(t *testing.T, rows, cols uint16) (master, slave *os.File) {
 	if err := unix.IoctlSetPointerInt(fd, unix.TIOCSPTLCK, 0); err != nil {
 		t.Fatal(err)
 	}
-	slave, err = os.OpenFile(fmt.Sprintf("/dev/pts/%d", n), os.O_RDWR|syscall.O_NOCTTY, 0)
+	slave, err = os.OpenFile(fmt.Sprintf("/dev/pts/%d", n), os.O_RDWR|syscall.O_NOCTTY|syscall.O_CLOEXEC, 0)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -263,5 +266,133 @@ func TestHeightBoundary(t *testing.T) {
 		if !reflect.DeepEqual(before, after) {
 			t.Errorf("height %d: terminal settings changed", tc.height)
 		}
+	}
+}
+
+// TestHelperChoose is the program the terminal tests start. It shows the menu
+// on its stdin and stderr, prints how it ended, then reads one byte of stdin
+// to show that the menu left none behind.
+func TestHelperChoose(t *testing.T) {
+	if os.Getenv("MENU_HELPER") == "" {
+		t.Skip("only runs as a subprocess of the terminal tests")
+	}
+	i, err := Choose(os.Stdin, os.Stderr, items)
+	var intr Interrupted
+	switch {
+	case errors.As(err, &intr):
+		fmt.Printf("interrupted %v\n", intr.Signal)
+	case errors.Is(err, ErrCancelled):
+		fmt.Println("cancelled")
+	case err != nil:
+		fmt.Println("error", err)
+	default:
+		fmt.Println("chose", i)
+	}
+	b := make([]byte, 1)
+	os.Stdin.Read(b)
+	fmt.Printf("next byte %q\n", b)
+}
+
+// lines sends the lines a process prints on a pipe to a channel.
+func lines(r io.Reader) <-chan string {
+	ch := make(chan string, 16)
+	go func() {
+		defer close(ch)
+		sc := bufio.NewScanner(r)
+		for sc.Scan() {
+			ch <- sc.Text()
+		}
+	}()
+	return ch
+}
+
+func nextLine(t *testing.T, ch <-chan string) string {
+	t.Helper()
+	select {
+	case l, ok := <-ch:
+		if !ok {
+			t.Fatal("the menu process ended without the line")
+		}
+		return l
+	case <-time.After(10 * time.Second):
+		t.Fatal("timeout waiting for the menu process")
+	}
+	return ""
+}
+
+// TestTerminalIsGivenBack starts the menu in a subprocess on a pseudo-terminal
+// and ends it in each way. The terminal settings must be the same afterwards,
+// the way of ending must be reported, and the menu must not have read the byte
+// typed after it.
+func TestTerminalIsGivenBack(t *testing.T) {
+	for _, tc := range []struct {
+		name string
+		end  func(master *os.File, p *os.Process)
+		want string
+	}{
+		{"enter", func(m *os.File, _ *os.Process) { m.WriteString(down + enter) }, "chose 1"},
+		{"esc", func(m *os.File, _ *os.Process) { m.WriteString("\x1b") }, "cancelled"},
+		{"ctrl-c", func(m *os.File, _ *os.Process) { m.WriteString("\x03") }, "cancelled"},
+		{"eof", func(m *os.File, _ *os.Process) { m.Close() }, "cancelled"},
+		{"TERM", func(_ *os.File, p *os.Process) { p.Signal(syscall.SIGTERM) }, "interrupted terminated"},
+		{"HUP", func(_ *os.File, p *os.Process) { p.Signal(syscall.SIGHUP) }, "interrupted hangup"},
+		{"INT", func(_ *os.File, p *os.Process) { p.Signal(syscall.SIGINT) }, "interrupted interrupt"},
+		{"QUIT", func(_ *os.File, p *os.Process) { p.Signal(syscall.SIGQUIT) }, "interrupted quit"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			master, slave := openPty(t, 24, 80)
+			before, err := term.GetState(int(slave.Fd()))
+			if err != nil {
+				t.Fatal(err)
+			}
+			cmd := exec.Command(os.Args[0], "-test.run=^TestHelperChoose$")
+			cmd.Env = append(os.Environ(), "MENU_HELPER=1")
+			cmd.Stdin, cmd.Stderr = slave, slave
+			stdout, err := cmd.StdoutPipe()
+			if err != nil {
+				t.Fatal(err)
+			}
+			if err := cmd.Start(); err != nil {
+				t.Fatal(err)
+			}
+			t.Cleanup(func() { cmd.Process.Kill(); cmd.Wait() })
+			results := lines(stdout)
+			// The footer is drawn after the signals are subscribed and the
+			// terminal is raw, so the ending is sent to a ready menu.
+			seen := make(chan struct{})
+			go func() {
+				defer close(seen)
+				var got []byte
+				buf := make([]byte, 256)
+				for !strings.Contains(string(got), "changes the list") {
+					n, err := master.Read(buf)
+					if err != nil {
+						return
+					}
+					got = append(got, buf[:n]...)
+				}
+				seen <- struct{}{}
+			}()
+			select {
+			case <-seen:
+			case <-time.After(10 * time.Second):
+				t.Fatal("the menu was not drawn")
+			}
+			tc.end(master, cmd.Process)
+			if got := nextLine(t, results); got != tc.want {
+				t.Fatalf("menu ended with %q, want %q", got, tc.want)
+			}
+			if tc.name == "eof" {
+				return // the terminal is gone: nothing to restore or type
+			}
+			after, _ := term.GetState(int(slave.Fd()))
+			if !reflect.DeepEqual(before, after) {
+				t.Error("terminal settings changed")
+			}
+			master.WriteString("Z\n")
+			if got := nextLine(t, results); got != `next byte "Z"` {
+				t.Errorf("the byte after the menu was %s", got)
+			}
+		})
 	}
 }

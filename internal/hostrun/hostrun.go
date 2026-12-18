@@ -8,7 +8,9 @@ import (
 	"fmt"
 	"io"
 	"os"
+	"os/signal"
 	"path/filepath"
+	"syscall"
 
 	"golang.org/x/term"
 
@@ -32,6 +34,7 @@ type deps struct {
 	stderrIsTerminal bool
 	chooseEntry      func([]menu.Item) (int, error)
 	stdout, stderr   io.Writer
+	endBySignal      func(os.Signal)
 	run              func(runConfig) int
 	edit             func(editConfig) int
 	importProfile    func(editConfig, string) int
@@ -59,10 +62,26 @@ func Main(args []string) int {
 		},
 		stdout:        os.Stdout,
 		stderr:        os.Stderr,
+		endBySignal:   endBySignal,
 		run:           run,
 		edit:          edit,
 		importProfile: importProfile,
 	})
+}
+
+// endBySignal gives sig its default action and sends it to this process, so
+// that the parent sees masen end by that signal. It does not return when the
+// signal ends the process. SIGQUIT is not sent: the Go runtime would answer
+// it with a stack dump and exit code 2, so it returns and masen exits 131.
+func endBySignal(sig os.Signal) {
+	if sig == syscall.SIGQUIT {
+		return
+	}
+	signal.Reset(sig)
+	if s, ok := sig.(syscall.Signal); ok {
+		syscall.Kill(os.Getpid(), s)
+	}
+	select {} // the signal is on its way; do not exit with another code
 }
 
 // failf prints a masen error line and returns the exit code 125. Callers
@@ -214,6 +233,11 @@ func chooseProgram(opts options, res profile.Result, d deps) ([]string, int) {
 		items[i] = menu.Item{Name: ep.Name, Description: ep.Description}
 	}
 	i, err := d.chooseEntry(items)
+	var interrupted menu.Interrupted
+	if errors.As(err, &interrupted) {
+		d.endBySignal(interrupted.Signal)
+		return nil, 128 + int(interrupted.Signal.(syscall.Signal)) // only when endBySignal returns
+	}
 	if errors.Is(err, menu.ErrCancelled) {
 		return nil, failf(d.stderr, "no entrypoint chosen")
 	}
