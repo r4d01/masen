@@ -29,10 +29,11 @@ type Mounts []Mount
 
 // Profile is a decoded and validated profile.
 type Profile struct {
-	Mounts Mounts   `yaml:"mounts"`
-	Ports  []string `yaml:"ports"`
-	Allow  []string `yaml:"allow"`
-	Env    []string `yaml:"env"`
+	Mounts      Mounts      `yaml:"mounts"`
+	Ports       []string    `yaml:"ports"`
+	Allow       []string    `yaml:"allow"`
+	Env         []string    `yaml:"env"`
+	Entrypoints Entrypoints `yaml:"entrypoints"`
 }
 
 var envNameRE = regexp.MustCompile(`^[A-Za-z_][A-Za-z0-9_]*$`)
