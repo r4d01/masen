@@ -14,3 +14,7 @@
   runs the only one, or shows a menu to pick one (Up/Down, Enter, Esc cancels).
   `masen --entrypoint NAME` runs one by name. The starter template comes with
   `claude` and `vscode` entrypoints.
+- The entrypoint menu always gives the terminal back, also when masen gets
+  SIGTERM or SIGHUP (masen then ends by that signal), and arrow keys work on slow
+  connections. Its footer names the keys, long names are cut to the screen width,
+  and a list taller than the screen is refused with a hint to use `--entrypoint`.
