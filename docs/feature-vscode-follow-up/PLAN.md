@@ -22,7 +22,7 @@ With the starter template, Claude Code in the sandbox keeps saying "auto update 
 ## Tasks
 
 ### 01-starter-quiet
-- **Status:** to do
+- **Status:** done
 - **Goal:** `DISABLE_AUTOUPDATER=1` in the start commands and `/usr/bin/xdg-open: hide`, as in Design.
 - **Touches:** templates/starter.yaml.tmpl, internal/profile/ (starter test), README.md
 - **Depends on:** none
