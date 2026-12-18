@@ -530,10 +530,10 @@ func TestEntrypointSingleRunsDirectly(t *testing.T) {
 
 func TestEntrypointNone(t *testing.T) {
 	e := newEnv(t)
-	e.wantErr(t, e.main(), "masen: no program to run and no profile;", "masen --import", "usage: masen")
+	e.wantErr(t, e.main(), "masen: no program to run and no profile;", "masen --import <file or URL>", "usage: masen")
 	e = newEnv(t)
 	e.profile(t, "allow: [a.example]\n")
-	e.wantErr(t, e.main("--mount", "x"), "masen: no program to run and no entrypoint in the profile; `masen --edit` adds entrypoints", "usage: masen")
+	e.wantErr(t, e.main("--mount", "x"), "masen: no program to run and no entrypoint in the profile; give a program, or add entrypoints with masen --edit", "usage: masen")
 }
 
 func TestEntrypointMenu(t *testing.T) {

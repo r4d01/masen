@@ -112,6 +112,10 @@ func main(args []string, d deps) int {
 	if err != nil {
 		return fail(err)
 	}
+	bwrapPath, err := d.lookupBwrap()
+	if err != nil {
+		return fail(err)
+	}
 	program, code := chooseProgram(opts, res, d)
 	if program == nil {
 		return code
@@ -139,10 +143,6 @@ func main(args []string, d deps) int {
 
 	rw := rwPaths(cwd, sp)
 	if err := profile.CheckOverlap(home, cwd, rw); err != nil {
-		return fail(err)
-	}
-	bwrapPath, err := d.lookupBwrap()
-	if err != nil {
 		return fail(err)
 	}
 	if err := checkExecutable("bwrap", bwrapPath, cwd, rw); err != nil {
@@ -200,9 +200,9 @@ func chooseProgram(opts options, res profile.Result, d deps) ([]string, int) {
 	switch len(eps) {
 	case 0:
 		if res.Found {
-			return nil, usageError(d.stderr, errors.New("no program to run and no entrypoint in the profile; `masen --edit` adds entrypoints"))
+			return nil, usageError(d.stderr, errors.New("no program to run and no entrypoint in the profile; give a program, or add entrypoints with masen --edit"))
 		}
-		return nil, usageError(d.stderr, errors.New("no program to run and no profile; `masen --import FILE.yaml.tmpl|https://URL.yaml.tmpl` creates one with entrypoints"))
+		return nil, usageError(d.stderr, errors.New("no program to run and no profile; give a program, or create a profile with masen --import <file or URL>"))
 	case 1:
 		return eps[0].Command, 0
 	}
