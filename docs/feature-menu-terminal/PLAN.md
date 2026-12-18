@@ -38,7 +38,7 @@ The entrypoint menu can leave the terminal in raw mode after SIGTERM or SIGHUP, 
 - **Done when:** tests cover wide names on narrow screens (no row wider than `width-1`) and the refusal message as the README quotes it.
 
 ### 03-signals
-- **Status:** to do
+- **Status:** done
 - **Goal:** subscribe before raw mode, return `Interrupted{Signal}`, and `hostrun` re-raises the signal.
 - **Touches:** internal/menu/, internal/hostrun/hostrun.go, README.md
 - **Depends on:** 02-layout

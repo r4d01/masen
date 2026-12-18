@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"io"
 	"os"
+	"os/signal"
 	"strings"
 	"time"
 
@@ -25,6 +26,17 @@ type Item struct {
 	Description string
 }
 
+// Interrupted is returned when a signal arrived while the menu was shown. The
+// menu has cleared itself and restored the terminal before it returns.
+type Interrupted struct {
+	Signal os.Signal
+}
+
+func (e Interrupted) Error() string { return "interrupted by " + e.Signal.String() }
+
+// errWoken is what run returns when a byte arrives on its wake pipe.
+var errWoken = errors.New("woken")
+
 // ErrDoesNotFit is returned, before the terminal changes mode, when the rows
 // and the footer are taller than the screen.
 var ErrDoesNotFit = errors.New("the entrypoint menu doesn't fit the terminal; use --entrypoint NAME or give a program")
@@ -33,7 +45,9 @@ const footer = "↑/↓ move · Enter run · Esc cancel · masen --edit changes 
 
 // Choose shows the menu on out, reads keys from in with the terminal in raw
 // mode and returns the index of the chosen item. Both files must be
-// terminals. The menu is cleared before Choose returns.
+// terminals. The menu is cleared before Choose returns. SIGINT, SIGTERM,
+// SIGHUP and SIGQUIT end the menu with Interrupted; Ctrl-C typed as a key
+// is a cancel.
 func Choose(in, out *os.File, items []Item) (int, error) {
 	width := 0 // no cutting and no height check when the size is unknown
 	if w, h, err := term.GetSize(int(out.Fd())); err == nil {
@@ -43,18 +57,41 @@ func Choose(in, out *os.File, items []Item) (int, error) {
 		}
 		width = w
 	}
-	state, err := term.MakeRaw(int(in.Fd()))
-	if err != nil {
-		return 0, err
-	}
-	defer term.Restore(int(in.Fd()), state)
 	wake, wakeW, err := os.Pipe()
 	if err != nil {
 		return 0, err
 	}
 	defer wake.Close()
 	defer wakeW.Close()
-	return run(in, wake, out, items, width)
+	// Subscribe before raw mode, so no signal can find the terminal raw
+	// and the default action running.
+	signals := make(chan os.Signal, 1)
+	signal.Notify(signals, unix.SIGINT, unix.SIGTERM, unix.SIGHUP, unix.SIGQUIT)
+	defer signal.Stop(signals)
+	got := make(chan os.Signal, 1) // filled before wake is written
+	stopped := make(chan struct{})
+	done := make(chan struct{})
+	go func() {
+		defer close(done)
+		select {
+		case sig := <-signals:
+			got <- sig
+			wakeW.Write([]byte{1})
+		case <-stopped:
+		}
+	}()
+	defer func() { close(stopped); <-done }() // runs before the pipe is closed
+
+	state, err := term.MakeRaw(int(in.Fd()))
+	if err != nil {
+		return 0, err
+	}
+	defer term.Restore(int(in.Fd()), state)
+	i, err := run(in, wake, out, items, width)
+	if errors.Is(err, errWoken) {
+		return 0, Interrupted{Signal: <-got}
+	}
+	return i, err
 }
 
 // escWait is how long a lone Esc waits for the rest of a key sequence.
@@ -62,7 +99,7 @@ const escWait = 50 * time.Millisecond
 
 // run is Choose without the terminal mode, so tests can script the keys. It
 // waits on in and on wake with poll and reads in only when it is readable, so
-// nothing is left reading in when run returns. A byte on wake cancels the menu.
+// nothing is left reading in when run returns. A byte on wake ends the menu with errWoken.
 func run(in, wake *os.File, out io.Writer, items []Item, width int) (int, error) {
 	if len(items) == 0 {
 		return 0, errors.New("menu: no items")
@@ -103,7 +140,7 @@ func run(in, wake *os.File, out io.Writer, items []Item, width int) (int, error)
 		}
 		switch {
 		case ready == waitWake:
-			return 0, ErrCancelled
+			return 0, errWoken
 		case ready == waitTimeout:
 			return 0, ErrCancelled // pending holds an unfinished Esc sequence
 		}
