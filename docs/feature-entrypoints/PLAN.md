@@ -18,7 +18,7 @@ Starting a program in the sandbox often needs a long command with fixed variable
 ## Tasks
 
 ### 01-profile
-- **Status:** to do
+- **Status:** done
 - **Goal:** The `entrypoints:` list in the profile, checked (name rules, unique names, non-empty `command`, line numbers) at run time and on `--edit`/`--import` save.
 - **Touches:** internal/profile/, README.md (Profiles)
 - **Depends on:** none

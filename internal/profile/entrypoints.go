@@ -50,24 +50,13 @@ func decodeEntrypoint(n *yaml.Node) (Entrypoint, error) {
 	if n.Kind != yaml.MappingNode {
 		return ep, fmt.Errorf("line %d: an entrypoint must be a mapping with name, command and optional description", n.Line)
 	}
-	var hasName, hasCommand, hasDesc bool
+	seen := map[string]bool{}
 	for i := 0; i+1 < len(n.Content); i += 2 {
 		k, v := n.Content[i], n.Content[i+1]
-		var dup *bool
-		switch k.Value {
-		case "name":
-			dup = &hasName
-		case "command":
-			dup = &hasCommand
-		case "description":
-			dup = &hasDesc
-		default:
-			return ep, fmt.Errorf("line %d: field %q not allowed in an entrypoint (use name, command, description)", k.Line, k.Value)
-		}
-		if *dup {
+		if seen[k.Value] {
 			return ep, fmt.Errorf("line %d: entrypoint field %q is given twice", k.Line, k.Value)
 		}
-		*dup = true
+		seen[k.Value] = true
 		switch k.Value {
 		case "name":
 			if !isPlainString(v) || !entrypointNameRE.MatchString(v.Value) {
@@ -89,12 +78,14 @@ func decodeEntrypoint(n *yaml.Node) (Entrypoint, error) {
 				}
 				ep.Command = append(ep.Command, w.Value)
 			}
+		default:
+			return ep, fmt.Errorf("line %d: field %q not allowed in an entrypoint (use name, command, description)", k.Line, k.Value)
 		}
 	}
 	switch {
-	case !hasName:
+	case !seen["name"]:
 		return ep, fmt.Errorf("line %d: entrypoint needs a name", n.Line)
-	case !hasCommand:
+	case !seen["command"]:
 		return ep, fmt.Errorf("line %d: entrypoint %q needs a command", n.Line, ep.Name)
 	}
 	return ep, nil
