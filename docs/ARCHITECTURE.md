@@ -3,7 +3,7 @@
 ## Overview
 masen is one static Go binary that runs a program inside a bubblewrap (`bwrap`) sandbox. The binary has three roles:
 
-1. **Host side** (`masen [--mount PATH[:mode]]... [--port ENTRY]... [--entrypoint NAME | <binary> [args...]]`): loads and checks the current folder's profile (or uses the defaults), chooses what to run (the given program, the named entrypoint, the only entrypoint, or the one picked in the menu), resolves mounts and ports, opens the host ports, prints the warning and summary to stderr, starts the proxy and the port forwarder in-process, relays the terminal through a pseudo-terminal, runs `bwrap`, forwards signals and exits with the program's exit code. The same role runs `--import` and `--edit`, which only edit profiles.
+1. **Host side** (`masen [--mount PATH[:mode]]... [--port ENTRY]... [--entrypoint NAME | <binary> [args...]]`): loads and checks the current folder's profile (or uses the defaults), chooses what to run (the given program, the named entrypoint, the only entrypoint, or the one picked in the menu), resolves mounts and ports, opens the host ports, prints the warning and summary to stderr, starts the proxy and the port forwarder in-process, relays the terminal through a pseudo-terminal, runs `bwrap`, forwards signals and exits with the program's exit code. The same role runs `--import` and `--edit`, which only edit profiles and save one only if a run would accept its content.
 2. **Sandbox init** (`/run/masen/masen __init`): the sandbox's first process. It takes the pseudo-terminal as controlling terminal, runs the relay on `127.0.0.1:3128` that hands every connection to the host proxy, and connects inbound port connections to the program's loopback port.
 3. **SSH connect helper** (`/run/masen/masen __connect HOST PORT`): the `ProxyCommand` of the generated in-memory `/etc/ssh/ssh_config`; it opens a `CONNECT` tunnel through the relay.
 
@@ -31,8 +31,8 @@ Third-party modules are limited to `go.yaml.in/yaml/v3`, `golang.org/x/term` and
 ## Components
 - `cmd/masen`: the only `main` package; dispatches to the three roles.
 - `internal/hostrun`: host-side CLI: flags, refusals, choosing what to run, orchestration of a run, and the `--import`/`--edit` editing session.
-- `internal/profile`: locates, checks (owner, mode, links, size) and strictly decodes profiles; expands import variables.
-- `internal/spec`: pure logic turning profile data, `--mount`, `--port` and the current folder into a checked sandbox spec.
+- `internal/profile`: locates, checks (owner, mode, links, size), strictly decodes (YAML shape, order, duplicates, line numbers) and saves profiles; expands import variables. Value rules come from `spec`.
+- `internal/spec`: pure logic turning profile data, `--mount`, `--port` and the current folder into a checked sandbox spec; the only owner of mount, port, allow and env value rules. Save and run share its path expansion, refusal and duplicate checks; only checks that need the host's files (existence, symlinks, device types, writable sources, executables) wait for the run.
 - `internal/bwrap`: turns a spec into bubblewrap's arguments.
 - `internal/summary`: the warning, the per-run summary and the refusals list after the run.
 - `internal/control`: the channel between host and `__init`, with descriptor passing and a 256-connection cap.
@@ -40,11 +40,13 @@ Third-party modules are limited to `go.yaml.in/yaml/v3`, `golang.org/x/term` and
 - `internal/forward`: opens exposed host ports and hands each connection into the sandbox.
 - `internal/pipe`: joins two connections with half-close.
 - `internal/term`: pseudo-terminal relay on the host side.
-- `internal/menu`: the entrypoint menu: draws the rows on stderr, reads keys from stdin in raw mode, clears itself and returns the choice or a cancel.
+- `internal/menu`: the entrypoint menu: draws the rows on stderr, reads keys from stdin in raw mode (escape sequences decoded across reads), clears itself and returns the choice or a cancel. Signals are taken before raw mode; on a signal it clears, restores the terminal and leaves no reader on stdin.
 - `internal/source`: reads an import template from a file or an `https://` URL.
 - `internal/sandboxinit`: the `__init` role.
 - `internal/connect`: the `__connect` role.
-- `templates/starter.yaml.tmpl`: the starter template (Claude, VS Code, Git, GitHub CLI); a test keeps it equal to the README examples.
+- `templates/starter.yaml.tmpl`: the complete, advanced starter (Claude, VS Code, Git, GitHub CLI); tests check its expanded result, not prose or comment order.
+- `README.md`: a short quick start with one minimal, credential-free template. The user manual lives in `manual/`, one page per topic (profiles, mounts, ports, network, entrypoints, import and edit, exit codes and errors, threat model, recipes), apart from the agent files in `docs/`; tests parse their examples.
+- `Makefile`: `build` uses the static release flags; `test` runs unit tests without `-race`.
 
 ## Test commands
 | Scope | Command |
@@ -57,7 +59,7 @@ Third-party modules are limited to `go.yaml.in/yaml/v3`, `golang.org/x/term` and
 | Race (CI only) | `CGO_ENABLED=1 go test -race -tags integration ./...` |
 | Cross-build | `CGO_ENABLED=0 GOOS=linux GOARCH=amd64 go build -trimpath -o /dev/null ./cmd/masen && CGO_ENABLED=0 GOOS=linux GOARCH=arm64 go build -trimpath -o /dev/null ./cmd/masen` |
 
-`TestRefOwnership` skips without root; `overlay` tests skip on older bubblewrap. Asynchronous state is waited for, never sampled: wait for a condition with a deadline, read a copier's output only after it has finished, and check a negative only after a synchronisation point. Concurrent packages run their integration tests locally with `-count=20`.
+`TestRefOwnership` skips without root; `overlay` tests skip on older bubblewrap. Tests use a temporary home and project and never bind a fixed host port. Asynchronous state is waited for, never sampled: wait for a condition with a deadline, read a copier's output only after it has finished, and check a negative only after a synchronisation point. Concurrent packages run their integration tests locally with `-count=20`.
 
 ## Decisions
 - **Proxy reached by passing a `socketpair` descriptor, not a socket file or pasta:** no file is created on the host and no network stack enters the sandbox.
@@ -65,10 +67,11 @@ Third-party modules are limited to `go.yaml.in/yaml/v3`, `golang.org/x/term` and
 - **Pseudo-terminal relay on top of `--new-session`:** `--new-session` alone breaks `/dev/tty`, password prompts and job control; the relay keeps `TIOCSTI` inside the sandbox.
 - **Generated in-memory `ssh_config` with `ProxyCommand`, host `Include` lines dropped:** covers ssh, scp, rsync and git over SSH alike without touching host files.
 - **Allowlist checked before any name resolution, exact names only:** unlisted names never reach DNS; wildcards would widen access silently.
-- **Packages connect only through `hostrun`:** `spec`, `summary` and `proxy` have their own input types, so each is tested alone.
+- **`spec` is the shared core, everything else connects through `hostrun`:** `spec` imports no masen package; `profile`, `bwrap`, `summary`, `proxy` and `forward` may import it, `menu` only `summary` for escaping; so each is tested alone and every rule has one implementation.
 - **Keep the `go 1.24.0` floor:** govulncheck fails only when masen calls a vulnerable symbol; then the module or Go is bumped, even past the floor. Module-only findings (e.g. GO-2026-5024 in x/sys v0.41.0) are accepted.
 - **Race detector in CI only:** ThreadSanitizer does not start on the arm64 development machine.
 - **No messages during a run; refusals listed after it, escaped and capped at 100:** live output would garble agent TUIs.
 - **The editor runs without a shell on a private 0600 copy:** the profile changes only on a valid save, written by `rename` or `link`; a profile changed meanwhile is a conflict.
 - **GUI programs through a mounted Wayland socket, with no code of their own:** the starter mounts `/run/user/${masen.UserID}/${masen.WaylandDisplay}` `ro`; `${masen.WaylandDisplay}` is never empty and never a path, so it can't widen the mount; X11, D-Bus and portals are not passed.
 - **Hand-written entrypoint menu on `golang.org/x/term` raw mode, no TUI library:** one list and five keys don't justify another module.
+- **A saved profile is accepted by the next run unless the host changed:** save runs every check that needs only the profile, home and project folder; host lookups wait for the run so a profile can be written before its tools are installed.
