@@ -1,8 +1,14 @@
 package menu
 
 import (
+	"fmt"
+	"reflect"
+	"syscall"
+
 	"bytes"
 	"errors"
+	"golang.org/x/sys/unix"
+	"golang.org/x/term"
 	"os"
 	"strings"
 	"testing"
@@ -93,7 +99,7 @@ func TestDrawing(t *testing.T) {
 	for _, want := range []string{
 		"[x] claude  Claude Code\r\n",
 		"[ ] vscode\r\n",
-		"run `masen --edit` to edit the entrypoints.\r\n",
+		"↑/↓ move · Enter run · Esc cancel · masen --edit changes the list\r\n",
 	} {
 		if !strings.Contains(first, want) {
 			t.Errorf("first drawing lacks %q:\n%q", want, first)
@@ -135,20 +141,43 @@ func TestNoItems(t *testing.T) {
 }
 
 func TestRowsAreCutToTheWidth(t *testing.T) {
-	long := []Item{{Name: "claude", Description: strings.Repeat("é", 100)}, {Name: "b"}}
-	_, drawing, err := runKeys(t, long, 20, 0, false, enter)
+	long := []Item{
+		{Name: "claude", Description: strings.Repeat("é", 100)},
+		{Name: "日本語日本語日本語日本語日本語"},
+		{Name: "ascii", Description: strings.Repeat("x", 100)},
+	}
+	for _, width := range []int{1, 2, 5, 20, 21} {
+		_, drawing, err := runKeys(t, long, width, 0, false, enter)
+		if err != nil {
+			t.Fatal(err)
+		}
+		drawing = drawing[:strings.Index(drawing, "\x1b[4A")]
+		for _, line := range strings.Split(drawing, "\r\n") {
+			line = strings.TrimPrefix(line, "\r\x1b[K")
+			cols := 0
+			for _, r := range line {
+				cols += runeColumns(r)
+			}
+			if cols > max(width-1, 0) {
+				t.Errorf("width %d: line of %d columns: %q", width, cols, line)
+			}
+		}
+	}
+	_, drawing, _ := runKeys(t, long, 20, 0, false, enter)
+	if !strings.Contains(drawing, "[x] claude  ééé\r\n") {
+		t.Errorf("row not cut by columns: %q", drawing)
+	}
+}
+
+func TestRefusalIsQuotedInTheReadme(t *testing.T) {
+	readme, err := os.ReadFile("../../README.md")
 	if err != nil {
 		t.Fatal(err)
 	}
-	drawing = drawing[:strings.Index(drawing, "\x1b[3A")]
-	for _, line := range strings.Split(drawing, "\r\n") {
-		line = strings.TrimPrefix(line, "\r\x1b[K")
-		if n := len([]rune(line)); n > 19 {
-			t.Errorf("line of %d runes exceeds the width: %q", n, line)
+	for _, want := range []string{"masen: " + ErrDoesNotFit.Error(), footer} {
+		if !strings.Contains(string(readme), want) {
+			t.Errorf("README does not quote %q", want)
 		}
-	}
-	if !strings.Contains(drawing, "[x] claude  ééé") {
-		t.Errorf("row not cut by runes: %q", drawing)
 	}
 }
 
@@ -184,5 +213,55 @@ func TestLoneEscCancelsAfterTheWait(t *testing.T) {
 func TestWakeCancelsWhileIdle(t *testing.T) {
 	if _, _, err := runKeys(t, items, 0, 0, true); !errors.Is(err, ErrCancelled) {
 		t.Fatalf("err = %v", err)
+	}
+}
+
+// openPty returns a pseudo-terminal pair of the given size.
+func openPty(t *testing.T, rows, cols uint16) (master, slave *os.File) {
+	t.Helper()
+	fd, err := unix.Open("/dev/ptmx", unix.O_RDWR|unix.O_NOCTTY, 0)
+	if err != nil {
+		t.Skipf("no pseudo-terminal: %v", err)
+	}
+	master = os.NewFile(uintptr(fd), "ptmx")
+	n, err := unix.IoctlGetInt(fd, unix.TIOCGPTN)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := unix.IoctlSetPointerInt(fd, unix.TIOCSPTLCK, 0); err != nil {
+		t.Fatal(err)
+	}
+	slave, err = os.OpenFile(fmt.Sprintf("/dev/pts/%d", n), os.O_RDWR|syscall.O_NOCTTY, 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { master.Close(); slave.Close() })
+	ws := &unix.Winsize{Row: rows, Col: cols}
+	if err := unix.IoctlSetWinsize(int(slave.Fd()), unix.TIOCSWINSZ, ws); err != nil {
+		t.Fatal(err)
+	}
+	return master, slave
+}
+
+func TestHeightBoundary(t *testing.T) {
+	// Three rows and the footer are four lines, which need a screen of five.
+	for _, tc := range []struct {
+		height uint16
+		fits   bool
+	}{{4, false}, {5, true}} {
+		master, slave := openPty(t, tc.height, 80)
+		before, err := term.GetState(int(slave.Fd()))
+		if err != nil {
+			t.Fatal(err)
+		}
+		master.WriteString(enter) // lets a menu that was wrongly shown return
+		_, err = Choose(slave, slave, items)
+		if got := errors.Is(err, ErrDoesNotFit); got == tc.fits {
+			t.Errorf("height %d: err = %v, fits = %v", tc.height, err, tc.fits)
+		}
+		after, _ := term.GetState(int(slave.Fd()))
+		if !reflect.DeepEqual(before, after) {
+			t.Errorf("height %d: terminal settings changed", tc.height)
+		}
 	}
 }

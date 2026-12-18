@@ -25,21 +25,29 @@ type Item struct {
 	Description string
 }
 
-const footer = "run `masen --edit` to edit the entrypoints."
+// ErrDoesNotFit is returned, before the terminal changes mode, when the rows
+// and the footer are taller than the screen.
+var ErrDoesNotFit = errors.New("the entrypoint menu doesn't fit the terminal; use --entrypoint NAME or give a program")
+
+const footer = "↑/↓ move · Enter run · Esc cancel · masen --edit changes the list"
 
 // Choose shows the menu on out, reads keys from in with the terminal in raw
 // mode and returns the index of the chosen item. Both files must be
 // terminals. The menu is cleared before Choose returns.
 func Choose(in, out *os.File, items []Item) (int, error) {
+	width := 0 // no cutting and no height check when the size is unknown
+	if w, h, err := term.GetSize(int(out.Fd())); err == nil {
+		// Every line ends in a newline, so the footer's must not scroll the screen.
+		if len(items)+1 > h-1 {
+			return 0, ErrDoesNotFit
+		}
+		width = w
+	}
 	state, err := term.MakeRaw(int(in.Fd()))
 	if err != nil {
 		return 0, err
 	}
 	defer term.Restore(int(in.Fd()), state)
-	width := 0 // no cutting when the size is unknown
-	if w, _, err := term.GetSize(int(out.Fd())); err == nil {
-		width = w
-	}
 	wake, wakeW, err := os.Pipe()
 	if err != nil {
 		return 0, err
@@ -187,16 +195,29 @@ func waitReadable(in, wake *os.File, timeout int) (waitResult, error) {
 	}
 }
 
-// cut shortens s to at most width-1 runes (0 means no limit), so that every
-// row takes exactly one screen line and the cursor moves back by row count.
+// cut shortens s to at most width-1 columns (0 means no limit), so that every
+// row takes exactly one screen line and the cursor moves back by row count. An
+// ASCII character takes one column and any other character two, so wide
+// characters are never under-counted.
 func cut(s string, width int) string {
 	if width <= 0 {
 		return s
 	}
-	if r := []rune(s); len(r) > width-1 {
-		return string(r[:max(width-1, 0)])
+	cols := 0
+	for i, r := range s {
+		cols += runeColumns(r)
+		if cols > width-1 {
+			return s[:i]
+		}
 	}
 	return s
+}
+
+func runeColumns(r rune) int {
+	if r < 0x80 {
+		return 1
+	}
+	return 2
 }
 
 // draw writes the rows and the footer. With redraw it first moves the cursor
