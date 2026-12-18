@@ -30,7 +30,7 @@ The entrypoint menu can leave the terminal in raw mode after SIGTERM or SIGHUP, 
 - **Done when:** a chunked-reader test passes for Esc then `[B` 15 ms later (moves down), a lone Esc (cancels), `ESC O B`, Enter, Ctrl-C and EOF.
 
 ### 02-layout
-- **Status:** to do
+- **Status:** done
 - **Goal:** the new footer, two-column cutting for non-ASCII characters, and the height refusal with its 125 message.
 - **Touches:** internal/menu/, internal/hostrun/hostrun.go, README.md
 - **Depends on:** 01-input

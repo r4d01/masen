@@ -243,18 +243,25 @@ func openPty(t *testing.T, rows, cols uint16) (master, slave *os.File) {
 	return master, slave
 }
 
-func TestRefusesWhenTallerThanTheScreen(t *testing.T) {
-	_, slave := openPty(t, 3, 80) // three rows and the footer need four lines
-	before, err := term.GetState(int(slave.Fd()))
-	if err != nil {
-		t.Fatal(err)
-	}
-	_, err = Choose(slave, slave, items)
-	if !errors.Is(err, ErrDoesNotFit) {
-		t.Fatalf("err = %v, want ErrDoesNotFit", err)
-	}
-	after, _ := term.GetState(int(slave.Fd()))
-	if !reflect.DeepEqual(before, after) {
-		t.Error("terminal settings changed")
+func TestHeightBoundary(t *testing.T) {
+	// Three rows and the footer are four lines, which need a screen of five.
+	for _, tc := range []struct {
+		height uint16
+		fits   bool
+	}{{4, false}, {5, true}} {
+		master, slave := openPty(t, tc.height, 80)
+		before, err := term.GetState(int(slave.Fd()))
+		if err != nil {
+			t.Fatal(err)
+		}
+		master.WriteString(enter) // lets a menu that was wrongly shown return
+		_, err = Choose(slave, slave, items)
+		if got := errors.Is(err, ErrDoesNotFit); got == tc.fits {
+			t.Errorf("height %d: err = %v, fits = %v", tc.height, err, tc.fits)
+		}
+		after, _ := term.GetState(int(slave.Fd()))
+		if !reflect.DeepEqual(before, after) {
+			t.Errorf("height %d: terminal settings changed", tc.height)
+		}
 	}
 }

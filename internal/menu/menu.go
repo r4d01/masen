@@ -37,7 +37,8 @@ const footer = "↑/↓ move · Enter run · Esc cancel · masen --edit changes 
 func Choose(in, out *os.File, items []Item) (int, error) {
 	width := 0 // no cutting and no height check when the size is unknown
 	if w, h, err := term.GetSize(int(out.Fd())); err == nil {
-		if len(items)+1 > h {
+		// Every line ends in a newline, so the footer's must not scroll the screen.
+		if len(items)+1 > h-1 {
 			return 0, ErrDoesNotFit
 		}
 		width = w
