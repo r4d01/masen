@@ -10,3 +10,7 @@
   `${masen.UserID}` and `${masen.WaylandDisplay}`.
 - The starter template's start commands turn off Claude Code's updater inside the
   sandbox, and a link clicked inside no longer starts a browser there.
+- Entrypoints: a profile can list commands under `entrypoints:`. Plain `masen`
+  runs the only one, or shows a menu to pick one (Up/Down, Enter, Esc cancels).
+  `masen --entrypoint NAME` runs one by name. The starter template comes with
+  `claude` and `vscode` entrypoints.
