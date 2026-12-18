@@ -583,3 +583,11 @@ func TestProgramIgnoresEntrypoints(t *testing.T) {
 		t.Errorf("ran %q", got)
 	}
 }
+
+func TestEntrypointMenuDoesNotFit(t *testing.T) {
+	e := newEnv(t)
+	e.profile(t, twoEntrypoints)
+	e.d.stdinIsTerminal, e.d.stderrIsTerminal = true, true
+	e.d.chooseEntry = func([]menu.Item) (int, error) { return 0, menu.ErrDoesNotFit }
+	e.wantErr(t, e.main(), "masen: the entrypoint menu doesn't fit the terminal; use --entrypoint NAME or give a program")
+}
