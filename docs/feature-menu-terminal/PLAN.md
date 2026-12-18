@@ -46,7 +46,7 @@ The entrypoint menu can leave the terminal in raw mode after SIGTERM or SIGHUP, 
 - **Done when:** a subprocess on a pseudo-terminal shows the same terminal settings before and after Enter, Esc, Ctrl-C, EOF, TERM and HUP; TERM and HUP end masen by that signal; nothing reads stdin afterwards.
 
 ### 04-run-cleanup
-- **Status:** to do
+- **Status:** done
 - **Goal:** the `run.go` items from Design.
 - **Touches:** internal/hostrun/run.go
 - **Depends on:** none
