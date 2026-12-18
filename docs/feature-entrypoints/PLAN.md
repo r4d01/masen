@@ -1,7 +1,7 @@
 # Entrypoints
 
 ## Why
-Starting a program in the sandbox often needs a long command with fixed variables and flags (VS Code on Wayland, Claude without its updater). Entrypoints keep these commands in the host-side profile. Plain `masen` then starts one of them from a menu, or directly when there is only one, and `MASEN_ENTRYPOINT` picks one in scripts. `masen PROGRAM [ARGS...]` works as before.
+Starting a program in the sandbox often needs a long command with fixed variables and flags (VS Code on Wayland, Claude without its updater). Entrypoints keep these commands in the host-side profile. Plain `masen` then starts one of them from a menu, or directly when there is only one, and `masen --entrypoint NAME` picks one by name. `masen PROGRAM [ARGS...]` works as before.
 
 ## Design
 - **Profile:** optional `entrypoints:` list. Each entry has `name` (required, unique, letters, digits, `.`, `_`, `-`), `command` (required, non-empty list of strings, run without a shell exactly like `masen PROGRAM ARGS...`) and `description` (optional). Errors are profile errors (125) with the line number, checked at run time and on `--edit`/`--import` save. No `env:` map on entrypoints: fixed variables go into the command (`[env, DISABLE_AUTOUPDATER=1, claude]`), so the profile still holds no values.
