@@ -157,15 +157,15 @@ func TestStarterTemplateRules(t *testing.T) {
 		}
 		if strings.HasPrefix(trimmed, "#") {
 			if section == "mounts" {
-				for _, name := range []string{"Claude (", "VS Code (", "Git (", "GitHub CLI ("} {
-					if strings.HasPrefix(trimmed, "# "+name) {
-						parts = append(parts, strings.TrimSuffix(name, " ("))
+				for _, name := range []string{"Claude", "VS Code", "Git", "GitHub CLI"} {
+					if trimmed == "# "+name || strings.HasPrefix(trimmed, "# "+name+" (") {
+						parts = append(parts, name)
 					}
 				}
 			}
 			continue
 		}
-		if section != "entrypoints" && !strings.Contains(line, " # ") {
+		if !strings.Contains(line, " # ") {
 			t.Errorf("%s: active line without a trailing comment: %q", section, line)
 		}
 	}
