@@ -57,6 +57,7 @@ masen is never setuid. It refuses to run when its own binary, or the `bwrap` it 
 
 ```
 masen [--mount PATH[:MODE]]... [--port [ADDRESS:][HOSTPORT:]PORT]... PROGRAM [ARGS...]
+masen [--mount PATH[:MODE]]... [--port [ADDRESS:][HOSTPORT:]PORT]... [--entrypoint NAME]
 masen --edit
 masen --import FILE.yaml.tmpl|https://URL.yaml.tmpl
 ```
@@ -65,11 +66,20 @@ masen --import FILE.yaml.tmpl|https://URL.yaml.tmpl
 |---|---|
 | `--mount PATH[:MODE]` | Add a mount for this run only; repeatable. `MODE` is `hide`, `ro` (the default), `overlay`, `rw` or `dev` (device nodes only). Same checks as profile mounts. |
 | `--port [ADDRESS:][HOSTPORT:]PORT` | Expose a TCP port that the program listens on in the sandbox, for this run only; repeatable. For example `3000` or `8080:3000`. See [Exposed ports](#exposed-ports). |
+| `--entrypoint NAME` | Run the entrypoint `NAME` of the profile instead of a program. Takes no program and no `--edit` or `--import`, and can be given once. See [Entrypoints](#entrypoints). |
 | `--edit` | Edit the current folder's existing profile in your editor. Takes no other option. |
 | `--import SOURCE` | Create the current folder's profile from a `.yaml.tmpl` template, a local file or an `https://` URL, after you have edited it. Takes no other option. See [Creating a profile](#creating-a-profile). |
 | `-h`, `--help` | Show usage, exit 0. |
 
-`--edit` and `--import` take no other option: with `--mount`, `--port`, a program or each other (or a second `--import`), it is a usage error (125) that names the one that came first, for example `masen: --import takes no other option`. `--import` without a value, or with an empty one, is `masen: --import needs a template file or URL` (125). After the program, `--import` is the program's own argument: `masen ls --import x` runs `ls`.
+`--edit` and `--import` take no other option: with `--mount`, `--port`, a program or each other (or a second `--import`), it is a usage error (125) that names the one that came first, for example `masen: --import takes no other option`. `--import` without a value, or with an empty one, is `masen: --import needs a template file or URL` (125). After the program, `--import` is the program's own argument: `masen ls --import x` runs `ls`. The same holds for `--entrypoint`.
+
+#### Entrypoints
+
+An entrypoint is a named command of the profile (see [Profiles](#profiles)). Without a program, masen picks one before the warning and the summary, and `--mount` and `--port` combine with all of these:
+
+- `masen --entrypoint NAME` runs that entrypoint. An unknown name is `masen: no entrypoint "NAME" in the profile` (125). `--entrypoint` with a program is `masen: --entrypoint takes no program`, with `--edit` or `--import` it is `masen: --edit takes no other option` (or `--import`), a second one is `masen: --entrypoint can be given only once`, and without a name `masen: --entrypoint needs a name` (all usage errors, 125).
+- Plain `masen` runs the only entrypoint directly. With two or more it shows a menu on the terminal: one row per entrypoint, `[x]` on the current row and `[ ]` on the others, then the first line of its description, with control characters escaped, and below the rows `run `masen --edit` to edit the entrypoints.` Up and Down move, Enter runs, Esc or Ctrl-C cancels with `masen: no entrypoint chosen` (125). The menu is cleared before the summary. It needs stdin and stderr to be terminals; otherwise it is `masen: choosing an entrypoint needs a terminal; use --entrypoint NAME or give a program` (125).
+- With no entrypoint, plain `masen` is the usage error `masen: no program to run and no entrypoint in the profile; give a program, or add entrypoints with masen --edit`, or without a profile `masen: no program to run and no profile; give a program, or create a profile with masen --import <file or URL>` (125).
 
 Parsing stops at the first argument that is not an option, so everything after `PROGRAM` goes to it unchanged. Only mounts and ports have a command-line form; the allowlist and environment variables are set only in the profile, so network and environment access is always written down.
 
@@ -82,6 +92,7 @@ cd ~/src/myproject
 masen true                                  # the summary, then a program that does nothing
 masen --mount ~/notes:ro go build ./...     # run with one more mount for this run
 masen --port 3000 npm run dev               # open http://localhost:3000 in the host browser
+masen --entrypoint claude                   # run an entrypoint of the profile
 masen --edit                                # change this folder's profile
 ```
 
@@ -377,7 +388,7 @@ After a run, look at the list of refused requests (see [Refused requests](#refus
 | 128+N | The program was killed by signal N. |
 | 126 | The program was found but cannot be executed. |
 | 127 | The program was not found on the sandbox's `PATH`. |
-| 125 | masen's own error: usage error, bad or unsafe profile, missing path, refused mount, unsafe current folder, replaceable executable, missing `bwrap`, or the sandbox could not be set up (bubblewrap's error output is shown). Also every `--edit` and `--import` outcome except a save or no changes, including a refusal and a declined question. |
+| 125 | masen's own error: usage error, no entrypoint chosen, bad or unsafe profile, missing path, refused mount, unsafe current folder, replaceable executable, missing `bwrap`, or the sandbox could not be set up (bubblewrap's error output is shown). Also every `--edit` and `--import` outcome except a save or no changes, including a refusal and a declined question. |
 
 `masen --edit` exits 0 after a save and when there are no changes, and 125 for everything else (see [Editing profiles](#editing-profiles)). `masen --import` exits 0 after a save and when you decline the unchanged text, and 125 for everything else (see [Creating a profile](#creating-a-profile)).
 

@@ -46,7 +46,7 @@ func TestParseFlags(t *testing.T) {
 }
 
 func TestParseFlagsErrors(t *testing.T) {
-	for _, args := range [][]string{{}, {"--bogus", "x"}, {"--mount", "", "x"}} {
+	for _, args := range [][]string{{"--bogus", "x"}, {"--mount", "", "x"}} {
 		if _, err := parseFlags(args); err == nil {
 			t.Errorf("parseFlags(%q) succeeded", args)
 		}
@@ -166,5 +166,31 @@ func TestParseFlagsPort(t *testing.T) {
 	}
 	if _, err := parseFlags([]string{"--import", "a", "--port", "3000"}); err == nil || err.Error() != "--import takes no other option" {
 		t.Errorf("import with port: %v", err)
+	}
+}
+
+func TestParseFlagsEntrypoint(t *testing.T) {
+	o, err := parseFlags([]string{"--mount", "a", "--entrypoint=claude", "--port", "3000"})
+	if err != nil || o.entrypoint != "claude" || len(o.program) != 0 || len(o.mounts) != 1 || len(o.ports) != 1 {
+		t.Errorf("got %+v, %v", o, err)
+	}
+	o, err = parseFlags([]string{"ls", "--entrypoint", "x"})
+	if err != nil || o.entrypoint != "" || strings.Join(o.program, " ") != "ls --entrypoint x" {
+		t.Errorf("after the program: %+v, %v", o, err)
+	}
+	for _, tt := range []struct {
+		args []string
+		want string
+	}{
+		{[]string{"--entrypoint", "a", "ls"}, "--entrypoint takes no program"},
+		{[]string{"--entrypoint", "a", "--entrypoint", "b"}, "--entrypoint can be given only once"},
+		{[]string{"--entrypoint", ""}, "--entrypoint needs a name"},
+		{[]string{"--entrypoint"}, "--entrypoint needs a name"},
+		{[]string{"--entrypoint", "a", "--edit"}, "--edit takes no other option"},
+		{[]string{"--import", "a", "--entrypoint", "a"}, "--import takes no other option"},
+	} {
+		if _, err := parseFlags(tt.args); err == nil || err.Error() != tt.want {
+			t.Errorf("parseFlags(%q) error = %v, want %q", tt.args, err, tt.want)
+		}
 	}
 }

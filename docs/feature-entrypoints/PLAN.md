@@ -34,7 +34,7 @@ Starting a program in the sandbox often needs a long command with fixed variable
 - **Done when:** unit tests drive it with scripted keys and check the drawing, first-line descriptions and escaped control characters.
 
 ### 03-choose
-- **Status:** to do
+- **Status:** done
 - **Goal:** The `--entrypoint` flag and the choosing rules in hostrun, with the error texts.
 - **Touches:** internal/hostrun/, README.md (Usage, Exit codes, the menu)
 - **Depends on:** 01-profile, 02-menu
