@@ -10,6 +10,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/r4d01/masen/internal/menu"
 	"github.com/r4d01/masen/internal/profile"
 	"github.com/r4d01/masen/internal/spec"
 )
@@ -477,5 +478,108 @@ func TestPortInUseFailsBeforeSummary(t *testing.T) {
 	e.wantErr(t, e.main("--port", host+":3000", "true"), "address already in use")
 	if len(e.runs) != 0 || strings.Contains(e.errb.String(), "Profile:") {
 		t.Errorf("runs = %d; stderr:\n%s", len(e.runs), e.errb)
+	}
+}
+
+const twoEntrypoints = `entrypoints:
+  - name: one
+    command: [echo, '1']
+    description: first
+  - name: two
+    command: [echo, '2']
+`
+
+func (e *env) lastArgs(t *testing.T) []string {
+	t.Helper()
+	if len(e.runs) != 1 {
+		t.Fatalf("runs = %d; stderr:\n%s", len(e.runs), e.errb)
+	}
+	a := e.runs[0].Argv
+	return a[len(a)-2:]
+}
+
+func TestEntrypointByName(t *testing.T) {
+	e := newEnv(t)
+	e.profile(t, twoEntrypoints)
+	e.d.chooseEntry = func([]menu.Item) (int, error) { t.Error("menu shown"); return 0, nil }
+	if c := e.main("--port", "3000", "--entrypoint", "two"); c != 7 {
+		t.Fatalf("exit = %d; stderr:\n%s", c, e.errb)
+	}
+	if got := strings.Join(e.lastArgs(t), " "); got != "echo 2" {
+		t.Errorf("ran %q", got)
+	}
+}
+
+func TestEntrypointUnknown(t *testing.T) {
+	e := newEnv(t)
+	e.profile(t, twoEntrypoints)
+	e.wantErr(t, e.main("--entrypoint", "no\x1b"), `masen: no entrypoint "no\x1b" in the profile`)
+}
+
+func TestEntrypointSingleRunsDirectly(t *testing.T) {
+	e := newEnv(t)
+	e.profile(t, "entrypoints:\n  - name: one\n    command: [echo, '1']\n")
+	e.d.chooseEntry = func([]menu.Item) (int, error) { t.Error("menu shown"); return 0, nil }
+	if c := e.main(); c != 7 {
+		t.Fatalf("exit = %d; stderr:\n%s", c, e.errb)
+	}
+	if got := strings.Join(e.lastArgs(t), " "); got != "echo 1" {
+		t.Errorf("ran %q", got)
+	}
+}
+
+func TestEntrypointNone(t *testing.T) {
+	e := newEnv(t)
+	e.wantErr(t, e.main(), "masen: no program to run and no profile;", "masen --import", "usage: masen")
+	e = newEnv(t)
+	e.profile(t, "allow: [a.example]\n")
+	e.wantErr(t, e.main("--mount", "x"), "masen: no program to run and no entrypoint in the profile; `masen --edit` adds entrypoints", "usage: masen")
+}
+
+func TestEntrypointMenu(t *testing.T) {
+	e := newEnv(t)
+	e.profile(t, twoEntrypoints)
+	e.d.stdinIsTerminal, e.d.stderrIsTerminal = true, true
+	var items []menu.Item
+	e.d.chooseEntry = func(i []menu.Item) (int, error) { items = i; return 1, nil }
+	if c := e.main(); c != 7 {
+		t.Fatalf("exit = %d; stderr:\n%s", c, e.errb)
+	}
+	if got := strings.Join(e.lastArgs(t), " "); got != "echo 2" {
+		t.Errorf("ran %q", got)
+	}
+	if len(items) != 2 || items[0] != (menu.Item{Name: "one", Description: "first"}) || items[1].Name != "two" {
+		t.Errorf("items = %+v", items)
+	}
+}
+
+func TestEntrypointMenuCancelled(t *testing.T) {
+	e := newEnv(t)
+	e.profile(t, twoEntrypoints)
+	e.d.stdinIsTerminal, e.d.stderrIsTerminal = true, true
+	e.d.chooseEntry = func([]menu.Item) (int, error) { return 0, menu.ErrCancelled }
+	e.wantErr(t, e.main(), "masen: no entrypoint chosen")
+}
+
+func TestEntrypointMenuNeedsTerminal(t *testing.T) {
+	const want = "masen: choosing an entrypoint needs a terminal; use --entrypoint NAME or give a program"
+	for _, term := range [][2]bool{{false, true}, {true, false}, {false, false}} {
+		e := newEnv(t)
+		e.profile(t, twoEntrypoints)
+		e.d.stdinIsTerminal, e.d.stderrIsTerminal = term[0], term[1]
+		e.d.chooseEntry = func([]menu.Item) (int, error) { t.Error("menu shown"); return 0, nil }
+		e.wantErr(t, e.main(), want)
+	}
+}
+
+func TestProgramIgnoresEntrypoints(t *testing.T) {
+	e := newEnv(t)
+	e.profile(t, twoEntrypoints)
+	e.d.chooseEntry = func([]menu.Item) (int, error) { t.Error("menu shown"); return 0, nil }
+	if c := e.main("echo", "--entrypoint", "two"); c != 7 {
+		t.Fatalf("exit = %d; stderr:\n%s", c, e.errb)
+	}
+	if got := strings.Join(e.runs[0].Argv[len(e.runs[0].Argv)-3:], " "); got != "echo --entrypoint two" {
+		t.Errorf("ran %q", got)
 	}
 }

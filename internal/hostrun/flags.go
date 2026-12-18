@@ -12,16 +12,18 @@ import (
 )
 
 const usageText = `usage: masen [--mount PATH[:MODE]]... [--port [ADDRESS:][HOSTPORT:]PORT]...
-             PROGRAM [ARGS...]
+             [PROGRAM [ARGS...] | --entrypoint NAME]
        masen --edit
        masen --import FILE.yaml.tmpl|https://URL.yaml.tmpl
 
-Run PROGRAM in a sandbox.
+Run PROGRAM in a sandbox. Without PROGRAM, run an entrypoint of the profile:
+the only one, or the one chosen from a menu.
 
 options:
   --mount PATH[:MODE]  add a mount; MODE is hide, ro (default), overlay, rw or dev
   --port ENTRY         expose a port the program listens on in the sandbox, as
                        [ADDRESS:][HOSTPORT:]PORT, for example 8080:3000
+  --entrypoint NAME    run the entrypoint NAME of the profile instead of a program
   --edit               edit the profile of the current folder in $VISUAL or
                        $EDITOR
   --import SOURCE      create the profile of the current folder from a
@@ -53,6 +55,26 @@ func (p *portFlag) Set(v string) error {
 		return errors.New("--port needs a port entry")
 	}
 	*p = append(*p, v)
+	return nil
+}
+
+// entrypointFlag is --entrypoint NAME. It counts its uses and keeps its own
+// error, because the flag package wraps what Set returns.
+type entrypointFlag struct {
+	name string
+	n    int
+	err  error
+}
+
+func (e *entrypointFlag) String() string { return e.name }
+
+func (e *entrypointFlag) Set(v string) error {
+	if v == "" {
+		e.err = errors.New("--entrypoint needs a name")
+		return e.err
+	}
+	e.name = v
+	e.n++
 	return nil
 }
 
@@ -112,7 +134,10 @@ type options struct {
 	ports     []string
 	edit      bool
 	importSrc string
-	program   []string
+	// entrypoint is the name given with --entrypoint; empty when absent.
+	entrypoint string
+	// program is empty when an entrypoint is to be run.
+	program []string
 }
 
 var errHelp = flag.ErrHelp
@@ -130,13 +155,19 @@ func parseFlags(args []string) (options, error) {
 	var cmd commandFlags
 	edit := &editFlag{cmd: &cmd}
 	imp := &importFlag{cmd: &cmd}
+	ep := &entrypointFlag{}
+	fs.Var(ep, "entrypoint", "")
 	fs.Var(edit, "edit", "")
 	fs.Var(imp, "import", "")
 	if err := fs.Parse(args); err != nil {
 		switch {
 		case imp.err != nil:
 			return o, imp.err
-		case missingImportValue(args, err):
+		case ep.err != nil:
+			return o, ep.err
+		case missingValue(args, err, "entrypoint"):
+			return o, errors.New("--entrypoint needs a name")
+		case missingValue(args, err, "import"):
 			return o, errors.New(errImportNeedsSource)
 		}
 		return o, err
@@ -151,8 +182,12 @@ func parseFlags(args []string) (options, error) {
 		return o, nil
 	}
 	o.program = fs.Args()
-	if len(o.program) == 0 {
-		return o, errors.New("no program to run")
+	o.entrypoint = ep.name
+	switch {
+	case ep.n > 1:
+		return o, errors.New("--entrypoint can be given only once")
+	case ep.n == 1 && len(o.program) > 0:
+		return o, errors.New("--entrypoint takes no program")
 	}
 	o.ports = ports
 	for _, m := range mounts {
@@ -161,14 +196,14 @@ func parseFlags(args []string) (options, error) {
 	return o, nil
 }
 
-// missingImportValue reports that parsing failed because --import was the last
+// missingValue reports that parsing failed because the flag was the last
 // argument. Only then does the flag package complain about a missing value.
-func missingImportValue(args []string, err error) bool {
+func missingValue(args []string, err error, name string) bool {
 	if len(args) == 0 || !strings.HasPrefix(err.Error(), "flag needs an argument") {
 		return false
 	}
 	last := args[len(args)-1]
-	return last == "--import" || last == "-import"
+	return last == "--"+name || last == "-"+name
 }
 
 // parseMount splits PATH[:mode]. The mode is read from after the last ':' only
