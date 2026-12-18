@@ -132,8 +132,11 @@ func TestStarterTemplateRules(t *testing.T) {
 
 	p := parseAndCheck(t, importStarter(t, starterFolders[0]))
 	for _, m := range p.Mounts {
-		if !strings.HasPrefix(m.Path, "~/") && m.Path != "/run/user/1000/wayland-0" {
+		if !strings.HasPrefix(m.Path, "~/") && m.Path != "/run/user/1000/wayland-0" && m.Path != "/usr/bin/xdg-open" {
 			t.Errorf("mount %s does not start with ~/", m.Path)
+		}
+		if m.Path == "/usr/bin/xdg-open" && m.Mode != "hide" {
+			t.Errorf("mount %s has mode %s, want hide", m.Path, m.Mode)
 		}
 		if m.Mode == "dev" {
 			t.Errorf("mount %s has mode dev", m.Path)
