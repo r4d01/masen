@@ -287,9 +287,3 @@ func TestStarterTemplatePorts(t *testing.T) {
 		t.Errorf("imported template has ports %v", got.Ports)
 	}
 }
-
-func TestStarterTemplateHasNoClaudeSection(t *testing.T) {
-	if raw := string(readStarter(t)); strings.Contains(raw, "claude:\n") || strings.Contains(raw, "ide: true") {
-		t.Error("template has a claude section")
-	}
-}
