@@ -3,8 +3,8 @@
 ## Overview
 masen is one static Go binary that runs a program inside a bubblewrap (`bwrap`) sandbox. The binary has three roles:
 
-1. **Host side** (`masen [--mount PATH[:mode]]... [--port ENTRY]... <binary> [args...]`): loads and checks the current folder's profile (or uses the defaults), resolves mounts and ports, opens the host ports, prints the warning and summary to stderr, starts the proxy, the port forwarder and the optional VS Code link in-process, relays the terminal through a pseudo-terminal, runs `bwrap`, forwards signals and exits with the program's exit code. The same role runs `--import` and `--edit`, which only edit profiles.
-2. **Sandbox init** (`/run/masen/masen __init`): the sandbox's first process. It takes the pseudo-terminal as controlling terminal, runs the relay on `127.0.0.1:3128` that hands every connection to the host proxy, connects inbound port connections to the program's loopback port, and with the VS Code link listens on the window's port.
+1. **Host side** (`masen [--mount PATH[:mode]]... [--port ENTRY]... <binary> [args...]`): loads and checks the current folder's profile (or uses the defaults), resolves mounts and ports, opens the host ports, prints the warning and summary to stderr, starts the proxy and the port forwarder in-process, relays the terminal through a pseudo-terminal, runs `bwrap`, forwards signals and exits with the program's exit code. The same role runs `--import` and `--edit`, which only edit profiles.
+2. **Sandbox init** (`/run/masen/masen __init`): the sandbox's first process. It takes the pseudo-terminal as controlling terminal, runs the relay on `127.0.0.1:3128` that hands every connection to the host proxy, and connects inbound port connections to the program's loopback port.
 3. **SSH connect helper** (`/run/masen/masen __connect HOST PORT`): the `ProxyCommand` of the generated in-memory `/etc/ssh/ssh_config`; it opens a `CONNECT` tunnel through the relay.
 
 The sandbox has its own user, PID, IPC, UTS, cgroup and network namespaces.
@@ -38,7 +38,6 @@ Third-party modules are limited to `go.yaml.in/yaml/v3`, `golang.org/x/term` and
 - `internal/control`: the channel between host and `__init`, with descriptor passing and a 256-connection cap.
 - `internal/proxy`: host-side filtering HTTP/1.1 proxy (plain HTTP and `CONNECT`).
 - `internal/forward`: opens exposed host ports and hands each connection into the sandbox.
-- `internal/ide`: reads VS Code's Claude Code lock files and links the sandbox to the chosen window's port.
 - `internal/pipe`: joins two connections with half-close.
 - `internal/term`: pseudo-terminal relay on the host side.
 - `internal/source`: reads an import template from a file or an `https://` URL.
