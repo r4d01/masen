@@ -286,12 +286,12 @@ env:
   # - ANTHROPIC_API_KEY              # or an API key, instead of the credentials file
 ```
 
-The session line is the only one that depends on the folder: Claude names a folder's session folder after its path, with every character that isn't an ASCII letter or digit replaced by `-`. For another folder, replace it, or import the starter template there, which fills it in. masen doesn't create it, so `mkdir -p` it on the host first. Claude's updater fails inside the sandbox, which is expected. The session folder also holds Claude's auto-memory, which later Claude sessions on the host load, so what the agent writes there reaches the host.
+The session line is the only one that depends on the folder: Claude names a folder's session folder after its path, with every character that isn't an ASCII letter or digit replaced by `-`. For another folder, replace it, or import the starter template there, which fills it in. masen doesn't create it, so `mkdir -p` it on the host first. Start it with `DISABLE_AUTOUPDATER=1` as above: Claude's updater can't replace the read-only program and would keep reporting "auto update failed". It is set in the command, not the profile, so on the host Claude Code keeps updating. The session folder also holds Claude's auto-memory, which later Claude sessions on the host load, so what the agent writes there reaches the host.
 
 ```sh
 cd ~/src/myproject
 masen true      # check the summary first
-masen claude
+masen env DISABLE_AUTOUPDATER=1 claude
 ```
 
 Not verified, and therefore unknown: whether the agent needs other files; `overlay` is enough for the credentials and any other file; whether a login inside the sandbox works; whether every code path of the agent (MCP servers, plugin and update checks) honours the proxy variables.
@@ -302,6 +302,7 @@ Not verified, and therefore unknown: whether the agent needs other files; `overl
 mounts:
   /run/user/1000/wayland-0: ro       # the Wayland socket of your session; the template fills in your user id and $WAYLAND_DISPLAY
   ~/.config/Code: overlay            # VS Code writes logs and state here; ro fails at startup
+  /usr/bin/xdg-open: hide            # a clicked link fails instead of starting a browser with an empty profile; delete on a host without it
   ~/.vscode/extensions: ro           # host extensions, Claude Code's included; install them on the host
   # /dev/dri/renderD128: dev         # optional GPU; without it Chromium draws in software
 allow:
@@ -314,13 +315,13 @@ env:
 ```sh
 cd ~/src/myproject
 masen true      # check the summary first
-masen env VSCODE_CLI=1 /usr/share/code/code --ozone-platform=wayland --password-store=basic .
+masen env VSCODE_CLI=1 DISABLE_AUTOUPDATER=1 /usr/share/code/code --ozone-platform=wayland --password-store=basic .
 ```
 
-- **Start.** The Electron binary directly, because the `code` launcher detaches and exits. `VSCODE_CLI=1` keeps masen's `PATH`: without it VS Code reads its environment from `$SHELL -i -l -c`, where Debian's `/etc/profile` resets `PATH`, and `claude` isn't found in the integrated terminal. `--password-store=basic` because there is no D-Bus and so no OS keyring. Chromium's own sandbox works inside masen.
+- **Start.** The Electron binary directly, because the `code` launcher detaches and exits. `DISABLE_AUTOUPDATER=1` is inherited by `claude` in the terminal. `VSCODE_CLI=1` keeps masen's `PATH`: without it VS Code reads its environment from `$SHELL -i -l -c`, where Debian's `/etc/profile` resets `PATH`, and `claude` isn't found in the integrated terminal. `--password-store=basic` because there is no D-Bus and so no OS keyring. Chromium's own sandbox works inside masen.
 - **Desktop theme.** VS Code learns the desktop's dark or light mode from the desktop portal over D-Bus, which the sandbox doesn't have, so with `window.autoDetectColorScheme` it always picks the light theme. On GNOME, set `GTK_THEME` when you start it; the shell on the host reads the mode once, so a later switch shows after a restart:
   ```sh
-  masen env VSCODE_CLI=1 GTK_THEME="Adwaita$(gsettings get org.gnome.desktop.interface color-scheme | grep -q dark && echo :dark)" /usr/share/code/code --ozone-platform=wayland --password-store=basic .
+  masen env VSCODE_CLI=1 DISABLE_AUTOUPDATER=1 GTK_THEME="Adwaita$(gsettings get org.gnome.desktop.interface color-scheme | grep -q dark && echo :dark)" /usr/share/code/code --ozone-platform=wayland --password-store=basic .
   ```
 - **Next to the host's VS Code.** The sandboxed one starts while the host's is open; `/run` is private, so neither finds the other's IPC sockets.
 - **Data.** The host's own files at their usual paths: `~/.config/Code` is `overlay` (`ro` fails at startup; what VS Code writes is gone after the run) and `~/.vscode/extensions` is `ro`. Settings and extensions installed inside the sandbox are not saved. The sandbox can read all of both, including every extension's `globalStorage`.

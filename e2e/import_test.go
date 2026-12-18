@@ -99,8 +99,15 @@ func TestImportStarter(t *testing.T) {
 	if err := os.WriteFile(fakeSocket, nil, 0o600); err != nil {
 		t.Fatal(err)
 	}
+	// The hidden /usr/bin/xdg-open is a host path that may not exist: drop it.
+	if !strings.Contains(string(saved), "\n  /usr/bin/xdg-open: hide") {
+		t.Errorf("no xdg-open line in:\n%s", saved)
+	}
 	var lines []string
 	for _, l := range strings.Split(string(saved), "\n") {
+		if strings.HasPrefix(l, "  /usr/bin/xdg-open:") {
+			continue
+		}
 		if strings.HasPrefix(l, "  "+socket) {
 			l = "  " + fakeSocket + ": ro"
 		}

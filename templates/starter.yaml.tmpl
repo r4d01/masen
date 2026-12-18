@@ -1,8 +1,8 @@
 # masen starter template: Claude Code, VS Code, git and GitHub CLI.
 # VS Code needs a Wayland desktop, the .deb or .rpm package (under /usr), and its
 # extensions, Claude Code's included, on the host. Start it with:
-#   masen env VSCODE_CLI=1 /usr/share/code/code --ozone-platform=wayland --password-store=basic .
-# Without D-Bus it can't see the desktop's dark mode; on GNOME, add after VSCODE_CLI=1:
+#   masen env VSCODE_CLI=1 DISABLE_AUTOUPDATER=1 /usr/share/code/code --ozone-platform=wayland --password-store=basic .
+# Without D-Bus it can't see the desktop's dark mode; on GNOME, add after DISABLE_AUTOUPDATER=1:
 #   GTK_THEME="Adwaita$(gsettings get org.gnome.desktop.interface color-scheme | grep -q dark && echo :dark)"
 # Delete the parts you don't need, change the lines marked "adapt",
 # then run "masen true" first and read the summary.
@@ -12,7 +12,7 @@
 # rw (changes reach the host), dev (device nodes only).
 mounts:
   # Claude (Claude Code)
-  # Claude's updater fails inside the sandbox; that is expected.
+  # Start it with: masen env DISABLE_AUTOUPDATER=1 claude   (its updater can't replace the read-only program)
   # The session folder also holds Claude's auto-memory, which later Claude sessions on the host load: what the agent writes there reaches them.
   ~/.local/share/claude: ro                                               # the installed program; adapt
   ~/.local/bin/claude: ro                                                 # its launcher; adapt
@@ -24,6 +24,7 @@ mounts:
   # Host sign-ins kept in the desktop keyring can't be decrypted inside (no D-Bus); that is expected.
   /run/user/${masen.UserID}/${masen.WaylandDisplay}: ro                  # the Wayland socket of your session
   ~/.config/Code: overlay                                                 # VS Code writes logs and state here; ro fails at startup
+  /usr/bin/xdg-open: hide                                                 # a clicked link fails instead of starting a browser with an empty profile; delete on a host without it
   ~/.vscode/extensions: ro                                                # host extensions, Claude Code's included; install them on the host
   # /dev/dri/renderD128: dev                                              # optional GPU; without it Chromium draws in software
   # Git (git)
