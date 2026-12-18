@@ -38,7 +38,7 @@ With the starter template, Claude Code in the sandbox keeps saying "auto update 
 - **Done when:** a profile with `claude:` fails as an unknown field (tested); no code, test, template or README text names `claude: ide`, `~/.claude/ide` or the link; all Test commands pass.
 
 ### 03-remove-ide-channel
-- **Status:** to do
+- **Status:** done
 - **Goal:** remove the VS Code message kind in `internal/control`, and `__init`'s `--ide-port` and listener.
 - **Touches:** internal/control/, internal/sandboxinit/, internal/hostrun/ (the listener call)
 - **Depends on:** 02-remove-ide-setting

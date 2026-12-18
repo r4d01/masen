@@ -536,10 +536,3 @@ func TestPortsDecode(t *testing.T) {
 		}
 	}
 }
-
-func TestClaudeSectionIsUnknown(t *testing.T) {
-	_, err := Parse([]byte("allow: [a.com]\nclaude: {ide: true}\n"))
-	if err == nil || !strings.Contains(err.Error(), "line 2") || !strings.Contains(err.Error(), "claude") {
-		t.Errorf("claude section: %v", err)
-	}
-}

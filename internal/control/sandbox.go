@@ -34,9 +34,6 @@ func (s *Sandbox) Close() error { return s.conn.Close() }
 // connection and returns the other end.
 func (s *Sandbox) SendConn() (net.Conn, error) { return s.send(msgConn) }
 
-// SendIDE is SendConn for a VS Code connection.
-func (s *Sandbox) SendIDE() (net.Conn, error) { return s.send(msgIDE) }
-
 func (s *Sandbox) send(kind byte) (net.Conn, error) {
 	fds, err := unix.Socketpair(unix.AF_UNIX, unix.SOCK_STREAM|unix.SOCK_CLOEXEC, 0)
 	if err != nil {
