@@ -12,8 +12,6 @@ func TestUsage(t *testing.T) {
 		{"masen", "__init", "--"},
 		{"masen", "__init", "x", "y"},
 		{"masen", "run", "--", "x"},
-		{"masen", "__init", "--ide-port", "x", "--", "true"},
-		{"masen", "__init", "--ide-port", "--", "true"},
 	} {
 		if got := Main(args); got != 125 {
 			t.Errorf("Main(%q) = %d, want 125", args, got)
@@ -24,27 +22,17 @@ func TestUsage(t *testing.T) {
 func TestParseArgs(t *testing.T) {
 	for _, tc := range []struct {
 		args []string
-		port int
 		prog []string
 		ok   bool
 	}{
-		{[]string{"masen", "__init", "--", "x"}, 0, []string{"x"}, true},
-		{[]string{"masen", "__init", "--ide-port", "12345", "--", "x", "y"}, 12345, []string{"x", "y"}, true},
-		{[]string{"masen", "__init", "--ide-port", "65535", "--", "x"}, 65535, []string{"x"}, true},
-		{[]string{"masen", "__init", "--ide-port"}, 0, nil, false},
-		{[]string{"masen", "__init", "--ide-port", "--", "x"}, 0, nil, false},
-		{[]string{"masen", "__init", "--ide-port", "12345"}, 0, nil, false},
-		{[]string{"masen", "__init", "--ide-port", "12345", "--"}, 0, nil, false},
-		{[]string{"masen", "__init", "--ide-port", "0", "--", "x"}, 0, nil, false},
-		{[]string{"masen", "__init", "--ide-port", "65536", "--", "x"}, 0, nil, false},
-		{[]string{"masen", "__init", "--ide-port", "-1", "--", "x"}, 0, nil, false},
-		{[]string{"masen", "__init", "--ide-port", "012345", "--", "x"}, 0, nil, false},
-		{[]string{"masen", "__init", "--ide-port", "abc", "--", "x"}, 0, nil, false},
-		{[]string{"masen", "__init", "--ide-port", "1", "--ide-port", "2", "--", "x"}, 0, nil, false},
+		{[]string{"masen", "__init", "--", "x"}, []string{"x"}, true},
+		{[]string{"masen", "__init", "--", "x", "y"}, []string{"x", "y"}, true},
+		{[]string{"masen", "__init", "--"}, nil, false},
+		{[]string{"masen", "__init", "x"}, nil, false},
 	} {
-		port, prog, ok := parseArgs(tc.args)
-		if ok != tc.ok || (ok && (port != tc.port || len(prog) != len(tc.prog) || prog[0] != tc.prog[0])) {
-			t.Errorf("parseArgs(%q) = %d %q %v", tc.args, port, prog, ok)
+		prog, ok := parseArgs(tc.args)
+		if ok != tc.ok || (ok && (len(prog) != len(tc.prog) || prog[0] != tc.prog[0])) {
+			t.Errorf("parseArgs(%q) = %q %v", tc.args, prog, ok)
 		}
 	}
 }

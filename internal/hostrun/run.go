@@ -86,7 +86,7 @@ func runWith(cfg runConfig, env runEnv) int {
 		return fail(err)
 	}
 	defer relay.Restore()
-	l, err := control.NewListener(host, false) // l owns host from here on
+	l, err := control.NewListener(host) // l owns host from here on
 	if err != nil {
 		return fail(err)
 	}

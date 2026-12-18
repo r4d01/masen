@@ -8,7 +8,7 @@ import (
 )
 
 // Relay accepts connections on l and hands each one to the host through send
-// (the control channel's SendConn or SendIDE), copying both ways with
+// (the control channel's SendConn), copying both ways with
 // half-close. It returns nil when l is closed.
 func Relay(l net.Listener, send func() (net.Conn, error)) error {
 	for {

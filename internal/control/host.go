@@ -13,12 +13,10 @@ import (
 // untrusted input and implements net.Listener over the connections the
 // sandbox sends.
 type Listener struct {
-	conn     *net.UnixConn
-	queue    chan net.Conn
-	ideQueue chan net.Conn
-	ide      bool
-	started  chan struct{}
-	done     chan struct{} // closed when the read loop has ended
+	conn    *net.UnixConn
+	queue   chan net.Conn
+	started chan struct{}
+	done    chan struct{} // closed when the read loop has ended
 
 	open      atomic.Int32
 	refused   atomic.Int64
@@ -26,20 +24,17 @@ type Listener struct {
 }
 
 // NewListener takes the host end of a Pair and starts reading from it. It
-// takes ownership of f and closes it. With ide true it also accepts VS Code
-// connections, which IDE yields; without it such a message closes the channel.
-func NewListener(f *os.File, ide bool) (*Listener, error) {
+// takes ownership of f and closes it.
+func NewListener(f *os.File) (*Listener, error) {
 	uc, err := unixConn(f)
 	if err != nil {
 		return nil, err
 	}
 	l := &Listener{
-		conn:     uc,
-		queue:    make(chan net.Conn, MaxConns),
-		ideQueue: make(chan net.Conn, MaxConns),
-		ide:      ide,
-		started:  make(chan struct{}),
-		done:     make(chan struct{}),
+		conn:    uc,
+		queue:   make(chan net.Conn, MaxConns),
+		started: make(chan struct{}),
+		done:    make(chan struct{}),
 	}
 	go l.readLoop()
 	return l, nil
@@ -70,32 +65,19 @@ func (l *Listener) SendInbound(in Inbound) error {
 }
 
 // Accept returns the next proxy connection the sandbox sent.
-func (l *Listener) Accept() (net.Conn, error) { return l.accept(l.queue) }
-
-func (l *Listener) accept(q chan net.Conn) (net.Conn, error) {
+func (l *Listener) Accept() (net.Conn, error) {
 	select {
-	case c := <-q:
+	case c := <-l.queue:
 		return c, nil
 	case <-l.done:
 		select {
-		case c := <-q:
+		case c := <-l.queue:
 			return c, nil
 		default:
 		}
 		return nil, net.ErrClosed
 	}
 }
-
-// ideView is the listener of the VS Code connections. Closing it does nothing;
-// closing the Listener ends both.
-type ideView struct{ l *Listener }
-
-func (v ideView) Accept() (net.Conn, error) { return v.l.accept(v.l.ideQueue) }
-func (v ideView) Close() error              { return nil }
-func (v ideView) Addr() net.Addr            { return addr{} }
-
-// IDE returns a listener that yields the received VS Code connections.
-func (l *Listener) IDE() net.Listener { return ideView{l} }
 
 // Close closes the channel and every connection not yet accepted.
 func (l *Listener) Close() error {
@@ -105,8 +87,6 @@ func (l *Listener) Close() error {
 	for {
 		select {
 		case c := <-l.queue:
-			c.Close()
-		case c := <-l.ideQueue:
 			c.Close()
 		default:
 			return err
@@ -151,7 +131,7 @@ func (l *Listener) readLoop() {
 			closeFDs(fds)
 			return
 		}
-		kind, err := classifyHost(buf[:n], len(fds), l.ide)
+		kind, err := classifyHost(buf[:n], len(fds))
 		if err != nil {
 			closeFDs(fds)
 			return
@@ -164,9 +144,7 @@ func (l *Listener) readLoop() {
 			gotStart = true
 			close(l.started)
 		case hostConn:
-			l.takeConn(fds[0], l.queue)
-		case hostIDE:
-			l.takeConn(fds[0], l.ideQueue)
+			l.takeConn(fds[0])
 		}
 	}
 }
@@ -205,7 +183,7 @@ func validSocket(fd int) bool {
 	return true
 }
 
-func (l *Listener) takeConn(fd int, q chan net.Conn) {
+func (l *Listener) takeConn(fd int) {
 	if !validSocket(fd) {
 		l.refused.Add(1)
 		unix.Close(fd)
@@ -225,7 +203,7 @@ func (l *Listener) takeConn(fd int, q chan net.Conn) {
 		uc.Close()
 		return
 	}
-	// Both queues together hold at most MaxConns entries, all counted as
-	// open, and each has room for that many, so this never blocks.
-	q <- &slotConn{UnixConn: uc, l: l}
+	// The queue holds at most MaxConns entries, all counted as open, and has
+	// room for that many, so this never blocks.
+	l.queue <- &slotConn{UnixConn: uc, l: l}
 }

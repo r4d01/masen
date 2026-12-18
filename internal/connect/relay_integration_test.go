@@ -33,7 +33,7 @@ func stack(t *testing.T, allow ...string) (*proxy.Proxy, string) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	l, err := control.NewListener(host, false)
+	l, err := control.NewListener(host)
 	if err != nil {
 		t.Fatal(err)
 	}
