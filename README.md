@@ -294,14 +294,18 @@ env:
   - CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC   # optional: turns off updater, telemetry and the like
   # - CLAUDE_CODE_OAUTH_TOKEN        # instead of the credentials file (from `claude setup-token`)
   # - ANTHROPIC_API_KEY              # or an API key, instead of the credentials file
+entrypoints:
+  - name: claude
+    command: [env, DISABLE_AUTOUPDATER=1, claude]
+    description: Claude Code without its updater
 ```
 
-The session line is the only one that depends on the folder: Claude names a folder's session folder after its path, with every character that isn't an ASCII letter or digit replaced by `-`. For another folder, replace it, or import the starter template there, which fills it in. masen doesn't create it, so `mkdir -p` it on the host first. Start it with `DISABLE_AUTOUPDATER=1` as above: Claude's updater can't replace the read-only program and would keep reporting "auto update failed". It is set in the command, not the profile, so on the host Claude Code keeps updating. The session folder also holds Claude's auto-memory, which later Claude sessions on the host load, so what the agent writes there reaches the host.
+The session line is the only one that depends on the folder: Claude names a folder's session folder after its path, with every character that isn't an ASCII letter or digit replaced by `-`. For another folder, replace it, or import the starter template there, which fills it in. masen doesn't create it, so `mkdir -p` it on the host first. The `claude` entrypoint sets `DISABLE_AUTOUPDATER=1`: Claude's updater can't replace the read-only program and would keep reporting "auto update failed". It is set in the command, not the profile, so on the host Claude Code keeps updating. The session folder also holds Claude's auto-memory, which later Claude sessions on the host load, so what the agent writes there reaches the host.
 
 ```sh
 cd ~/src/myproject
 masen true      # check the summary first
-masen env DISABLE_AUTOUPDATER=1 claude
+masen --entrypoint claude
 ```
 
 Not verified, and therefore unknown: whether the agent needs other files; `overlay` is enough for the credentials and any other file; whether a login inside the sandbox works; whether every code path of the agent (MCP servers, plugin and update checks) honours the proxy variables.
@@ -320,16 +324,20 @@ allow:
 env:
   - WAYLAND_DISPLAY                  # the socket's name, as on the host
   - XDG_RUNTIME_DIR                  # the folder that holds it, as on the host
+entrypoints:
+  - name: vscode
+    command: [env, VSCODE_CLI=1, DISABLE_AUTOUPDATER=1, /usr/share/code/code, --ozone-platform=wayland, --password-store=basic, .]
+    description: VS Code on Wayland, with Claude Code's extension
 ```
 
 ```sh
 cd ~/src/myproject
 masen true      # check the summary first
-masen env VSCODE_CLI=1 DISABLE_AUTOUPDATER=1 /usr/share/code/code --ozone-platform=wayland --password-store=basic .
+masen --entrypoint vscode
 ```
 
-- **Start.** The Electron binary directly, because the `code` launcher detaches and exits. `DISABLE_AUTOUPDATER=1` is inherited by `claude` in the terminal. `VSCODE_CLI=1` keeps masen's `PATH`: without it VS Code reads its environment from `$SHELL -i -l -c`, where Debian's `/etc/profile` resets `PATH`, and `claude` isn't found in the integrated terminal. `--password-store=basic` because there is no D-Bus and so no OS keyring. Chromium's own sandbox works inside masen.
-- **Desktop theme.** VS Code learns the desktop's dark or light mode from the desktop portal over D-Bus, which the sandbox doesn't have, so with `window.autoDetectColorScheme` it always picks the light theme. On GNOME, set `GTK_THEME` when you start it; the shell on the host reads the mode once, so a later switch shows after a restart:
+- **Start.** The `vscode` entrypoint runs the Electron binary directly, because the `code` launcher detaches and exits. `DISABLE_AUTOUPDATER=1` is inherited by `claude` in the terminal. `VSCODE_CLI=1` keeps masen's `PATH`: without it VS Code reads its environment from `$SHELL -i -l -c`, where Debian's `/etc/profile` resets `PATH`, and `claude` isn't found in the integrated terminal. `--password-store=basic` because there is no D-Bus and so no OS keyring. Chromium's own sandbox works inside masen.
+- **Desktop theme.** VS Code learns the desktop's dark or light mode from the desktop portal over D-Bus, which the sandbox doesn't have, so with `window.autoDetectColorScheme` it always picks the light theme. On GNOME, set `GTK_THEME` when you start it. An entrypoint can't do this, because `command` runs without a shell and `$(...)` is not expanded, so type the command; the shell on the host reads the mode once, so a later switch shows after a restart:
   ```sh
   masen env VSCODE_CLI=1 DISABLE_AUTOUPDATER=1 GTK_THEME="Adwaita$(gsettings get org.gnome.desktop.interface color-scheme | grep -q dark && echo :dark)" /usr/share/code/code --ozone-platform=wayland --password-store=basic .
   ```

@@ -157,9 +157,9 @@ func TestStarterTemplateRules(t *testing.T) {
 		}
 		if strings.HasPrefix(trimmed, "#") {
 			if section == "mounts" {
-				for _, name := range []string{"Claude (", "VS Code (", "Git (", "GitHub CLI ("} {
-					if strings.HasPrefix(trimmed, "# "+name) {
-						parts = append(parts, strings.TrimSuffix(name, " ("))
+				for _, name := range []string{"Claude", "VS Code", "Git", "GitHub CLI"} {
+					if trimmed == "# "+name || strings.HasPrefix(trimmed, "# "+name+" (") {
+						parts = append(parts, name)
 					}
 				}
 			}
@@ -168,6 +168,14 @@ func TestStarterTemplateRules(t *testing.T) {
 		if !strings.Contains(line, " # ") {
 			t.Errorf("%s: active line without a trailing comment: %q", section, line)
 		}
+	}
+	p = parseAndCheck(t, importStarter(t, starterFolders[0]))
+	var names []string
+	for _, e := range p.Entrypoints {
+		names = append(names, e.Name)
+	}
+	if want := []string{"claude", "vscode"}; !slices.Equal(names, want) {
+		t.Errorf("entrypoints = %v, want %v", names, want)
 	}
 	if want := []string{"Claude", "VS Code", "Git", "GitHub CLI"}; !slices.Equal(parts, want) {
 		t.Errorf("part comments in mounts = %v, want %v", parts, want)
@@ -214,7 +222,7 @@ func TestStarterTemplateMatchesReadme(t *testing.T) {
 	}
 	want := entries(union)
 	got := entries(importStarter(t, "/home/you/src/myproject"))
-	for _, key := range []string{"mounts", "allow", "env"} {
+	for _, key := range []string{"mounts", "allow", "env", "entrypoints"} {
 		if len(want[key]) == 0 {
 			t.Errorf("README blocks have no %s entries", key)
 		}

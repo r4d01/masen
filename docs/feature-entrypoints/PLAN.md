@@ -42,7 +42,7 @@ Starting a program in the sandbox often needs a long command with fixed variable
 - **Done when:** unit tests cover every rule and error; e2e runs an entrypoint through `--entrypoint` and through plain `masen` with a single entrypoint; the README quotes every new message.
 
 ### 04-starter
-- **Status:** to do
+- **Status:** done
 - **Goal:** `claude` and `vscode` entrypoints in the starter template and the README examples, in place of the "Start it with" lines.
 - **Touches:** templates/, README.md (examples)
 - **Depends on:** 03-choose
