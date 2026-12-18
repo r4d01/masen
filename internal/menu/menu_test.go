@@ -21,7 +21,7 @@ const (
 
 func pick(keys string) (int, string, error) {
 	var out bytes.Buffer
-	i, err := run(strings.NewReader(keys), &out, items)
+	i, err := run(strings.NewReader(keys), &out, items, 0)
 	return i, out.String(), err
 }
 
@@ -99,7 +99,26 @@ func TestClearsItself(t *testing.T) {
 }
 
 func TestNoItems(t *testing.T) {
-	if _, err := run(strings.NewReader(enter), &bytes.Buffer{}, nil); err == nil {
+	if _, err := run(strings.NewReader(enter), &bytes.Buffer{}, nil, 0); err == nil {
 		t.Fatal("want an error")
+	}
+}
+
+func TestRowsAreCutToTheWidth(t *testing.T) {
+	long := []Item{{Name: "claude", Description: strings.Repeat("é", 100)}, {Name: "b"}}
+	var out bytes.Buffer
+	if _, err := run(strings.NewReader(enter), &out, long, 20); err != nil {
+		t.Fatal(err)
+	}
+	drawing := out.String()
+	drawing = drawing[:strings.Index(drawing, "\x1b[3A")]
+	for _, line := range strings.Split(drawing, "\r\n") {
+		line = strings.TrimPrefix(line, "\r\x1b[K")
+		if n := len([]rune(line)); n > 19 {
+			t.Errorf("line of %d runes exceeds the width: %q", n, line)
+		}
+	}
+	if !strings.Contains(drawing, "[x] claude  ééé") {
+		t.Errorf("row not cut by runes: %q", drawing)
 	}
 }

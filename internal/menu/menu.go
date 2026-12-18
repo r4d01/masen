@@ -34,16 +34,20 @@ func Choose(in, out *os.File, items []Item) (int, error) {
 		return 0, err
 	}
 	defer term.Restore(int(in.Fd()), state)
-	return run(in, out, items)
+	width := 0 // no cutting when the size is unknown
+	if w, _, err := term.GetSize(int(out.Fd())); err == nil {
+		width = w
+	}
+	return run(in, out, items, width)
 }
 
 // run is Choose without the terminal mode, so tests can script the keys.
-func run(in io.Reader, out io.Writer, items []Item) (int, error) {
+func run(in io.Reader, out io.Writer, items []Item, width int) (int, error) {
 	if len(items) == 0 {
 		return 0, errors.New("menu: no items")
 	}
 	cur := 0
-	draw(out, items, cur, false)
+	draw(out, items, cur, width, false)
 	defer erase(out, len(items)+1)
 	buf := make([]byte, 16)
 	for {
@@ -62,7 +66,7 @@ func run(in io.Reader, out io.Writer, items []Item) (int, error) {
 					cur = (cur + 1) % len(items)
 				}
 				i += 3
-				draw(out, items, cur, true)
+				draw(out, items, cur, width, true)
 				continue
 			case buf[i] == 0x1b:
 				return 0, ErrCancelled
@@ -75,10 +79,22 @@ func run(in io.Reader, out io.Writer, items []Item) (int, error) {
 	}
 }
 
+// cut shortens s to at most width-1 runes (0 means no limit), so that every
+// row takes exactly one screen line and the cursor moves back by row count.
+func cut(s string, width int) string {
+	if width <= 0 {
+		return s
+	}
+	if r := []rune(s); len(r) > width-1 {
+		return string(r[:max(width-1, 0)])
+	}
+	return s
+}
+
 // draw writes the rows and the footer. With redraw it first moves the cursor
 // back to the top of the previous drawing. Lines end in \r\n because raw mode
 // does not translate newlines.
-func draw(out io.Writer, items []Item, cur int, redraw bool) {
+func draw(out io.Writer, items []Item, cur, width int, redraw bool) {
 	var b strings.Builder
 	if redraw {
 		fmt.Fprintf(&b, "\x1b[%dA", len(items)+1)
@@ -92,9 +108,9 @@ func draw(out io.Writer, items []Item, cur int, redraw bool) {
 		if d := firstLine(it.Description); d != "" {
 			line += "  " + summary.Escape(d)
 		}
-		b.WriteString("\r\x1b[K" + line + "\r\n")
+		b.WriteString("\r\x1b[K" + cut(line, width) + "\r\n")
 	}
-	b.WriteString("\r\x1b[K" + footer + "\r\n")
+	b.WriteString("\r\x1b[K" + cut(footer, width) + "\r\n")
 	io.WriteString(out, b.String())
 }
 
