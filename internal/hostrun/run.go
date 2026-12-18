@@ -31,7 +31,7 @@ type runConfig struct {
 	Bwrap   string // resolved path of bwrap
 	Argv    []string
 	Files   []*os.File         // data descriptors for bwrap, in order
-	Forward *forward.Forwarder // the open exposed ports; nil when there are none; run closes it
+	Forward *forward.Forwarder // the open exposed ports, or nil; run closes it. forward.Listen(nil) returns a live, empty forwarder
 	Spec    spec.Spec
 	Color   bool
 }
@@ -42,6 +42,7 @@ type runEnv struct {
 	resolver              proxy.Resolver
 	notify                func(chan<- os.Signal, ...os.Signal)
 	stopNotify            func(chan<- os.Signal)
+	listen                func(*os.File) (*control.Listener, error)
 }
 
 // run starts the sandbox and returns masen's exit code.
@@ -51,6 +52,7 @@ func run(cfg runConfig) int {
 		resolver:   net.DefaultResolver,
 		notify:     signal.Notify,
 		stopNotify: signal.Stop,
+		listen:     control.NewListener,
 	})
 }
 
@@ -80,25 +82,26 @@ func runWith(cfg runConfig, env runEnv) int {
 		closeFiles(cfg.Files)
 	})
 	defer closeChild()
+	// Subscribe before raw mode starts, so a signal can't kill masen with
+	// the terminal still raw, and before bwrap starts, so it can't kill
+	// masen between the start and the forwarding.
+	sigs := make(chan os.Signal, 8)
+	env.notify(sigs, syscall.SIGINT, syscall.SIGTERM, syscall.SIGHUP, syscall.SIGQUIT)
+	defer env.stopNotify(sigs)
+
 	relay, err := term.Start(env.stdin, env.stdout, env.stderr)
 	if err != nil {
 		host.Close()
 		return fail(err)
 	}
-	defer relay.Restore()
-	l, err := control.NewListener(host) // l owns host from here on
+	defer relay.Stop()         // also restores the terminal; safe to repeat
+	l, err := env.listen(host) // l owns host from here on
 	if err != nil {
 		return fail(err)
 	}
 	p := proxy.New(cfg.Spec.Allow, env.resolver)
 	serveErr := make(chan error, 1)
 	go func() { serveErr <- p.Serve(l) }()
-
-	// Subscribe before bwrap starts, so a signal can't kill masen between
-	// the start and the forwarding.
-	sigs := make(chan os.Signal, 8)
-	env.notify(sigs, syscall.SIGINT, syscall.SIGTERM, syscall.SIGHUP, syscall.SIGQUIT)
-	defer env.stopNotify(sigs)
 
 	cmd := exec.Cmd{
 		Path:        cfg.Bwrap,

@@ -8,6 +8,7 @@ import (
 	"path/filepath"
 	"strconv"
 	"strings"
+	"syscall"
 	"testing"
 
 	"github.com/r4d01/masen/internal/menu"
@@ -561,6 +562,27 @@ func TestEntrypointMenuCancelled(t *testing.T) {
 	e.wantErr(t, e.main(), "masen: no entrypoint chosen")
 }
 
+func TestEntrypointMenuInterrupted(t *testing.T) {
+	e := newEnv(t)
+	e.profile(t, twoEntrypoints)
+	e.d.stdinIsTerminal, e.d.stderrIsTerminal = true, true
+	e.d.chooseEntry = func([]menu.Item) (int, error) { return 0, menu.Interrupted{Signal: syscall.SIGHUP} }
+	var raised os.Signal
+	e.d.endBySignal = func(s os.Signal) { raised = s }
+	if c := e.main(); c != 129 {
+		t.Errorf("exit = %d", c)
+	}
+	if raised != syscall.SIGHUP {
+		t.Errorf("raised %v, want SIGHUP", raised)
+	}
+	if e.errb.Len() != 0 {
+		t.Errorf("stderr: %s", e.errb)
+	}
+	if len(e.runs) != 0 {
+		t.Error("a program ran")
+	}
+}
+
 func TestEntrypointMenuNeedsTerminal(t *testing.T) {
 	const want = "masen: choosing an entrypoint needs a terminal; use --entrypoint NAME or give a program"
 	for _, term := range [][2]bool{{false, true}, {true, false}, {false, false}} {
@@ -582,4 +604,12 @@ func TestProgramIgnoresEntrypoints(t *testing.T) {
 	if got := strings.Join(e.runs[0].Argv[len(e.runs[0].Argv)-3:], " "); got != "echo --entrypoint two" {
 		t.Errorf("ran %q", got)
 	}
+}
+
+func TestEntrypointMenuDoesNotFit(t *testing.T) {
+	e := newEnv(t)
+	e.profile(t, twoEntrypoints)
+	e.d.stdinIsTerminal, e.d.stderrIsTerminal = true, true
+	e.d.chooseEntry = func([]menu.Item) (int, error) { return 0, menu.ErrDoesNotFit }
+	e.wantErr(t, e.main(), "masen: the entrypoint menu doesn't fit the terminal; use --entrypoint NAME or give a program")
 }

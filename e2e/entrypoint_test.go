@@ -3,6 +3,14 @@
 package e2e
 
 import (
+	"os"
+	"os/exec"
+	"reflect"
+	"syscall"
+	"time"
+
+	"golang.org/x/sys/unix"
+	"golang.org/x/term"
 	"strings"
 	"testing"
 )
@@ -30,5 +38,78 @@ func TestSingleEntrypointRunsDirectly(t *testing.T) {
 	r := run(t, e)
 	if r.Code != 0 || r.Stdout != "single\n" {
 		t.Fatalf("exit %d, stdout %q\nstderr: %s", r.Code, r.Stdout, r.Stderr)
+	}
+}
+
+// TestMenuSignalEndsMasenBySignal sends a signal to masen while its menu
+// is shown on a terminal. masen must give the terminal back and end by that
+// signal, so that the parent sees the signal and not an exit code.
+func TestMenuSignalEndsMasenBySignal(t *testing.T) {
+	for _, sig := range []syscall.Signal{syscall.SIGTERM, syscall.SIGHUP, syscall.SIGINT, syscall.SIGQUIT} {
+		t.Run(sig.String(), func(t *testing.T) {
+			e := newEnv(t)
+			e.writeProfile(t, "entrypoints:\n  - name: one\n    command: ['true']\n  - name: two\n    command: ['true']\n")
+			master, slave := openPTY(t)
+			defer master.Close()
+			defer slave.Close()
+			ws := &unix.Winsize{Row: 24, Col: 80}
+			if err := unix.IoctlSetWinsize(int(slave.Fd()), unix.TIOCSWINSZ, ws); err != nil {
+				t.Fatal(err)
+			}
+			before, err := term.GetState(int(slave.Fd()))
+			if err != nil {
+				t.Fatal(err)
+			}
+			cmd := exec.Command(masenBin)
+			cmd.Dir = e.Project
+			cmd.Env = []string{"HOME=" + e.Home, "PATH=" + os.Getenv("PATH"), "NO_COLOR=1"}
+			cmd.Stdin, cmd.Stdout, cmd.Stderr = slave, slave, slave
+			if err := cmd.Start(); err != nil {
+				t.Fatal(err)
+			}
+			exited := make(chan error, 1)
+			go func() { exited <- cmd.Wait() }()
+			t.Cleanup(func() { cmd.Process.Kill() })
+
+			// The footer is drawn once the menu has subscribed to signals.
+			drawn := make(chan struct{})
+			go func() {
+				var got []byte
+				buf := make([]byte, 256)
+				for !strings.Contains(string(got), "changes the list") {
+					n, err := master.Read(buf)
+					if err != nil {
+						return
+					}
+					got = append(got, buf[:n]...)
+				}
+				close(drawn)
+			}()
+			select {
+			case <-drawn:
+			case <-time.After(30 * time.Second):
+				t.Fatal("the menu was not drawn")
+			}
+			cmd.Process.Signal(sig)
+			select {
+			case err := <-exited:
+				ee, ok := err.(*exec.ExitError)
+				if !ok {
+					t.Fatalf("masen ended with %v", err)
+				}
+				ws := ee.Sys().(syscall.WaitStatus)
+				switch {
+				case sig == syscall.SIGQUIT && ws.ExitStatus() != 131,
+					sig != syscall.SIGQUIT && (!ws.Signaled() || ws.Signal() != sig):
+					t.Fatalf("masen ended with %v, want %v", err, sig)
+				}
+			case <-time.After(30 * time.Second):
+				t.Fatal("masen did not end")
+			}
+			after, _ := term.GetState(int(slave.Fd()))
+			if !reflect.DeepEqual(before, after) {
+				t.Error("terminal settings changed")
+			}
+		})
 	}
 }

@@ -1,14 +1,18 @@
 package hostrun
 
 import (
+	"errors"
 	"io"
 	"net"
 	"os"
 	"os/signal"
+	"runtime"
 	"strings"
 	"testing"
 
+	"github.com/r4d01/masen/internal/control"
 	"github.com/r4d01/masen/internal/proxy"
+	"github.com/r4d01/masen/internal/term"
 )
 
 func TestToSummary(t *testing.T) {
@@ -58,6 +62,7 @@ func testEnv(t *testing.T) (runEnv, *os.File) {
 		resolver:   net.DefaultResolver,
 		notify:     func(chan<- os.Signal, ...os.Signal) {},
 		stopNotify: signal.Stop,
+		listen:     control.NewListener,
 	}, errf
 }
 
@@ -87,5 +92,39 @@ func TestRunWithMissingBwrap(t *testing.T) {
 		if !strings.HasPrefix(readAll(t, errf), "masen: ") {
 			t.Errorf("bwrap %q: no masen error line", bw)
 		}
+	}
+}
+
+// A control-listener failure after the terminal relay started must stop the
+// relay: afterwards nothing may read the host's input any more.
+func TestRunWithListenFailureStopsRelay(t *testing.T) {
+	master, slave, err := term.OpenPTY()
+	if err != nil {
+		t.Skip(err)
+	}
+	defer master.Close()
+	defer slave.Close()
+
+	env, errf := testEnv(t)
+	env.stdin = slave
+	env.listen = func(f *os.File) (*control.Listener, error) {
+		f.Close()
+		return nil, errors.New("listen failed")
+	}
+	// The first run starts the runtime's own signal goroutine, which stays;
+	// count around the second.
+	runWith(runConfig{}, env)
+	before := runtime.NumGoroutine()
+	if c := runWith(runConfig{}, env); c != 125 {
+		t.Fatalf("run = %d", c)
+	}
+	if !strings.Contains(readAll(t, errf), "listen failed") {
+		t.Errorf("stderr lacks the listener error")
+	}
+	// relay.Stop joins the relay's goroutines (input and output copiers,
+	// window-size loop) before runWith returns, so the count is settled
+	// here. Without the stop they would still be running.
+	if after := runtime.NumGoroutine(); after > before {
+		t.Errorf("relay goroutines left running: %d before, %d after", before, after)
 	}
 }

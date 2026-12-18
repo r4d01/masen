@@ -1,10 +1,21 @@
 package menu
 
 import (
+	"bufio"
+	"fmt"
+	"io"
+	"os/exec"
+	"reflect"
+	"syscall"
+
 	"bytes"
 	"errors"
+	"golang.org/x/sys/unix"
+	"golang.org/x/term"
+	"os"
 	"strings"
 	"testing"
+	"time"
 )
 
 var items = []Item{
@@ -19,10 +30,38 @@ const (
 	enter = "\r"
 )
 
-func pick(keys string) (int, string, error) {
+// runKeys runs the menu on pipes. It writes each chunk to stdin, waits gap
+// after each one, then closes stdin (end of input). Wake is written after the
+// chunks when wake is true.
+func runKeys(t *testing.T, items []Item, width int, gap time.Duration, wake bool, chunks ...string) (int, string, error) {
+	t.Helper()
+	inR, inW, err := os.Pipe()
+	if err != nil {
+		t.Fatal(err)
+	}
+	wakeR, wakeW, err := os.Pipe()
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { inR.Close(); wakeR.Close(); wakeW.Close() })
+	go func() {
+		defer inW.Close()
+		for _, c := range chunks {
+			inW.WriteString(c)
+			time.Sleep(gap)
+		}
+		if wake {
+			wakeW.Write([]byte{1})
+			time.Sleep(time.Hour) // keep stdin open: only wake may end the menu
+		}
+	}()
 	var out bytes.Buffer
-	i, err := run(strings.NewReader(keys), &out, items, 0)
+	i, err := run(inR, wakeR, &out, items, width)
 	return i, out.String(), err
+}
+
+func pick(t *testing.T, keys string) (int, string, error) {
+	return runKeys(t, items, 0, 0, false, keys)
 }
 
 func TestKeys(t *testing.T) {
@@ -39,7 +78,7 @@ func TestKeys(t *testing.T) {
 		{"newline", down + "\n", 1},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			got, _, err := pick(tc.keys)
+			got, _, err := pick(t, tc.keys)
 			if err != nil || got != tc.want {
 				t.Fatalf("got %d, %v; want %d", got, err, tc.want)
 			}
@@ -50,7 +89,7 @@ func TestKeys(t *testing.T) {
 func TestCancel(t *testing.T) {
 	for name, keys := range map[string]string{"esc": "\x1b", "ctrl-c": "\x03", "eof": "", "eof after move": down} {
 		t.Run(name, func(t *testing.T) {
-			if _, _, err := pick(keys); !errors.Is(err, ErrCancelled) {
+			if _, _, err := pick(t, keys); !errors.Is(err, ErrCancelled) {
 				t.Fatalf("err = %v", err)
 			}
 		})
@@ -58,12 +97,12 @@ func TestCancel(t *testing.T) {
 }
 
 func TestDrawing(t *testing.T) {
-	_, out, _ := pick(down + enter)
+	_, out, _ := pick(t, down+enter)
 	first := out[:strings.Index(out, "\x1b[4A")]
 	for _, want := range []string{
 		"[x] claude  Claude Code\r\n",
 		"[ ] vscode\r\n",
-		"run `masen --edit` to edit the entrypoints.\r\n",
+		"↑/↓ move · Enter run · Esc cancel · masen --edit changes the list\r\n",
 	} {
 		if !strings.Contains(first, want) {
 			t.Errorf("first drawing lacks %q:\n%q", want, first)
@@ -78,7 +117,7 @@ func TestDrawing(t *testing.T) {
 }
 
 func TestEscapesControlCharacters(t *testing.T) {
-	_, out, _ := pick(enter)
+	_, out, _ := pick(t, enter)
 	if strings.Contains(out, "a\x1b[2J") || strings.Contains(out, "\u202e") {
 		t.Errorf("control characters reached the terminal: %q", out)
 	}
@@ -88,37 +127,272 @@ func TestEscapesControlCharacters(t *testing.T) {
 }
 
 func TestClearsItself(t *testing.T) {
-	_, out, _ := pick(enter)
+	_, out, _ := pick(t, enter)
 	if !strings.HasSuffix(out, "\x1b[4A\r\x1b[J") {
 		t.Errorf("menu not cleared at the end: %q", out)
 	}
-	_, out, _ = pick("\x03")
+	_, out, _ = pick(t, "\x03")
 	if !strings.HasSuffix(out, "\x1b[4A\r\x1b[J") {
 		t.Errorf("cancelled menu not cleared: %q", out)
 	}
 }
 
 func TestNoItems(t *testing.T) {
-	if _, err := run(strings.NewReader(enter), &bytes.Buffer{}, nil, 0); err == nil {
+	if _, _, err := runKeys(t, nil, 0, 0, false, enter); err == nil {
 		t.Fatal("want an error")
 	}
 }
 
 func TestRowsAreCutToTheWidth(t *testing.T) {
-	long := []Item{{Name: "claude", Description: strings.Repeat("é", 100)}, {Name: "b"}}
-	var out bytes.Buffer
-	if _, err := run(strings.NewReader(enter), &out, long, 20); err != nil {
-		t.Fatal(err)
+	long := []Item{
+		{Name: "claude", Description: strings.Repeat("é", 100)},
+		{Name: "日本語日本語日本語日本語日本語"},
+		{Name: "ascii", Description: strings.Repeat("x", 100)},
 	}
-	drawing := out.String()
-	drawing = drawing[:strings.Index(drawing, "\x1b[3A")]
-	for _, line := range strings.Split(drawing, "\r\n") {
-		line = strings.TrimPrefix(line, "\r\x1b[K")
-		if n := len([]rune(line)); n > 19 {
-			t.Errorf("line of %d runes exceeds the width: %q", n, line)
+	for _, width := range []int{1, 2, 5, 20, 21} {
+		_, drawing, err := runKeys(t, long, width, 0, false, enter)
+		if err != nil {
+			t.Fatal(err)
+		}
+		drawing = drawing[:strings.Index(drawing, "\x1b[4A")]
+		for _, line := range strings.Split(drawing, "\r\n") {
+			line = strings.TrimPrefix(line, "\r\x1b[K")
+			cols := 0
+			for _, r := range line {
+				cols += runeColumns(r)
+			}
+			if cols > max(width-1, 0) {
+				t.Errorf("width %d: line of %d columns: %q", width, cols, line)
+			}
 		}
 	}
-	if !strings.Contains(drawing, "[x] claude  ééé") {
-		t.Errorf("row not cut by runes: %q", drawing)
+	_, drawing, _ := runKeys(t, long, 20, 0, false, enter)
+	if !strings.Contains(drawing, "[x] claude  ééé\r\n") {
+		t.Errorf("row not cut by columns: %q", drawing)
+	}
+}
+
+func TestRefusalIsQuotedInTheReadme(t *testing.T) {
+	readme, err := os.ReadFile("../../README.md")
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, want := range []string{"masen: " + ErrDoesNotFit.Error(), footer} {
+		if !strings.Contains(string(readme), want) {
+			t.Errorf("README does not quote %q", want)
+		}
+	}
+}
+
+func TestKeysArriveInPieces(t *testing.T) {
+	gap := 15 * time.Millisecond // shorter than the Esc wait
+	for name, chunks := range map[string][]string{
+		"esc then [B":     {"\x1b", "[B", enter},
+		"esc [ then B":    {"\x1b[", "B", enter},
+		"esc O then B":    {"\x1b", "OB", enter},
+		"CSI with params": {"\x1b[1;", "2B", enter},
+	} {
+		t.Run(name, func(t *testing.T) {
+			got, _, err := runKeys(t, items, 0, gap, false, chunks...)
+			if err != nil || got != 1 {
+				t.Fatalf("got %d, %v; want 1", got, err)
+			}
+		})
+	}
+}
+
+func TestLoneEscCancelsAfterTheWait(t *testing.T) {
+	start := time.Now()
+	// stdin stays open after the Esc, so only the timeout can end the menu.
+	_, _, err := runKeys(t, items, 0, time.Hour, false, "\x1b")
+	if !errors.Is(err, ErrCancelled) {
+		t.Fatalf("err = %v", err)
+	}
+	if d := time.Since(start); d < escWait {
+		t.Errorf("cancelled after %v, before the %v wait", d, escWait)
+	}
+}
+
+func TestWakeEndsTheMenuWhileIdle(t *testing.T) {
+	if _, _, err := runKeys(t, items, 0, 0, true); !errors.Is(err, errWoken) {
+		t.Fatalf("err = %v", err)
+	}
+}
+
+// openPty returns a pseudo-terminal pair of the given size.
+func openPty(t *testing.T, rows, cols uint16) (master, slave *os.File) {
+	t.Helper()
+	fd, err := unix.Open("/dev/ptmx", unix.O_RDWR|unix.O_NOCTTY|unix.O_CLOEXEC, 0)
+	if err != nil {
+		t.Skipf("no pseudo-terminal: %v", err)
+	}
+	master = os.NewFile(uintptr(fd), "ptmx")
+	n, err := unix.IoctlGetInt(fd, unix.TIOCGPTN)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := unix.IoctlSetPointerInt(fd, unix.TIOCSPTLCK, 0); err != nil {
+		t.Fatal(err)
+	}
+	slave, err = os.OpenFile(fmt.Sprintf("/dev/pts/%d", n), os.O_RDWR|syscall.O_NOCTTY|syscall.O_CLOEXEC, 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { master.Close(); slave.Close() })
+	ws := &unix.Winsize{Row: rows, Col: cols}
+	if err := unix.IoctlSetWinsize(int(slave.Fd()), unix.TIOCSWINSZ, ws); err != nil {
+		t.Fatal(err)
+	}
+	return master, slave
+}
+
+func TestHeightBoundary(t *testing.T) {
+	// Three rows and the footer are four lines, which need a screen of five.
+	for _, tc := range []struct {
+		height uint16
+		fits   bool
+	}{{4, false}, {5, true}} {
+		master, slave := openPty(t, tc.height, 80)
+		before, err := term.GetState(int(slave.Fd()))
+		if err != nil {
+			t.Fatal(err)
+		}
+		master.WriteString(enter) // lets a menu that was wrongly shown return
+		_, err = Choose(slave, slave, items)
+		if got := errors.Is(err, ErrDoesNotFit); got == tc.fits {
+			t.Errorf("height %d: err = %v, fits = %v", tc.height, err, tc.fits)
+		}
+		after, _ := term.GetState(int(slave.Fd()))
+		if !reflect.DeepEqual(before, after) {
+			t.Errorf("height %d: terminal settings changed", tc.height)
+		}
+	}
+}
+
+// TestHelperChoose is the program the terminal tests start. It shows the menu
+// on its stdin and stderr, prints how it ended, then reads one byte of stdin
+// to show that the menu left none behind.
+func TestHelperChoose(t *testing.T) {
+	if os.Getenv("MENU_HELPER") == "" {
+		t.Skip("only runs as a subprocess of the terminal tests")
+	}
+	i, err := Choose(os.Stdin, os.Stderr, items)
+	var intr Interrupted
+	switch {
+	case errors.As(err, &intr):
+		fmt.Printf("interrupted %v\n", intr.Signal)
+	case errors.Is(err, ErrCancelled):
+		fmt.Println("cancelled")
+	case err != nil:
+		fmt.Println("error", err)
+	default:
+		fmt.Println("chose", i)
+	}
+	b := make([]byte, 1)
+	os.Stdin.Read(b)
+	fmt.Printf("next byte %q\n", b)
+}
+
+// lines sends the lines a process prints on a pipe to a channel.
+func lines(r io.Reader) <-chan string {
+	ch := make(chan string, 16)
+	go func() {
+		defer close(ch)
+		sc := bufio.NewScanner(r)
+		for sc.Scan() {
+			ch <- sc.Text()
+		}
+	}()
+	return ch
+}
+
+func nextLine(t *testing.T, ch <-chan string) string {
+	t.Helper()
+	select {
+	case l, ok := <-ch:
+		if !ok {
+			t.Fatal("the menu process ended without the line")
+		}
+		return l
+	case <-time.After(10 * time.Second):
+		t.Fatal("timeout waiting for the menu process")
+	}
+	return ""
+}
+
+// TestTerminalIsGivenBack starts the menu in a subprocess on a pseudo-terminal
+// and ends it in each way. The terminal settings must be the same afterwards,
+// the way of ending must be reported, and the menu must not have read the byte
+// typed after it.
+func TestTerminalIsGivenBack(t *testing.T) {
+	for _, tc := range []struct {
+		name string
+		end  func(master *os.File, p *os.Process)
+		want string
+	}{
+		{"enter", func(m *os.File, _ *os.Process) { m.WriteString(down + enter) }, "chose 1"},
+		{"esc", func(m *os.File, _ *os.Process) { m.WriteString("\x1b") }, "cancelled"},
+		{"ctrl-c", func(m *os.File, _ *os.Process) { m.WriteString("\x03") }, "cancelled"},
+		{"eof", func(m *os.File, _ *os.Process) { m.Close() }, "cancelled"},
+		{"TERM", func(_ *os.File, p *os.Process) { p.Signal(syscall.SIGTERM) }, "interrupted terminated"},
+		{"HUP", func(_ *os.File, p *os.Process) { p.Signal(syscall.SIGHUP) }, "interrupted hangup"},
+		{"INT", func(_ *os.File, p *os.Process) { p.Signal(syscall.SIGINT) }, "interrupted interrupt"},
+		{"QUIT", func(_ *os.File, p *os.Process) { p.Signal(syscall.SIGQUIT) }, "interrupted quit"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			master, slave := openPty(t, 24, 80)
+			before, err := term.GetState(int(slave.Fd()))
+			if err != nil {
+				t.Fatal(err)
+			}
+			cmd := exec.Command(os.Args[0], "-test.run=^TestHelperChoose$")
+			cmd.Env = append(os.Environ(), "MENU_HELPER=1")
+			cmd.Stdin, cmd.Stderr = slave, slave
+			stdout, err := cmd.StdoutPipe()
+			if err != nil {
+				t.Fatal(err)
+			}
+			if err := cmd.Start(); err != nil {
+				t.Fatal(err)
+			}
+			t.Cleanup(func() { cmd.Process.Kill(); cmd.Wait() })
+			results := lines(stdout)
+			// The footer is drawn after the signals are subscribed and the
+			// terminal is raw, so the ending is sent to a ready menu.
+			seen := make(chan struct{})
+			go func() {
+				defer close(seen)
+				var got []byte
+				buf := make([]byte, 256)
+				for !strings.Contains(string(got), "changes the list") {
+					n, err := master.Read(buf)
+					if err != nil {
+						return
+					}
+					got = append(got, buf[:n]...)
+				}
+				seen <- struct{}{}
+			}()
+			select {
+			case <-seen:
+			case <-time.After(10 * time.Second):
+				t.Fatal("the menu was not drawn")
+			}
+			tc.end(master, cmd.Process)
+			if got := nextLine(t, results); got != tc.want {
+				t.Fatalf("menu ended with %q, want %q", got, tc.want)
+			}
+			if tc.name == "eof" {
+				return // the terminal is gone: nothing to restore or type
+			}
+			after, _ := term.GetState(int(slave.Fd()))
+			if !reflect.DeepEqual(before, after) {
+				t.Error("terminal settings changed")
+			}
+			master.WriteString("Z\n")
+			if got := nextLine(t, results); got != `next byte "Z"` {
+				t.Errorf("the byte after the menu was %s", got)
+			}
+		})
 	}
 }
