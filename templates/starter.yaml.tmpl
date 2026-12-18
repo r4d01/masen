@@ -1,9 +1,9 @@
 # masen starter template: Claude Code, VS Code, git and GitHub CLI.
 # VS Code needs a Wayland desktop, the .deb or .rpm package (under /usr), and its
-# extensions, Claude Code's included, on the host. Start it with:
-#   masen env VSCODE_CLI=1 DISABLE_AUTOUPDATER=1 /usr/share/code/code --ozone-platform=wayland --password-store=basic .
-# Without D-Bus it can't see the desktop's dark mode; on GNOME, add after DISABLE_AUTOUPDATER=1:
-#   GTK_THEME="Adwaita$(gsettings get org.gnome.desktop.interface color-scheme | grep -q dark && echo :dark)"
+# extensions, Claude Code's included, on the host. Start them with plain masen,
+# which offers the entrypoints at the end of this file, or with masen --entrypoint NAME.
+# Without D-Bus VS Code can't see the desktop's dark mode; the README shows how to set
+# GTK_THEME on GNOME when you start it by hand.
 # Delete the parts you don't need, change the lines marked "adapt",
 # then run "masen true" first and read the summary.
 #
@@ -12,7 +12,6 @@
 # rw (changes reach the host), dev (device nodes only).
 mounts:
   # Claude (Claude Code)
-  # Start it with: masen env DISABLE_AUTOUPDATER=1 claude   (its updater can't replace the read-only program)
   # The session folder also holds Claude's auto-memory, which later Claude sessions on the host load: what the agent writes there reaches them.
   ~/.local/share/claude: ro                                               # the installed program; adapt
   ~/.local/bin/claude: ro                                                 # its launcher; adapt
@@ -56,6 +55,15 @@ env:
   - XDG_RUNTIME_DIR                            # the folder that holds it, as on the host
   # GitHub CLI (gh)
   # - GH_TOKEN                                 # instead of mounting ~/.config/gh/
+entrypoints:
+  # Claude (Claude Code)
+  - name: claude
+    command: [env, DISABLE_AUTOUPDATER=1, claude]   # its updater can't replace the read-only program
+    description: Claude Code without its updater
+  # VS Code (VS Code)
+  - name: vscode
+    command: [env, VSCODE_CLI=1, DISABLE_AUTOUPDATER=1, /usr/share/code/code, --ozone-platform=wayland, --password-store=basic, .]
+    description: VS Code on Wayland, with Claude Code's extension
 # Claude Code in VS Code's terminal reaches the extension over the sandbox's own
 # loopback; nothing is needed here.
 # Ports: expose a port that a program in the sandbox listens on, so that the
