@@ -22,7 +22,7 @@ The entrypoint menu can leave the terminal in raw mode after SIGTERM or SIGHUP, 
 ## Tasks
 
 ### 01-input
-- **Status:** to do
+- **Status:** done
 - **Goal:** `menu` reads in a `unix.Poll` loop with a wake pipe, buffers keys across reads, uses the 50 ms Esc wait and accepts both arrow encodings.
 - **Touches:** internal/menu/
 - **Depends on:** none
