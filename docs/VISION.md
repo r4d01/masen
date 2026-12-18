@@ -10,13 +10,13 @@ Primarily the author: a Linux developer who does not trust AI coding agents and 
 
 ## Goals
 - Run any program in a bubblewrap sandbox that sees only the current folder, read-only system folders and what the user mounts, and changes nothing outside the current folder unless a path is mounted `rw`.
-- Let the program reach the network only through a host-side proxy, and only allowlisted hosts by name. The one exception is the opt-in Claude Code VS Code link to one host loopback port that masen chooses.
+- Let the program reach the network only through a host-side proxy, and only allowlisted hosts by name.
 - Keep the configuration on the host, out of the sandbox's reach, and show what it grants before every run.
 - Make the user's responsibility for mounts unmistakable, and grow into the author's daily tool for agent work.
 - Stay small enough for one person to audit: one Go binary that needs only bubblewrap, with fast startup.
 
 ## Non-goals
-- No agent- or language-specific behaviour at run time, except `claude: ide`. Agent knowledge lives only in the starter template and an import variable, applied once at import.
+- No agent- or language-specific behaviour at run time. Agent knowledge lives only in the starter template and an import variable, applied once at import.
 - No toolchain detection, installation, catalogs or cache volumes; no automatic git identity.
 - No resource limits in v1.
 - Not a container runtime: no images, registry or orchestration.
@@ -28,10 +28,9 @@ Primarily the author: a Linux developer who does not trust AI coding agents and 
 - **Own tool instead of sandbox-runtime, devsandbox or ai-jail:** the user does not trust third-party agent sandboxes and wants one they understand.
 - **No paths refused for their content:** what to mount is the user's responsibility, stated in the warning. Only folders that are never a project, `rw` access to masen's config and masen's own sandbox paths are refused.
 - **Config on the host, outside the project:** a config in the project can be changed through `.git` and host git, so the agent could set up its next run. Cost: profiles are not shared or versioned with the project.
-- **The agent must never be able to set up the next run:** so masen refuses writable profiles and binaries, symlinked mount paths inside writable mounts, and a writable `~/.claude/ide`.
+- **The agent must never be able to set up the next run:** so masen refuses writable profiles and binaries, and symlinked mount paths inside writable mounts.
 - **One profile per folder, created only by `--import` and changed by `--edit`:** one way to find a profile, every profile seen in an editor before it is saved, and a run never creates files on the host.
 - **Exit code 125 for masen's own errors:** like `env`, `docker` and `podman`, so callers can tell them from the program's.
 - **Proxy reached through a relay in masen itself:** chosen over pasta or slirp4netns with iptables, which bring back IP filtering and a real network stack in the sandbox.
 - **Internal addresses only through IP-literal entries:** a name resolving to one cannot be told apart from DNS rebinding.
 - **No output filtering in v1:** parsing the output stream breaks TUIs and adds code to audit; the threat model states the gap.
-- **`claude: ide` as the one named exception:** the extension's WebSocket client ignores the proxy for `127.0.0.1`, so the link needs a listener in the sandbox; it is off by default, VS Code only, and the sandbox can never choose the host port.
