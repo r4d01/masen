@@ -2,6 +2,8 @@
 # VS Code needs a Wayland desktop, the .deb or .rpm package (under /usr), and its
 # extensions, Claude Code's included, on the host. Start it with:
 #   masen env VSCODE_CLI=1 /usr/share/code/code --ozone-platform=wayland --password-store=basic .
+# Without D-Bus it can't see the desktop's dark mode; on GNOME, add after VSCODE_CLI=1:
+#   GTK_THEME="Adwaita$(gsettings get org.gnome.desktop.interface color-scheme | grep -q dark && echo :dark)"
 # Delete the parts you don't need, change the lines marked "adapt",
 # then run "masen true" first and read the summary.
 #

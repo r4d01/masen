@@ -318,6 +318,10 @@ masen env VSCODE_CLI=1 /usr/share/code/code --ozone-platform=wayland --password-
 ```
 
 - **Start.** The Electron binary directly, because the `code` launcher detaches and exits. `VSCODE_CLI=1` keeps masen's `PATH`: without it VS Code reads its environment from `$SHELL -i -l -c`, where Debian's `/etc/profile` resets `PATH`, and `claude` isn't found in the integrated terminal. `--password-store=basic` because there is no D-Bus and so no OS keyring. Chromium's own sandbox works inside masen.
+- **Desktop theme.** VS Code learns the desktop's dark or light mode from the desktop portal over D-Bus, which the sandbox doesn't have, so with `window.autoDetectColorScheme` it always picks the light theme. On GNOME, set `GTK_THEME` when you start it; the shell on the host reads the mode once, so a later switch shows after a restart:
+  ```sh
+  masen env VSCODE_CLI=1 GTK_THEME="Adwaita$(gsettings get org.gnome.desktop.interface color-scheme | grep -q dark && echo :dark)" /usr/share/code/code --ozone-platform=wayland --password-store=basic .
+  ```
 - **Next to the host's VS Code.** The sandboxed one starts while the host's is open; `/run` is private, so neither finds the other's IPC sockets.
 - **Data.** The host's own files at their usual paths: `~/.config/Code` is `overlay` (`ro` fails at startup; what VS Code writes is gone after the run) and `~/.vscode/extensions` is `ro`. Settings and extensions installed inside the sandbox are not saved. The sandbox can read all of both, including every extension's `globalStorage`.
 - **Network.** Only the hosts above. `update.code.visualstudio.com` is not allowed: VS Code can't update `/usr` from inside.
