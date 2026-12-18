@@ -30,7 +30,7 @@ With the starter template, Claude Code in the sandbox keeps saying "auto update 
 - **Done when:** the starter test keeps the template equal to the README and imports it, and all Test commands pass.
 
 ### 02-remove-ide-setting
-- **Status:** to do
+- **Status:** done
 - **Goal:** remove the setting, `internal/ide`, the lock-folder mount and refusals, the summary line, bubblewrap's `--ide-port`, and the README and starter parts, as in Design.
 - **Touches:** internal/ide/ (deleted), internal/profile/, internal/spec/, internal/bwrap/, internal/summary/, internal/hostrun/, e2e/, templates/starter.yaml.tmpl, README.md
 - **Depends on:** 01-starter-quiet, and the owners' changes to `docs/VISION.md` and `docs/ARCHITECTURE.md`
