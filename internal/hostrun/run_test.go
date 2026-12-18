@@ -2,19 +2,17 @@ package hostrun
 
 import (
 	"errors"
-	"fmt"
 	"io"
 	"net"
 	"os"
 	"os/signal"
+	"runtime"
 	"strings"
 	"testing"
-	"time"
-
-	"golang.org/x/sys/unix"
 
 	"github.com/r4d01/masen/internal/control"
 	"github.com/r4d01/masen/internal/proxy"
+	"github.com/r4d01/masen/internal/term"
 )
 
 func TestToSummary(t *testing.T) {
@@ -100,23 +98,11 @@ func TestRunWithMissingBwrap(t *testing.T) {
 // A control-listener failure after the terminal relay started must stop the
 // relay: afterwards nothing may read the host's input any more.
 func TestRunWithListenFailureStopsRelay(t *testing.T) {
-	mfd, err := unix.Open("/dev/ptmx", unix.O_RDWR|unix.O_NOCTTY|unix.O_CLOEXEC, 0)
+	master, slave, err := term.OpenPTY()
 	if err != nil {
-		t.Skip("no /dev/ptmx:", err)
+		t.Skip(err)
 	}
-	master := os.NewFile(uintptr(mfd), "ptmx")
 	defer master.Close()
-	n, err := unix.IoctlGetInt(mfd, unix.TIOCGPTN)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if err := unix.IoctlSetPointerInt(mfd, unix.TIOCSPTLCK, 0); err != nil {
-		t.Fatal(err)
-	}
-	slave, err := os.OpenFile(fmt.Sprintf("/dev/pts/%d", n), os.O_RDWR|unix.O_NOCTTY, 0)
-	if err != nil {
-		t.Fatal(err)
-	}
 	defer slave.Close()
 
 	env, errf := testEnv(t)
@@ -125,22 +111,20 @@ func TestRunWithListenFailureStopsRelay(t *testing.T) {
 		f.Close()
 		return nil, errors.New("listen failed")
 	}
+	// The first run starts the runtime's own signal goroutine, which stays;
+	// count around the second.
+	runWith(runConfig{}, env)
+	before := runtime.NumGoroutine()
 	if c := runWith(runConfig{}, env); c != 125 {
 		t.Fatalf("run = %d", c)
 	}
 	if !strings.Contains(readAll(t, errf), "listen failed") {
 		t.Errorf("stderr lacks the listener error")
 	}
-
-	if _, err := master.WriteString("x\n"); err != nil {
-		t.Fatal(err)
-	}
-	time.Sleep(200 * time.Millisecond)
-	if err := unix.SetNonblock(int(slave.Fd()), true); err != nil {
-		t.Fatal(err)
-	}
-	buf := make([]byte, 2)
-	if got, err := unix.Read(int(slave.Fd()), buf); err != nil || got != 2 {
-		t.Errorf("input was consumed after run returned: read %d, %v", got, err)
+	// relay.Stop joins the relay's goroutines (input and output copiers,
+	// window-size loop) before runWith returns, so the count is settled
+	// here. Without the stop they would still be running.
+	if after := runtime.NumGoroutine(); after > before {
+		t.Errorf("relay goroutines left running: %d before, %d after", before, after)
 	}
 }
