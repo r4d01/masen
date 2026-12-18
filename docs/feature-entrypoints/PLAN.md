@@ -26,7 +26,7 @@ Starting a program in the sandbox often needs a long command with fixed variable
 - **Done when:** unit tests cover a valid list and each error; the README describes the fields.
 
 ### 02-menu
-- **Status:** to do
+- **Status:** done
 - **Goal:** New package `internal/menu` that draws the rows, reads Up/Down/Enter/Esc/Ctrl-C in raw mode, clears itself and returns the choice or "cancelled". New component: the architect adds it to Components.
 - **Touches:** internal/menu/
 - **Depends on:** none
