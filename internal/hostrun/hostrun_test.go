@@ -10,7 +10,6 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/r4d01/masen/internal/ide"
 	"github.com/r4d01/masen/internal/profile"
 	"github.com/r4d01/masen/internal/spec"
 )
@@ -56,7 +55,6 @@ func newEnv(t *testing.T) *env {
 		physicalCwd:  func() (string, error) { return e.proj, nil },
 		executable:   func() (string, error) { return e.masen, nil },
 		lookupBwrap:  func() (string, error) { return e.bwrap, nil },
-		findIDE:      func(string, string) (ide.Lock, bool) { return ide.Lock{}, false },
 		checkVersion: func(_ string, n bool) error { e.overlay = append(e.overlay, n); return nil },
 		stdout:       e.out,
 		stderr:       e.errb,
@@ -480,92 +478,4 @@ func TestPortInUseFailsBeforeSummary(t *testing.T) {
 	if len(e.runs) != 0 || strings.Contains(e.errb.String(), "Profile:") {
 		t.Errorf("runs = %d; stderr:\n%s", len(e.runs), e.errb)
 	}
-}
-
-func TestIDEOffNeverLooksForAWindow(t *testing.T) {
-	e := newEnv(t)
-	e.d.findIDE = func(string, string) (ide.Lock, bool) { t.Error("findIDE called"); return ide.Lock{}, false }
-	for _, body := range []string{"", "claude:\n  ide: false\n"} {
-		e.profile(t, body)
-		if c := e.main("true"); c != 7 {
-			t.Fatalf("exit = %d; stderr:\n%s", c, e.errb)
-		}
-	}
-	if strings.Contains(e.errb.String(), "IDE:") {
-		t.Errorf("IDE line with ide off:\n%s", e.errb)
-	}
-	if e.runs[0].Spec.IDE != nil {
-		t.Error("Spec.IDE set")
-	}
-}
-
-func TestIDEWindowFound(t *testing.T) {
-	e := newEnv(t)
-	dir := ide.Dir(e.home)
-	if err := os.MkdirAll(dir, 0o700); err != nil {
-		t.Fatal(err)
-	}
-	lockPath := filepath.Join(dir, "12345.lock")
-	if err := os.WriteFile(lockPath, nil, 0o600); err != nil {
-		t.Fatal(err)
-	}
-	var gotHome, gotCwd string
-	e.d.findIDE = func(home, cwd string) (ide.Lock, bool) {
-		gotHome, gotCwd = home, cwd
-		return ide.Lock{Dir: dir, Path: lockPath, Port: 12345}, true
-	}
-	e.profile(t, "claude:\n  ide: true\n")
-	if c := e.main("true"); c != 7 {
-		t.Fatalf("exit = %d; stderr:\n%s", c, e.errb)
-	}
-	if gotHome != e.home || gotCwd != e.proj {
-		t.Errorf("findIDE(%q, %q)", gotHome, gotCwd)
-	}
-	sp := e.runs[0].Spec
-	if sp.IDE == nil || sp.IDE.Port != 12345 || sp.IDE.Lock != lockPath || sp.IDE.Dir != dir {
-		t.Errorf("Spec.IDE = %+v", sp.IDE)
-	}
-	if want := "IDE: VS Code on 127.0.0.1:12345 (" + lockPath + ")"; !strings.Contains(e.errb.String(), want) {
-		t.Errorf("stderr lacks %q:\n%s", want, e.errb)
-	}
-	argv := strings.Join(e.runs[0].Argv, " ")
-	if !strings.Contains(argv, "__init --ide-port 12345 -- true") {
-		t.Errorf("argv = %s", argv)
-	}
-}
-
-func TestIDENoWindow(t *testing.T) {
-	e := newEnv(t)
-	e.d.findIDE = func(string, string) (ide.Lock, bool) { return ide.Lock{}, false }
-	e.profile(t, "claude:\n  ide: true\n")
-	if c := e.main("true"); c != 7 {
-		t.Fatalf("exit = %d; stderr:\n%s", c, e.errb)
-	}
-	if want := "IDE: no VS Code window for " + e.proj; !strings.Contains(e.errb.String(), want) {
-		t.Errorf("stderr lacks %q:\n%s", want, e.errb)
-	}
-	if e.runs[0].Spec.IDE != nil || strings.Contains(strings.Join(e.runs[0].Argv, " "), "--ide-port") {
-		t.Error("link set up without a window")
-	}
-}
-
-func TestIDEPortClashStopsBeforeBwrap(t *testing.T) {
-	e := newEnv(t)
-	dir := ide.Dir(e.home)
-	os.MkdirAll(dir, 0o700)
-	e.d.findIDE = func(string, string) (ide.Lock, bool) {
-		return ide.Lock{Dir: dir, Path: filepath.Join(dir, "12345.lock"), Port: 12345}, true
-	}
-	e.profile(t, "claude:\n  ide: true\n")
-	e.wantErr(t, e.main("--port", "20000:12345", "true"), "sandbox port 12345 is the VS Code window's port")
-}
-
-func TestIDEWritableFolderRefusedWithoutWindow(t *testing.T) {
-	e := newEnv(t)
-	if err := os.MkdirAll(filepath.Join(e.home, ".claude"), 0o700); err != nil {
-		t.Fatal(err)
-	}
-	e.d.findIDE = func(string, string) (ide.Lock, bool) { return ide.Lock{}, false }
-	e.profile(t, "claude:\n  ide: true\nmounts:\n  ~/.claude: rw\n")
-	e.wantErr(t, e.main("true"), "would be writable inside the sandbox through")
 }

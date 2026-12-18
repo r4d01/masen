@@ -51,7 +51,6 @@ const (
 	OriginDefault Origin = iota
 	OriginProfile
 	OriginCLI
-	OriginIDE // the lock folder mount added for claude: ide
 )
 
 func (o Origin) String() string {
@@ -62,8 +61,6 @@ func (o Origin) String() string {
 		return "profile"
 	case OriginCLI:
 		return "command line"
-	case OriginIDE:
-		return "claude: ide"
 	}
 	return "unknown"
 }
@@ -86,8 +83,6 @@ type Input struct {
 	Cwd      string       // absolute, physical current folder
 	Env      []string     // host environment, KEY=VALUE
 	Masen    string       // path of the masen executable on the host
-	IDEDir   string       // the lock folder when claude: ide is on, whether or not a window matched
-	IDE      *IDE         // the chosen VS Code window, or nil; Dir is set by Build
 
 	fs fsys // tests only; nil means the real file system
 }
@@ -134,5 +129,4 @@ type Spec struct {
 	Env    []EnvVar // sorted by name
 	Unset  []string // profile env names that are not set on the host
 	Allow  AllowList
-	IDE    *IDE // the VS Code link, or nil
 }

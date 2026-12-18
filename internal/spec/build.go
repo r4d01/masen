@@ -57,10 +57,6 @@ func Build(in Input) (Spec, error) {
 		return Spec{}, err
 	}
 
-	if err := checkIDEClash(in.IDE, ports); err != nil {
-		return Spec{}, err
-	}
-
 	// 1. Parse, expand, refuse and de-duplicate.
 	var entries []userEntry
 	byDest := map[string]userEntry{}
@@ -68,12 +64,6 @@ func Build(in Input) (Spec, error) {
 		list   []MountEntry
 		origin Origin
 	}{{in.Profile, OriginProfile}, {in.CLI, OriginCLI}}
-	if in.IDE != nil && needsIDEMount(path.Clean(in.IDEDir), [][]MountEntry{in.Profile, in.CLI}, home, cwd) {
-		sources = append(sources, struct {
-			list   []MountEntry
-			origin Origin
-		}{[]MountEntry{{in.IDEDir, ModeRO}}, OriginIDE})
-	}
 	for _, src := range sources {
 		for _, e := range src.list {
 			mode, err := ParseMode(string(e.Mode))
@@ -156,11 +146,6 @@ func Build(in Input) (Spec, error) {
 		}
 		mounts = append(mounts, d)
 	}
-	if in.IDEDir != "" {
-		if err := checkIDEDirReadOnly(f, path.Clean(in.IDEDir), cwd, mounts, byDest); err != nil {
-			return Spec{}, err
-		}
-	}
 	mounts = append(mounts, selfBinds(mounts)...)
 	sort.SliceStable(mounts, func(i, j int) bool {
 		di, dj := depth(mounts[i].Dest), depth(mounts[j].Dest)
@@ -178,13 +163,7 @@ func Build(in Input) (Spec, error) {
 	if err != nil {
 		return Spec{}, err
 	}
-	var window *IDE
-	if in.IDE != nil {
-		w := *in.IDE
-		w.Dir = in.IDEDir
-		window = &w
-	}
-	return Spec{Home: home, Mounts: mounts, Ports: ports, Env: vars, Unset: unset, Allow: allow, IDE: window}, nil
+	return Spec{Home: home, Mounts: mounts, Ports: ports, Env: vars, Unset: unset, Allow: allow}, nil
 }
 
 func defaultMounts(f fsys, home, cwd, cwdSrc, masen string) ([]Mount, error) {
