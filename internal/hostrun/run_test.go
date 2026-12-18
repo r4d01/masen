@@ -1,13 +1,19 @@
 package hostrun
 
 import (
+	"errors"
+	"fmt"
 	"io"
 	"net"
 	"os"
 	"os/signal"
 	"strings"
 	"testing"
+	"time"
 
+	"golang.org/x/sys/unix"
+
+	"github.com/r4d01/masen/internal/control"
 	"github.com/r4d01/masen/internal/proxy"
 )
 
@@ -58,6 +64,7 @@ func testEnv(t *testing.T) (runEnv, *os.File) {
 		resolver:   net.DefaultResolver,
 		notify:     func(chan<- os.Signal, ...os.Signal) {},
 		stopNotify: signal.Stop,
+		listen:     control.NewListener,
 	}, errf
 }
 
@@ -87,5 +94,53 @@ func TestRunWithMissingBwrap(t *testing.T) {
 		if !strings.HasPrefix(readAll(t, errf), "masen: ") {
 			t.Errorf("bwrap %q: no masen error line", bw)
 		}
+	}
+}
+
+// A control-listener failure after the terminal relay started must stop the
+// relay: afterwards nothing may read the host's input any more.
+func TestRunWithListenFailureStopsRelay(t *testing.T) {
+	mfd, err := unix.Open("/dev/ptmx", unix.O_RDWR|unix.O_NOCTTY|unix.O_CLOEXEC, 0)
+	if err != nil {
+		t.Skip("no /dev/ptmx:", err)
+	}
+	master := os.NewFile(uintptr(mfd), "ptmx")
+	defer master.Close()
+	n, err := unix.IoctlGetInt(mfd, unix.TIOCGPTN)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := unix.IoctlSetPointerInt(mfd, unix.TIOCSPTLCK, 0); err != nil {
+		t.Fatal(err)
+	}
+	slave, err := os.OpenFile(fmt.Sprintf("/dev/pts/%d", n), os.O_RDWR|unix.O_NOCTTY, 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer slave.Close()
+
+	env, errf := testEnv(t)
+	env.stdin = slave
+	env.listen = func(f *os.File) (*control.Listener, error) {
+		f.Close()
+		return nil, errors.New("listen failed")
+	}
+	if c := runWith(runConfig{}, env); c != 125 {
+		t.Fatalf("run = %d", c)
+	}
+	if !strings.Contains(readAll(t, errf), "listen failed") {
+		t.Errorf("stderr lacks the listener error")
+	}
+
+	if _, err := master.WriteString("x\n"); err != nil {
+		t.Fatal(err)
+	}
+	time.Sleep(200 * time.Millisecond)
+	if err := unix.SetNonblock(int(slave.Fd()), true); err != nil {
+		t.Fatal(err)
+	}
+	buf := make([]byte, 2)
+	if got, err := unix.Read(int(slave.Fd()), buf); err != nil || got != 2 {
+		t.Errorf("input was consumed after run returned: read %d, %v", got, err)
 	}
 }
