@@ -414,7 +414,19 @@ allow:                  # host names or IP literals, optional ":port"
 env:                    # names of host variables to pass in (values are never stored)
   - GOFLAGS
   - GIT_AUTHOR_NAME
+entrypoints:            # optional named commands, see below
+  - name: claude
+    command: [env, DISABLE_AUTOUPDATER=1, claude]
+    description: Claude Code without its updater
 ```
+
+`entrypoints` is a list; each entry has these fields:
+
+- `name` (required): letters, digits, `.`, `_` and `-`; unique in the list.
+- `command` (required): a non-empty list of strings, run without a shell like `masen PROGRAM ARGS...`. There is no `env:` map: put fixed variables into the command, as in `[env, DISABLE_AUTOUPDATER=1, claude]`, so the profile still holds no values. `$(...)`, `~` and globs are not expanded.
+- `description` (optional): a string.
+
+A wrong entry is a profile error (125) that names its line, for example `line 4: entrypoint name "a" is listed twice`. It is checked on every run and when `--edit` or `--import` saves.
 
 The file must be exactly one YAML document. These are errors, and masen does not start: unknown fields, an invalid mode, two mount entries for the same path (after expanding `~`, resolving relative paths and cleaning, so `~/x` and `/home/you/x` clash), the same path in the profile and on the command line, and an `env` entry naming a variable masen sets itself (`HOME`, `MASEN`, `HTTP_PROXY`, `HTTPS_PROXY`, `http_proxy`, `https_proxy`, `NO_PROXY`, `no_proxy`, `NODE_USE_ENV_PROXY`). A name under `env` that is not set on the host is skipped and shown as `(unset)` in the summary.
 
