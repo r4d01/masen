@@ -27,7 +27,6 @@ In John Wyndham's *The Day of the Triffids*, Bill Masen works with triffids: use
 - VS Code itself in the sandbox on a Wayland desktop, with Claude Code inside it and the network through the allowlist.
 - Network only through the proxy, to allowlisted hosts: plain HTTP, HTTPS and ssh tunnels; refused requests listed after the run.
 - Exposed ports with `--port` or `ports:`.
-- Claude Code in the sandbox linked to the VS Code window of the folder (`claude: ide: true`).
 - A warning and a summary of everything the sandbox can reach, before every run.
 
 ## Requirements and installation
@@ -296,7 +295,7 @@ masen env DISABLE_AUTOUPDATER=1 claude
 
 Not verified, and therefore unknown: whether the agent needs other files; `overlay` is enough for the credentials and any other file; whether a login inside the sandbox works; whether every code path of the agent (MCP servers, plugin and update checks) honours the proxy variables.
 
-**VS Code.** On a Wayland desktop, VS Code can run inside masen, with Claude Code's extension and `claude` in its terminal. All traffic then goes through the allowlist, and the editor sees only the project. The extension and `claude` talk over the sandbox's own loopback, so `claude: ide` is not needed. Requirements: VS Code installed from the `.deb` or `.rpm` package (under `/usr`; Snap and Flatpak installs won't work), its extensions installed on the host, and Claude Code's part above. The profile of the project folder:
+**VS Code.** On a Wayland desktop, VS Code can run inside masen, with Claude Code's extension and `claude` in its terminal. All traffic then goes through the allowlist, and the editor sees only the project. The extension and `claude` talk over the sandbox's own loopback. Requirements: VS Code installed from the `.deb` or `.rpm` package (under `/usr`; Snap and Flatpak installs won't work), its extensions installed on the host, and Claude Code's part above. The profile of the project folder:
 
 ```yaml
 mounts:
@@ -415,11 +414,9 @@ allow:                  # host names or IP literals, optional ":port"
 env:                    # names of host variables to pass in (values are never stored)
   - GOFLAGS
   - GIT_AUTHOR_NAME
-claude:                 # Claude Code's link to the VS Code window of this folder; see "VS Code link"
-  ide: true             # true or false; default false
 ```
 
-The file must be exactly one YAML document. These are errors, and masen does not start: unknown fields (also inside `claude:`), `ide` set to anything but `true` or `false` (`yes`, `on`, `"true"` and `1` are refused with `line N: claude: ide must be true or false`), an invalid mode, two mount entries for the same path (after expanding `~`, resolving relative paths and cleaning, so `~/x` and `/home/you/x` clash), the same path in the profile and on the command line, and an `env` entry naming a variable masen sets itself (`HOME`, `MASEN`, `HTTP_PROXY`, `HTTPS_PROXY`, `http_proxy`, `https_proxy`, `NO_PROXY`, `no_proxy`, `NODE_USE_ENV_PROXY`). A name under `env` that is not set on the host is skipped and shown as `(unset)` in the summary.
+The file must be exactly one YAML document. These are errors, and masen does not start: unknown fields, an invalid mode, two mount entries for the same path (after expanding `~`, resolving relative paths and cleaning, so `~/x` and `/home/you/x` clash), the same path in the profile and on the command line, and an `env` entry naming a variable masen sets itself (`HOME`, `MASEN`, `HTTP_PROXY`, `HTTPS_PROXY`, `http_proxy`, `https_proxy`, `NO_PROXY`, `no_proxy`, `NODE_USE_ENV_PROXY`). A name under `env` that is not set on the host is skipped and shown as `(unset)` in the summary.
 
 ### Required permissions
 
@@ -541,7 +538,6 @@ Rules:
 - **Quote every entry in YAML.** An unquoted `[::1]:8080:3000` starts a YAML list, and an unquoted `8080:3000` can be read as a number in some YAML versions.
 - The default address is `127.0.0.1`. An address that is not loopback opens the program to everyone who can reach it, so the summary marks it `open to the network` and highlights it.
 - The program must listen on the sandbox's `127.0.0.1`, `::1` or all addresses, on a port from 1024 up. masen tries `127.0.0.1` first, then `::1`. Ports below 1024 and port 3128 (masen's own relay) can't be exposed.
-- With the [VS Code link](#vs-code-link) on and a window found, the sandbox port of that window can't be used either (see the error below).
 - Two entries can't use the same host address and port, whether they come from the profile, from `--port` or both.
 - The ports are opened before the summary and closed when masen exits. They are fixed at start: a port the program opens later isn't exposed, and a host port can't be changed during the run.
 - At most 256 connections are open at once, over all ports. A connection over the cap is closed at once and counted; after the run it is listed under [Refused requests](#refused-requests) as `- exposed ports  inbound connection dropped (over 256 open at once)`, with the count.
@@ -566,47 +562,6 @@ masen: port "80:8080": cannot open 127.0.0.1:80 on the host: permission denied; 
 ```
 
 The duplicate message names the two entries as written, with where each came from (`profile` or `command line`).
-
-With the VS Code link on and a window found, an entry whose sandbox port is the window's port is refused, because the link listens on that port in the sandbox (a host port equal to it is fine):
-
-```
-masen: port "20000:12345": sandbox port 12345 is the VS Code window's port (claude: ide, /home/you/.claude/ide/12345.lock); let the program listen on another port, or set ide to false
-```
-
-## VS Code link
-
-With `claude: ide: true` in the profile, `claude` (Claude Code) inside the sandbox can use the VS Code window that has the current folder open: diffs in the editor, the open file and the selection. It is for VS Code only. It is off by default.
-
-```yaml
-claude:
-  ide: true
-```
-
-How it works:
-
-- At start masen reads the lock files of Claude Code's VS Code extension, `~/.claude/ide/<port>.lock`, once. It only reads them (never writes, deletes or locks them), and skips any file it can't use. Only files named for a port from 10000 to 65535 count.
-- It picks a window that is running (the lock's process exists), whose workspace folder is the current folder or contains it. The deepest workspace folder wins, then the newest lock file. Workspace folders are compared as written, so a window opened through a symlinked path doesn't match.
-- If a window is found, masen mounts `~/.claude/ide` read-only (origin `claude: ide`), the sandbox's `127.0.0.1:<port>` leads to it, and every connection there is passed to the host's `127.0.0.1:<port>` and nowhere else. If you have your own entry for `~/.claude/ide` or a folder above it (`~/.claude`, `~`), your entry decides instead (`ro`, `overlay` or `hide`); an entry below it is nested under the mount.
-- Finding no window is not an error: the run goes on without the link.
-- The window is chosen once. If VS Code restarts during the run, the link stays broken until masen runs again.
-
-The summary shows one line after `Ports:`:
-
-```
-IDE: VS Code on 127.0.0.1:12345 (/home/you/.claude/ide/12345.lock)
-IDE: no VS Code window for /home/you/src/myproject
-```
-
-Errors, exit 125 before anything starts:
-
-```
-masen: port "20000:12345": sandbox port 12345 is the VS Code window's port (claude: ide, /home/you/.claude/ide/12345.lock); let the program listen on another port, or set ide to false
-masen: claude: ide: /home/you/.claude/ide would be writable inside the sandbox through "~/.claude" (profile, rw); a program there could plant a lock file that a later run follows; mount /home/you/.claude/ide ro, overlay or hide, or set ide to false
-```
-
-The second one is refused with `ide` on whether or not a window matches: a lock file's name decides which host port a later run connects to, so the sandbox must never be able to write the folder. `ro`, `overlay` and `hide` are allowed. It names `the current folder <folder>` when the current folder is `~/.claude/ide` or a folder above it; that is always refused, with or without a window, whatever the mounts below it.
-
-What this opens up is in the [threat model](#threat-model-and-known-limitations).
 
 ## Network
 
@@ -651,7 +606,6 @@ When any of stdin, stdout or stderr is a terminal, masen allocates a new pseudo-
 - **Copies of hidden content.** `hide` hides the path only; copies elsewhere (git history, backups, editor swap files) stay readable.
 - **Links.** A hardlink in the current folder or a mount exposes its target's content; a mounted symlink exposes its target; a symlink the program creates in the current folder or an `rw` mount is followed by host tools after the run.
 - **Exposed ports.** Everyone who can reach the host address and port talks to the program in the sandbox; with an address that is not loopback, that is everyone on the network, and even on loopback it is every user and program on the host. A page served from the sandbox and opened in the host browser runs with the browser's network access and can reach whatever the browser can, so open it in a separate browser profile.
-- **The VS Code link (`claude: ide: true`).** The sandbox can read every VS Code window's token in `~/.claude/ide`, and anything in the sandbox can use the chosen window's editor channel (open files, read and apply edits, as Claude Code does). The link is a route past the proxy and the allowlist to one host loopback port. Lock files left on the host by anyone who could write `~/.claude/ide` decide which port that is; masen never writes there and refuses to start when the sandbox could. masen doesn't check which editor wrote a lock file, so a fork or another editor that writes the same files is linked too; only VS Code is supported.
 - **The Wayland socket (VS Code in the sandbox).** A program with the socket can open windows and read the clipboard while it has focus. On compositors that offer screen-capture or virtual-keyboard protocols to every app (wlroots-based ones such as sway), it can also see the screen and type into other windows.
 - **Anything in the current folder** can be read, changed or deleted. Commit or back up first.
 - **Code in the current folder that later runs on the host:** git hooks (also in submodules), `.git/config` settings such as `core.hooksPath` or `core.fsmonitor`, `.envrc`, build files (`Makefile`, `package.json` scripts), editor tasks. Review the changes (`git diff`, plus `.git/hooks/` and `.git/config`, which `git diff` does not show) before running anything in the project on the host. The same goes for anything mounted `rw`.
@@ -673,7 +627,6 @@ When any of stdin, stdout or stderr is a terminal, masen allocates a new pseudo-
 - Agents that need credentials work only if you mount them, which makes them readable inside.
 - Toolchains, caches and everything outside the default folders are invisible until mounted.
 - Port 3128 can't be exposed, and exposed ports are fixed at start (see [Exposed ports](#exposed-ports)).
-- The VS Code link is VS Code only, reads the extension's undocumented lock files (`$HOME/.claude/ide`; `CLAUDE_CONFIG_DIR` is not honoured), chooses the window once, and breaks if VS Code restarts during the run (see [VS Code link](#vs-code-link)).
 - Devices must exist when masen starts; a device plugged in later, or one that reappears under another name (e.g. a board re-enumerating while being flashed), is not in the sandbox. Access still needs the host permissions or group (e.g. `dialout`); masen adds none. See [Devices](#devices).
 - `git commit` needs an identity: mount `~/.gitconfig` `ro`, or pass `GIT_AUTHOR_*`/`GIT_COMMITTER_*` through `env`.
 - `${masen.*}` variables are expanded only by `--import`; typed with `--edit`, they stay literal text.

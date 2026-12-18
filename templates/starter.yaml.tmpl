@@ -56,14 +56,8 @@ env:
   - XDG_RUNTIME_DIR                            # the folder that holds it, as on the host
   # GitHub CLI (gh)
   # - GH_TOKEN                                 # instead of mounting ~/.config/gh/
-# Claude (Claude Code): link to the VS Code window of this folder
-# Lets claude in the sandbox use the VS Code window that has this folder open
-# (diffs, the open file, the selection). The sandbox can then read every VS
-# Code window's token in ~/.claude/ide and use the chosen window's editor
-# channel. If VS Code restarts during the run, the link breaks until masen runs
-# again.
-# claude:
-#   ide: true
+# Claude Code in VS Code's terminal reaches the extension over the sandbox's own
+# loopback; nothing is needed here.
 # Ports: expose a port that a program in the sandbox listens on, so that the
 # host can connect to it. [ADDRESS:][HOSTPORT:]PORT, quoted; see the README.
 # ports:

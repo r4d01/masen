@@ -33,28 +33,6 @@ type Profile struct {
 	Ports  []string `yaml:"ports"`
 	Allow  []string `yaml:"allow"`
 	Env    []string `yaml:"env"`
-	Claude Claude   `yaml:"claude"`
-}
-
-// Claude is the claude section of a profile.
-type Claude struct {
-	IDE IDEFlag `yaml:"ide"`
-}
-
-// IDEFlag is a boolean that accepts only the plain YAML values true and false.
-type IDEFlag bool
-
-// UnmarshalYAML refuses yes, on, True, "true", 1 and every other spelling that
-// yaml.v3 could read as a boolean.
-func (f *IDEFlag) UnmarshalYAML(n *yaml.Node) error {
-	if n.Kind == yaml.ScalarNode && n.Tag == "!!null" {
-		return nil
-	}
-	if n.Kind != yaml.ScalarNode || n.Tag != "!!bool" || (n.Value != "true" && n.Value != "false") {
-		return fmt.Errorf("line %d: claude: ide must be true or false", n.Line)
-	}
-	*f = n.Value == "true"
-	return nil
 }
 
 var envNameRE = regexp.MustCompile(`^[A-Za-z_][A-Za-z0-9_]*$`)

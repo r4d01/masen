@@ -14,7 +14,6 @@ import (
 
 	"github.com/r4d01/masen/internal/bwrap"
 	"github.com/r4d01/masen/internal/forward"
-	"github.com/r4d01/masen/internal/ide"
 	"github.com/r4d01/masen/internal/profile"
 	"github.com/r4d01/masen/internal/spec"
 	"github.com/r4d01/masen/internal/summary"
@@ -27,7 +26,6 @@ type deps struct {
 	physicalCwd      func() (string, error)
 	executable       func() (string, error)
 	lookupBwrap      func() (string, error)
-	findIDE          func(home, cwd string) (ide.Lock, bool)
 	checkVersion     func(path string, needOverlay bool) error
 	stderrIsTerminal bool
 	stdout, stderr   io.Writer
@@ -50,7 +48,6 @@ func Main(args []string) int {
 			return filepath.EvalSymlinks(p)
 		},
 		lookupBwrap:      bwrap.Lookup,
-		findIDE:          ide.Find,
 		checkVersion:     bwrap.CheckVersion,
 		stderrIsTerminal: term.IsTerminal(int(os.Stderr.Fd())),
 		stdout:           os.Stdout,
@@ -124,14 +121,6 @@ func main(args []string, d deps) int {
 		Masen:    masen,
 	}
 	in.Profile = specMounts(res.Profile.Mounts)
-	if res.Profile.Claude.IDE {
-		// IDEDir is set whether or not a window matches, so spec refuses a
-		// lock folder that the sandbox could write in every case.
-		in.IDEDir = ide.Dir(home)
-		if lock, ok := d.findIDE(home, cwd); ok {
-			in.IDE = &spec.IDE{Lock: lock.Path, Port: lock.Port}
-		}
-	}
 	sp, err := spec.Build(in)
 	if err != nil {
 		return fail(err)
@@ -166,7 +155,7 @@ func main(args []string, d deps) int {
 	}
 
 	color := summary.UseColor(d.stderrIsTerminal, d.getenv("NO_COLOR"))
-	summary.Print(d.stderr, summary.Info{ProfilePath: res.Path, ProfileFound: res.Found, IDE: bool(res.Profile.Claude.IDE), Folder: cwd, Spec: sp}, color)
+	summary.Print(d.stderr, summary.Info{ProfilePath: res.Path, ProfileFound: res.Found, Spec: sp}, color)
 
 	return d.run(runConfig{Bwrap: bwrapPath, Argv: argv, Files: files, Forward: fwd, Spec: sp, Color: color})
 }

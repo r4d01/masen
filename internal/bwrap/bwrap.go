@@ -67,9 +67,6 @@ func Args(s spec.Spec, cwd string, program []string) ([]string, []*os.File, erro
 	}
 
 	b.add("--chdir", cwd, spec.MasenDest, "__init")
-	if s.IDE != nil {
-		b.add("--ide-port", strconv.Itoa(int(s.IDE.Port)))
-	}
 	b.add("--")
 	b.add(program...)
 	return b.argv, b.files, nil
