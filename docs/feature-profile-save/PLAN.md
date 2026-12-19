@@ -30,7 +30,7 @@
 - **Done when:** a failure before publishing leaves profile and folders unchanged and no temporary file; a folder sync failure (injectable, like `afterChecks`) leaves the new profile in place and returns `*SyncError`; `TestSaveExistingKeepsMode` passes; lint, unit and integration tests pass.
 
 ### 02-saved-message
-- **Status:** to do
+- **Status:** done
 - **Goal:** The editing session reports a `*profile.SyncError` as `masen: <folder>: <error>; <profile> saved, but may not survive a crash`, exit 125, editing copy not kept; if the text also fails a check, the usual `; saved` line follows. The save function becomes an `editEnv` field (default `profile.Save`) so tests can inject the error.
 - **Touches:** internal/hostrun/session.go, internal/hostrun edit tests, README.md
 - **Depends on:** 01-save-steps
