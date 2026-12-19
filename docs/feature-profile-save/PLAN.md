@@ -22,7 +22,7 @@
 ## Tasks
 
 ### 01-save-steps
-- **Status:** to do
+- **Status:** done
 - **Goal:** Split `profile.Save` into the Design's steps, drop the extra `checkFolders`, document the conflict window, remove `Original.mode` and the "feature 033" sentence. A folder open or sync error after publishing returns a new `*profile.SyncError` (folder and cause).
 - **Touches:** internal/profile/edit.go, internal/profile/edit_test.go, internal/profile/load.go
 - **Depends on:** none
