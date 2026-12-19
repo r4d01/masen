@@ -31,7 +31,7 @@ Every task changes only its own README paragraphs, so 01, 02 and 04 can run in p
 - **Done when:** table tests cover `[""]`, `[echo, "\0"]` and `[echo, ""]`; importing an invalid command exits 125 with its line; the README quote matches.
 
 ### 02-ports
-- **Status:** to do
+- **Status:** done
 - **Goal:** Ports accept exactly `PORT`, `HOSTPORT:PORT` and `ADDRESS:HOSTPORT:PORT`; every error lists the three forms with an IPv4 and an IPv6 example.
 - **Touches:** internal/spec/ports.go and its tests, `--port` help in internal/hostrun/flags.go, templates/starter.yaml.tmpl (ports comment), README.md
 - **Depends on:** none

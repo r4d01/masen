@@ -58,8 +58,8 @@ masen is never setuid. It refuses to run when its own binary, or the `bwrap` it 
 ## Usage
 
 ```
-masen [--mount PATH[:MODE]]... [--port [ADDRESS:][HOSTPORT:]PORT]... PROGRAM [ARGS...]
-masen [--mount PATH[:MODE]]... [--port [ADDRESS:][HOSTPORT:]PORT]... [--entrypoint NAME]
+masen [--mount PATH[:MODE]]... [--port ENTRY]... PROGRAM [ARGS...]
+masen [--mount PATH[:MODE]]... [--port ENTRY]... [--entrypoint NAME]
 masen --edit
 masen --import FILE.yaml.tmpl|https://URL.yaml.tmpl
 ```
@@ -67,7 +67,7 @@ masen --import FILE.yaml.tmpl|https://URL.yaml.tmpl
 | Option | Meaning |
 |---|---|
 | `--mount PATH[:MODE]` | Add a mount for this run only; repeatable. `MODE` is `hide`, `ro` (the default), `overlay`, `rw` or `dev` (device nodes only). Same checks as profile mounts. |
-| `--port [ADDRESS:][HOSTPORT:]PORT` | Expose a TCP port that the program listens on in the sandbox, for this run only; repeatable. For example `3000` or `8080:3000`. See [Exposed ports](#exposed-ports). |
+| `--port ENTRY` | Expose a TCP port that the program listens on in the sandbox, for this run only; repeatable. ENTRY is `PORT`, `HOSTPORT:PORT` or `ADDRESS:HOSTPORT:PORT`, for example `3000` or `8080:3000`. See [Exposed ports](#exposed-ports). |
 | `--entrypoint NAME` | Run the entrypoint `NAME` of the profile instead of a program. Takes no program and no `--edit` or `--import`, and can be given once. See [Entrypoints](#entrypoints). |
 | `--edit` | Edit the current folder's existing profile in your editor. Takes no other option. |
 | `--import SOURCE` | Create the current folder's profile from a `.yaml.tmpl` template, a local file or an `https://` URL, after you have edited it. Takes no other option. See [Creating a profile](#creating-a-profile). |
@@ -563,7 +563,7 @@ masen --port 3000 npm run dev
 
 Then open `http://localhost:3000` in the host browser.
 
-An entry is `[ADDRESS:][HOSTPORT:]PORT`: `PORT` is where the program listens in the sandbox, `HOSTPORT` is the port opened on the host (the same as `PORT` when left out), and `ADDRESS` is the host address (`127.0.0.1` when left out; an IPv6 address is written in brackets). For example:
+An entry is `PORT`, `HOSTPORT:PORT` or `ADDRESS:HOSTPORT:PORT` and nothing else, with no empty part: `PORT` is where the program listens in the sandbox, `HOSTPORT` is the port opened on the host (the same as `PORT` when left out), and `ADDRESS` is the host address (`127.0.0.1` when left out; an IPv6 address is written in brackets). For example:
 
 | Entry | Host | Sandbox |
 |---|---|---|
@@ -588,10 +588,10 @@ The summary lists them under `Ports:`, as `127.0.0.1:3000 -> sandbox 3000  comma
 Errors, all exit 125 before anything starts, each with its fix:
 
 ```
-masen: port "x": not a port entry; write [ADDRESS:][HOSTPORT:]PORT, for example 8080:3000
-masen: port "::1:80:3000": write an IPv6 address in brackets, for example [::1]:8080:3000
-masen: port "localhost:8080:3000": "localhost" is not an IP address; write 127.0.0.1 or [::1]
-masen: port "[::1]:3000": give the host port, for example [::1]:3000:3000
+masen: port "x": "x" is not a port number; write PORT, HOSTPORT:PORT or ADDRESS:HOSTPORT:PORT, for example 3000, 8080:3000, 127.0.0.1:8080:3000 or [::1]:8080:3000
+masen: port "::3000": not a port entry; write PORT, HOSTPORT:PORT or ADDRESS:HOSTPORT:PORT, for example 3000, 8080:3000, 127.0.0.1:8080:3000 or [::1]:8080:3000
+masen: port "127.0.0.1:3000": "127.0.0.1" is not a port number; write PORT, HOSTPORT:PORT or ADDRESS:HOSTPORT:PORT, for example 3000, 8080:3000, 127.0.0.1:8080:3000 or [::1]:8080:3000
+masen: port "localhost:8080:3000": "localhost" is not an IP address (write IPv6 in brackets); write PORT, HOSTPORT:PORT or ADDRESS:HOSTPORT:PORT, for example 3000, 8080:3000, 127.0.0.1:8080:3000 or [::1]:8080:3000
 masen: port "70000": 70000 is not a port number from 1 to 65535
 masen: port "80": programs in the sandbox cannot listen below 1024; let the program listen on 1024 or above and write HOSTPORT:PORT, for example 80:8080
 masen: port "3128": sandbox port 3128 is taken by masen's relay; let the program listen on another port
