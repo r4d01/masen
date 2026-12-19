@@ -44,7 +44,10 @@ func ParseAllow(s string) (AllowEntry, error) {
 			}
 		}
 		a, err := netip.ParseAddr(host)
-		if err != nil || !a.Is6() || a.Zone() != "" {
+		if err == nil && a.Zone() != "" {
+			return e, fmt.Errorf("allow entry %q: IPv6 zones like %%eth0 are not allowed", s)
+		}
+		if err != nil || !a.Is6() {
 			return e, fmt.Errorf("allow entry %q: brackets are for IPv6 addresses", s)
 		}
 		e.Host = a.String()
@@ -70,8 +73,8 @@ func ParseAllow(s string) (AllowEntry, error) {
 			}
 		}
 		p, err := strconv.Atoi(portStr)
-		if err != nil || p < 1 || p > 65535 {
-			return e, fmt.Errorf("allow entry %q: port must be between 1 and 65535", s)
+		if err != nil || p < 1 || p > 65535 || strconv.Itoa(p) != portStr {
+			return e, fmt.Errorf("allow entry %q: port must be a number from 1 to 65535 without leading zeros", s)
 		}
 		e.Port = p
 	}
@@ -97,11 +100,13 @@ func normalizeHost(h string) (string, error) {
 			return "", fmt.Errorf("invalid character %q in host (wildcards are not supported)", c)
 		}
 	}
-	if strings.HasPrefix(h, ".") || strings.Contains(h, "..") {
-		return "", fmt.Errorf("invalid host")
+	if !isAlnum(h[0]) || !isAlnum(h[len(h)-1]) || strings.Contains(h, "..") {
+		return "", fmt.Errorf("a host name starts and ends with a letter or digit and has no empty label")
 	}
 	return h, nil
 }
+
+func isAlnum(c byte) bool { return c >= 'a' && c <= 'z' || c >= '0' && c <= '9' }
 
 // Matches reports whether a request to host:port is permitted by the entry.
 // host may be a name or an IP literal, with or without brackets.

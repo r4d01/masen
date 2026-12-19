@@ -36,7 +36,7 @@ Today an import can save a profile that the next run refuses: `x: ro` next to th
 - **Done when:** an invalid edit is saved and exits 125 with the error; over 1 MiB leaves the profile unchanged and names the copy; `--edit` opens a profile with invalid YAML; no `edit again?` prompt remains; README quotes match.
 
 ### 03-value-rules
-- **Status:** to do
+- **Status:** done
 - **Goal:** `spec` exports the mode, allow and env-name rules; `profile` calls them and drops its own regexes and `validAllow`.
 - **Touches:** internal/spec/{allow,env,types}.go, internal/profile/profile.go, tests, README.md
 - **Depends on:** 01-baseline, 02-save-flow

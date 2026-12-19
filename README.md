@@ -239,7 +239,7 @@ masen: no changes, /home/you/.config/masen/project-0123456789abcdef0123456789abc
 If the text fails a check, masen prints the first error, ending in `; saved`, and exits 125; the profile holds your text, and the next run prints the same error without `; saved`:
 
 ```
-masen: /home/you/.config/masen/project-0123456789abcdef0123456789abcdef.yaml: mounts: mode "bogus" of "~/x" is not one of hide, ro, overlay, rw, dev; saved
+masen: /home/you/.config/masen/project-0123456789abcdef0123456789abcdef.yaml: mounts: "~/x": unknown mount mode "bogus" (use hide, ro, overlay, rw or dev); saved
 ```
 
 A text over 1 MiB is not saved. masen prints the size error and the path of the editing copy, which stays, and exits 125:
