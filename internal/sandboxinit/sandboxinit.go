@@ -55,7 +55,7 @@ func fail(format string, a ...any) int {
 func Main(args []string) int {
 	prog, ok := parseArgs(args)
 	if !ok {
-		fmt.Fprintln(os.Stderr, usage)
+		fmt.Fprintln(os.Stderr, "masen: "+usage)
 		return 125
 	}
 
