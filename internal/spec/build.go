@@ -67,7 +67,7 @@ func Build(in Input) (Spec, error) {
 		return Spec{}, fmt.Errorf("current folder %s: %v", cwd, err)
 	}
 	roots := []string{cwd, cwdSrc}
-	resolved := make([]resolvedMount, len(entries))
+	resolved := make([]hostMount, len(entries))
 	for i, e := range entries {
 		src, fi, links, err := resolve(f, e.Dest)
 		if err != nil {
@@ -80,7 +80,7 @@ func Build(in Input) (Spec, error) {
 		if e.Mode == ModeRW {
 			roots = append(roots, e.Dest, src)
 		}
-		resolved[i] = resolvedMount{
+		resolved[i] = hostMount{
 			entry: e, info: fi, links: links,
 			mount: Mount{
 				Dest: e.Dest, Source: src, Mode: e.Mode, Origin: e.Origin,
@@ -141,9 +141,9 @@ func Build(in Input) (Spec, error) {
 	return Spec{Home: home, Mounts: mounts, Ports: ports, Env: vars, Unset: unset, Allow: allow}, nil
 }
 
-// resolvedMount is one mount entry with the host file it resolved to and the
+// hostMount is one mount entry with the host file it resolved to and the
 // symlinks met on the way.
-type resolvedMount struct {
+type hostMount struct {
 	entry ResolvedMount
 	info  fs.FileInfo
 	links []link
