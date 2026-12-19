@@ -66,7 +66,7 @@ masen --import FILE.yaml.tmpl|https://URL.yaml.tmpl
 
 | Option | Meaning |
 |---|---|
-| `--mount PATH[:MODE]` | Add a mount for this run only; repeatable. `MODE` is `hide`, `ro` (the default), `overlay`, `rw` or `dev` (device nodes only). Same checks as profile mounts. |
+| `--mount PATH[:MODE]` | Add a mount for this run only; repeatable. `MODE` is `hide`, `ro` (the default), `overlay`, `rw` or `dev` (device nodes only). The value is split at its last colon, so a path may contain colons: `/data/a:b:ro` mounts `/data/a:b` read-only. If the part after the last colon is not a mode (also empty, as in `.env:rww`, `/data/a:b` or `/data/a:b:`), it is an error `masen: --mount "/data/a:b": "b" is not a mount mode (use hide, ro, overlay, rw or dev); a path containing a colon needs an explicit mode, for example PATH:ro` (125). Same checks as profile mounts. |
 | `--port ENTRY` | Expose a TCP port that the program listens on in the sandbox, for this run only; repeatable. ENTRY is `PORT`, `HOSTPORT:PORT` or `ADDRESS:HOSTPORT:PORT`, for example `3000` or `8080:3000`. See [Exposed ports](#exposed-ports). |
 | `--entrypoint NAME` | Run the entrypoint `NAME` of the profile instead of a program. Takes no program and no `--edit` or `--import`, and can be given once. See [Entrypoints](#entrypoints). |
 | `--edit` | Edit the current folder's existing profile in your editor. Takes no other option. |
@@ -490,7 +490,7 @@ masen also refuses to start when the profile folder `~/.config/masen/` (existing
 
 Everything else is invisible until you mount it. The program has its own user, PID, IPC, UTS, cgroup and network namespaces. Its environment is empty except `TERM`, `COLORTERM`, `LANG`, `LANGUAGE`, `LC_*`, `TZ`, `PATH`, `USER`, `LOGNAME`, `SHELL` and `NO_COLOR` (if set on the host), the variables you name under `env`, and the ones masen sets: `HOME`, `MASEN=1` (so programs can tell they run in masen), and the proxy variables (`HTTP_PROXY`, `HTTPS_PROXY`, `NO_PROXY`, `NODE_USE_ENV_PROXY=1` and lowercase forms). No host sockets (SSH agent, gpg-agent, D-Bus, X11/Wayland, Docker/Podman) are reachable unless you mount them; abstract Unix sockets belong to the host's network namespace and are unreachable too.
 
-A run never creates files or folders on the host; only `masen --edit` writes, and only the profile you save (see [Editing profiles](#editing-profiles)). A configured path that does not exist is an error. Because the home folder is fresh and in memory, sessions, history and settings written there are lost after the run unless they live in an `rw` mount, and large writes there use RAM.
+A run never creates files or folders on the host; only `masen --edit` writes, and only the profile you save (see [Editing profiles](#editing-profiles)). A configured path that does not exist is an error: `masen: mount "~/x": /home/you/x does not exist; create it, or fix the entry with masen --edit` for a profile entry, or `…; create it, or fix or drop this --mount` for `--mount`. A path written with a trailing `/` also gets `(mkdir -p DIR)`; files and sockets never do. Because the home folder is fresh and in memory, sessions, history and settings written there are lost after the run unless they live in an `rw` mount, and large writes there use RAM.
 
 ### Mounts
 

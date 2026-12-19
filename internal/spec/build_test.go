@@ -213,13 +213,22 @@ func TestMissingPath(t *testing.T) {
 	f := newFixture(t)
 	_, err := f.build([]MountEntry{me("~/nope", ModeRO)}, nil)
 	wantErr(t, err, `mount "~/nope"`, "/home/u/nope does not exist",
-		"create it (for a folder: mkdir -p /home/u/nope) or remove the entry")
+		"create it, or fix the entry with masen --edit")
+	if strings.Contains(err.Error(), "mkdir") {
+		t.Errorf("a file path gets no mkdir hint: %v", err)
+	}
+	_, err = f.build([]MountEntry{me("~/nope/", ModeRO)}, nil)
+	wantErr(t, err, "create it (mkdir -p /home/u/nope), or fix the entry with masen --edit")
 	f.dirs("/home/u/dir")
 	_, err = f.build([]MountEntry{me("~/dir/sub/x", ModeRO)}, nil)
-	wantErr(t, err, `mount "~/dir/sub/x"`, "/home/u/dir/sub does not exist",
-		"mkdir -p /home/u/dir/sub/x) or remove the entry")
+	wantErr(t, err, `mount "~/dir/sub/x"`, "/home/u/dir/sub does not exist", "masen --edit")
+	_, err = f.build(nil, []MountEntry{me("/home/u/cli", ModeRO)})
+	wantErr(t, err, "create it, or fix or drop this --mount")
+	if strings.Contains(err.Error(), "--edit") {
+		t.Errorf("a --mount entry is not fixed with --edit: %v", err)
+	}
 	_, err = f.build(nil, []MountEntry{me("/home/u/proj/../cli/", ModeRO)})
-	wantErr(t, err, "/home/u/cli does not exist", "mkdir -p /home/u/cli) or remove the entry")
+	wantErr(t, err, "/home/u/cli does not exist", "create it (mkdir -p /home/u/cli), or fix or drop this --mount")
 	f.link("/home/u/dangling", "/gone")
 	_, err = f.build([]MountEntry{me("~/dangling", ModeRO)}, nil)
 	if err == nil {

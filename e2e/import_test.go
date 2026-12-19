@@ -134,7 +134,7 @@ func TestImportStarter(t *testing.T) {
 		}
 	}
 	d := run(t, e, "true")
-	if d.Code != 125 || !strings.Contains(d.Stderr, claudeName(e.Project)) || !strings.Contains(d.Stderr, "mkdir -p") {
+	if d.Code != 125 || !strings.Contains(d.Stderr, claudeName(e.Project)) || !strings.Contains(d.Stderr, "masen --edit") {
 		t.Errorf("run without the session folder: exit %d, stderr %q", d.Code, d.Stderr)
 	}
 

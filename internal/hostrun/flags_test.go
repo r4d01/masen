@@ -20,15 +20,32 @@ func TestParseMount(t *testing.T) {
 		{"a:overlay", "a", spec.ModeOverlay},
 		{"a:ro", "a", spec.ModeRO},
 		{"/dev/ttyACM0:dev", "/dev/ttyACM0", spec.ModeDev},
-		{"a:b", "a:b", spec.ModeRO},
+		{"/data/a:b:ro", "/data/a:b", spec.ModeRO},
 		{"a:b:rw", "a:b", spec.ModeRW},
-		{"a:", "a:", spec.ModeRO},
 	}
 	for _, tt := range tests {
-		got := parseMount(tt.in)
-		if got.Path != tt.path || got.Mode != tt.mode {
-			t.Errorf("parseMount(%q) = %+v, want %s %s", tt.in, got, tt.path, tt.mode)
+		got, err := parseMount(tt.in)
+		if err != nil || got.Path != tt.path || got.Mode != tt.mode {
+			t.Errorf("parseMount(%q) = %+v, %v, want %s %s", tt.in, got, err, tt.path, tt.mode)
 		}
+	}
+}
+
+func TestParseMountRefused(t *testing.T) {
+	for _, in := range []string{".env:rww", "/data/a:b", "/data/a:b:", "a:", "a:RW"} {
+		_, err := parseMount(in)
+		if err == nil {
+			t.Errorf("parseMount(%q) accepted", in)
+			continue
+		}
+		for _, want := range []string{"hide, ro, overlay, rw or dev", "PATH:ro"} {
+			if !strings.Contains(err.Error(), want) {
+				t.Errorf("parseMount(%q) error %q lacks %q", in, err, want)
+			}
+		}
+	}
+	if _, err := parseMount(":ro"); err == nil || !strings.Contains(err.Error(), "needs a path") {
+		t.Errorf("parseMount(:ro) = %v", err)
 	}
 }
 

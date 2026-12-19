@@ -73,7 +73,7 @@ func Build(in Input) (Spec, error) {
 		if err != nil {
 			var ne notExistError
 			if errors.As(err, &ne) {
-				return Spec{}, fmt.Errorf("mount %q: %v; create it (for a folder: mkdir -p %s) or remove the entry", e.Path, err, e.Dest)
+				return Spec{}, fmt.Errorf("mount %q: %v; %s", e.Path, err, missingHint(e))
 			}
 			return Spec{}, fmt.Errorf("mount %q: %v", e.Path, err)
 		}
@@ -244,4 +244,18 @@ func selfBinds(mounts []Mount) []Mount {
 		}
 	}
 	return out
+}
+
+// missingHint tells how to fix a mount whose source is missing. The fix
+// depends on where the entry came from, and mkdir -p is suggested only for a
+// path written as a folder (ending in '/').
+func missingHint(e ResolvedMount) string {
+	create := "create it"
+	if strings.HasSuffix(e.Path, "/") {
+		create = "create it (mkdir -p " + e.Dest + ")"
+	}
+	if e.Origin == OriginCLI {
+		return create + ", or fix or drop this --mount"
+	}
+	return create + ", or fix the entry with masen --edit"
 }
