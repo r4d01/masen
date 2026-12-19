@@ -85,12 +85,11 @@ type flow int
 
 const (
 	proceed flow = iota // go on with the next step
-	reopen              // run the editor again
 	finish              // stop with the step's exit code
 )
 
-// edit makes the editing copy of the profile, runs the editor on it until the
-// text is valid or the user stops, and saves it. It returns masen's exit code.
+// edit makes the editing copy of the profile, runs the editor on it once and
+// saves the text as it is, valid or not. It returns masen's exit code.
 func (s *session) edit(initial []byte) int {
 	dir, err := os.MkdirTemp("", "masen-edit-")
 	if err != nil {
@@ -112,24 +111,15 @@ func (s *session) edit(initial []byte) int {
 		return failf(s.env.stderr, "cannot write the editing copy: %s", summary.Escape(err.Error()))
 	}
 
-	for {
-		if code, f := s.runEditor(copyPath); f == finish {
-			return code
-		}
-		data, code, f := s.readResult(copyPath, initial)
-		if f == finish {
-			return code
-		}
-		code, f = s.checkText(data)
-		if f == reopen {
-			continue
-		}
-		if f == finish {
-			return code
-		}
-		code, keep = s.save(data, copyPath)
+	if code, f := s.runEditor(copyPath); f == finish {
 		return code
 	}
+	data, code, f := s.readResult(copyPath, initial)
+	if f == finish {
+		return code
+	}
+	code, keep = s.save(data, copyPath)
+	return code
 }
 
 // runEditor runs the editor on the copy and waits for it.
@@ -191,55 +181,48 @@ func (s *session) readResult(copyPath string, initial []byte) (data []byte, code
 	return nil, 0, finish
 }
 
-// checkText parses and checks the text. When it fails, it asks whether to edit
-// again.
-func (s *session) checkText(data []byte) (code int, f flow) {
-	if sig, ok := s.pending(); ok {
-		return s.abort(sig), finish
-	}
-	p, err := profile.Parse(data)
-	if err == nil {
-		err = spec.Check(specMounts(p.Mounts), p.Ports, p.Allow, p.Env, s.cfg.Home)
-	}
-	if err == nil {
-		return 0, proceed
-	}
-	s.say("%s: %s", summary.Escape(s.orig.Path), summary.Escape(err.Error()))
-	line, sig := s.askLine("edit again? [y/N] ")
-	if sig != nil {
-		return s.abort(sig), finish
-	}
-	if yes(line) {
-		return 0, reopen
-	}
-	fmt.Fprintf(s.env.stderr, "%s not changed\n", summary.Escape(s.orig.Path))
-	return 125, finish
-}
-
-// save writes the checked text to the profile. It is never interrupted once
-// started. kept reports that the editing copy must stay, because it holds the
-// only copy of the user's text.
+// save writes the text to the profile, valid or not, and then reports the
+// first error the next run would report, with exit code 125. Text over the
+// size limit is not saved. It is never interrupted once started. kept reports
+// that the editing copy must stay, because it holds the only copy of the
+// user's text.
 func (s *session) save(data []byte, copyPath string) (code int, kept bool) {
 	if sig, ok := s.pending(); ok {
 		return s.abort(sig), false
+	}
+	if profile.TooLarge(data) {
+		_, err := profile.Parse(data)
+		return failf(s.env.stderr, "%s: %s; not saved, your text is in %s", summary.Escape(s.orig.Path), summary.Escape(err.Error()), summary.Escape(copyPath)), true
 	}
 	err := profile.Save(s.cfg.Home, s.orig, data)
 	var conflict *profile.Conflict
 	switch {
 	case err == nil:
-		fmt.Fprintf(s.env.stderr, "saved %s\n", summary.Escape(s.orig.Path))
-		return 0, false
 	case errors.As(err, &conflict):
 		return failf(s.env.stderr, "%s changed while you were editing; your text is in %s", summary.Escape(s.orig.Path), summary.Escape(copyPath)), true
 	default:
 		return failf(s.env.stderr, "%s", summary.Escape(err.Error())), false
 	}
+	if err := s.checkText(data); err != nil {
+		return failf(s.env.stderr, "%s: %s", summary.Escape(s.orig.Path), summary.Escape(err.Error())), false
+	}
+	fmt.Fprintf(s.env.stderr, "saved %s\n", summary.Escape(s.orig.Path))
+	return 0, false
+}
+
+// checkText returns the first error in the text.
+func (s *session) checkText(data []byte) error {
+	p, err := profile.Parse(data)
+	if err != nil {
+		return err
+	}
+	return spec.Check(specMounts(p.Mounts), p.Ports, p.Allow, p.Env, s.cfg.Home)
 }
 
 // editEnv holds what edit takes from the process, so tests can replace it.
 // The three files must be *os.File: with another type exec.Cmd would put a
 // pipe between the editor and the terminal, and swallow input meant for the
-// reopen prompt.
+// question about an unchanged import.
 type editEnv struct {
 	stdin, stdout, stderr *os.File
 	getenv                func(string) string

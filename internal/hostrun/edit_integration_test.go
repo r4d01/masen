@@ -13,8 +13,6 @@ import (
 	"testing"
 	"time"
 
-	"golang.org/x/sys/unix"
-
 	"github.com/r4d01/masen/internal/profile"
 )
 
@@ -305,49 +303,37 @@ func TestEditEditorKilledBySignal(t *testing.T) {
 	wantIn(t, msg, "masen: editor exited with status 137; ")
 }
 
-// The script's first run writes invalid text; its second run checks the copy
-// still holds that text and fixes it.
-const reopenBody = `n=$(wc -l < '%REC%')
-if [ "$n" = 1 ]; then printf '%s' 'bogus: 1
-' > "$f"; else grep -q bogus "$f" || exit 9; printf '%s' 'allow:
-  - example.com
-' > "$f"; fi`
-
-func (f *editFixture) reopenEditor() string {
-	return f.editor(strings.ReplaceAll(reopenBody, "%REC%", f.rec))
-}
-
-func TestEditInvalidThenYesReopens(t *testing.T) {
-	for _, answer := range []string{"y\n", "YES\n", " Yes \n"} {
-		f := newProfileFixture(t)
-		f.use(f.reopenEditor())
-		code, msg := f.simple(answer)
-		wantCode(t, code, 0, msg)
-		wantIn(t, msg, "masen: "+f.profilePath+": ", "edit again? [y/N] ", "saved "+f.profilePath)
-		if got, _ := f.profileText(); got != goodText {
-			t.Errorf("%q: profile = %q", answer, got)
-		}
-		if n := f.tmpEntries(); len(n) != 0 {
-			t.Errorf("TMPDIR not empty: %v", n)
-		}
+// An invalid text is saved as it is; masen reports the first error and exits
+// 125, without asking anything.
+func TestEditInvalidTextIsSaved(t *testing.T) {
+	f := newProfileFixture(t)
+	f.use(f.editor(`printf '%s' "$BAD" > "$f"`))
+	t.Setenv("BAD", badText)
+	code, msg := f.simple("")
+	wantCode(t, code, 125, msg)
+	want := "masen: " + f.profilePath + ": "
+	if !strings.HasPrefix(msg, want) || strings.Count(msg, "\n") != 1 || strings.Contains(msg, "saved") {
+		t.Errorf("stderr = %q, want one line starting %q", msg, want)
+	}
+	if got, _ := f.profileText(); got != badText {
+		t.Errorf("profile = %q, want the edited text", got)
+	}
+	if n := f.tmpEntries(); len(n) != 0 {
+		t.Errorf("TMPDIR not empty: %v", n)
 	}
 }
 
-func TestEditInvalidDeclined(t *testing.T) {
-	for _, answer := range []string{"n\n", "\n", "", "yep\n", "y"} {
-		f := newProfileFixture(t)
-		f.use(f.reopenEditor())
-		code, msg := f.simple(answer)
-		if answer == "y" { // "y" then end of input is still a yes: the editor reopens
-			wantCode(t, code, 0, msg)
-			continue
-		}
-		wantCode(t, code, 125, msg)
-		wantIn(t, msg, "edit again? [y/N] ", f.profilePath+" not changed\n")
-		f.wantOld()
-		if n := f.tmpEntries(); len(n) != 0 {
-			t.Errorf("TMPDIR not empty: %v", n)
-		}
+// --edit opens a profile whose content is not valid YAML.
+func TestEditOpensInvalidYAML(t *testing.T) {
+	f := newProfileFixture(t)
+	f.existing("a: [\n")
+	f.use(f.editor(`printf '%s' 'allow:
+  - example.com
+' > "$f"`))
+	code, msg := f.simple("")
+	wantCode(t, code, 0, msg)
+	if got, _ := f.profileText(); got != goodText {
+		t.Errorf("profile = %q", got)
 	}
 }
 
@@ -359,16 +345,25 @@ func TestEditSpecCheckRefusesText(t *testing.T) {
 ' > "$f"`))
 	code, msg := f.simple("")
 	wantCode(t, code, 125, msg)
-	wantIn(t, msg, "edit again? [y/N] ")
-	f.wantOld()
+	wantIn(t, msg, "masen: "+f.profilePath+": ")
+	if got, _ := f.profileText(); !strings.Contains(got, "/a/: rw") {
+		t.Errorf("profile = %q, want the edited text", got)
+	}
 }
 
-func TestEditOversizeIsInvalidText(t *testing.T) {
+// Text over 1 MiB is not saved; the kept copy holds it.
+func TestEditOversizeNotSaved(t *testing.T) {
 	f := newProfileFixture(t)
 	f.use(f.editor(`head -c 1100000 /dev/zero | tr '\0' '#' > "$f"`))
 	code, msg := f.simple("")
 	wantCode(t, code, 125, msg)
-	wantIn(t, msg, "larger than 1048576 bytes", "edit again? [y/N] ")
+	wantIn(t, msg, "larger than 1048576 bytes", "not saved, your text is in ")
+	f.wantOld()
+	kept := f.tmpEntries()
+	if len(kept) != 1 {
+		t.Fatalf("TMPDIR = %v, want the kept folder", kept)
+	}
+	wantIn(t, msg, filepath.Join(f.tmp, kept[0], filepath.Base(f.profilePath)))
 }
 
 func TestEditCopyReplacedByNonFile(t *testing.T) {
@@ -537,24 +532,6 @@ func (f *editFixture) signalAtPrompt(prompt string, sig os.Signal) (int, string)
 	}
 }
 
-// Signals at the reopen prompt abort at once, though stdin stays open.
-func TestEditSignalAtPrompt(t *testing.T) {
-	for _, sig := range []syscall.Signal{syscall.SIGINT, syscall.SIGTERM, syscall.SIGQUIT, syscall.SIGHUP} {
-		t.Run(sig.String(), func(t *testing.T) {
-			f := newProfileFixture(t)
-			f.use(f.editor(`printf '%s' 'bogus: 1
-' > "$f"`))
-			code, out := f.signalAtPrompt("edit again? [y/N] ", sig)
-			wantCode(t, code, 125, out)
-			wantIn(t, out, "masen: received "+unix.SignalName(sig)+"; "+f.profilePath+" not changed")
-			f.wantOld()
-			if n := f.tmpEntries(); len(n) != 0 {
-				t.Errorf("TMPDIR not empty: %v", n)
-			}
-		})
-	}
-}
-
 // editWantStopOrder checks that stopNotify ran once, after the editing folder
 // was removed (or while it was kept, for the conflict).
 func (f *editFixture) editWantStopOrder(keptFolder bool) {
@@ -642,10 +619,9 @@ func TestEditDevEntriesSaved(t *testing.T) {
 func TestEditDevOnSandboxNodeRefused(t *testing.T) {
 	f := newProfileFixture(t)
 	f.use(f.editor(`printf 'mounts:\n  /dev/null: dev\n' > "$f"`))
-	code, msg := f.simple("n\n")
+	code, msg := f.simple("")
 	wantCode(t, code, 125, msg)
-	wantIn(t, msg, "/dev/null", "edit again? [y/N] ")
-	f.wantOld()
+	wantIn(t, msg, "/dev/null")
 }
 
 func TestEditWithoutProfile(t *testing.T) {
