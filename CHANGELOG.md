@@ -28,3 +28,13 @@
   `--import` refuses a project inside masen's config folder before reading the
   template.
 - Allow entries such as `a..b` or `a:080` are refused consistently.
+- `--mount` works like Docker's `-v`: the value is split at the last
+  colon, and an unknown mode such as `.env:rww` is an error that lists the modes.
+  A path containing a colon needs an explicit mode, for example `/data/a:b:ro`.
+- Entrypoint commands with an empty program or a NUL character, and malformed
+  ports such as `::3000` or `[[::1]:8080:3000`, are refused when saving and at
+  `--port`; port errors list the three valid forms.
+- Clearer errors: `--entrypoint` tells a missing profile, an empty list and an
+  unknown name apart and lists up to 10 names; a missing mount suggests
+  `masen --edit` or fixing `--mount`, and `mkdir -p` only for paths ending in `/`.
+  The summary names the chosen entrypoint. Every masen error starts with `masen:`.

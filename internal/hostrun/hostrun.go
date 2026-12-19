@@ -10,6 +10,7 @@ import (
 	"os"
 	"os/signal"
 	"path/filepath"
+	"strings"
 	"syscall"
 
 	"golang.org/x/term"
@@ -115,8 +116,7 @@ func main(args []string, d deps) int {
 	}
 	if err := checkCwd(cwd, home); err != nil {
 		if opts.edit || opts.importSrc != "" {
-			fmt.Fprintf(d.stderr, "masen does not run in %s; work in a project folder below it\n", summary.Escape(cwd))
-			return 125
+			return failf(d.stderr, "does not run in %s; work in a project folder below it", summary.Escape(cwd))
 		}
 		return fail(err)
 	}
@@ -138,7 +138,7 @@ func main(args []string, d deps) int {
 	if err != nil {
 		return fail(err)
 	}
-	program, code := chooseProgram(opts, res, d)
+	program, entrypoint, code := chooseProgram(opts, res, d)
 	if program == nil {
 		return code
 	}
@@ -188,7 +188,7 @@ func main(args []string, d deps) int {
 	}
 
 	color := summary.UseColor(d.stderrIsTerminal, d.getenv("NO_COLOR"))
-	summary.Print(d.stderr, summary.Info{ProfilePath: res.Path, ProfileFound: res.Found, Spec: sp}, color)
+	summary.Print(d.stderr, summary.Info{ProfilePath: res.Path, ProfileFound: res.Found, Entrypoint: entrypoint, Spec: sp}, color)
 
 	return d.run(runConfig{Bwrap: bwrapPath, Argv: argv, Files: files, Forward: fwd, Spec: sp, Color: color})
 }
@@ -202,34 +202,57 @@ func specMounts(mounts []profile.Mount) []spec.MountEntry {
 	return out
 }
 
-// chooseProgram returns the command to run: the program of the command line,
+// maxListedNames is how many entrypoint names an error lists.
+const maxListedNames = 10
+
+// entrypointNames lists at most maxListedNames names, then "and N more".
+func entrypointNames(eps []profile.Entrypoint) string {
+	var names []string
+	for i, ep := range eps {
+		if i == maxListedNames {
+			names = append(names, fmt.Sprintf("and %d more", len(eps)-maxListedNames))
+			break
+		}
+		names = append(names, summary.Escape(ep.Name))
+	}
+	return strings.Join(names, ", ")
+}
+
+// chooseProgram returns the command to run and the name of its entrypoint
+// (empty for a program of the command line): the program of the command line,
 // the entrypoint named with --entrypoint, the only entrypoint of the profile,
 // or the one chosen from the menu. When there is none it has printed the
-// error and returns nil and the exit code.
-func chooseProgram(opts options, res profile.Result, d deps) ([]string, int) {
+// error and returns a nil program and the exit code.
+func chooseProgram(opts options, res profile.Result, d deps) ([]string, string, int) {
 	if len(opts.program) > 0 {
-		return opts.program, 0
+		return opts.program, "", 0
 	}
 	eps := res.Profile.Entrypoints
 	if opts.entrypoint != "" {
 		for _, ep := range eps {
 			if ep.Name == opts.entrypoint {
-				return ep.Command, 0
+				return ep.Command, ep.Name, 0
 			}
 		}
-		return nil, failf(d.stderr, "no entrypoint %q in the profile", opts.entrypoint)
+		switch {
+		case !res.Found:
+			return nil, "", failf(d.stderr, "--entrypoint %s needs a profile, and there is none for this folder; create one with masen --import <file or URL>", summary.Escape(opts.entrypoint))
+		case len(eps) == 0:
+			return nil, "", failf(d.stderr, "--entrypoint %s: the profile has no entrypoints; add them with masen --edit", summary.Escape(opts.entrypoint))
+		}
+		return nil, "", failf(d.stderr, "no entrypoint %q in the profile; entrypoints: %s", opts.entrypoint, entrypointNames(eps))
 	}
 	switch len(eps) {
 	case 0:
 		if res.Found {
-			return nil, usageError(d.stderr, errors.New("no program to run and no entrypoint in the profile; give a program, or add entrypoints with masen --edit"))
+			return nil, "", usageError(d.stderr, errors.New("no program to run and no entrypoint in the profile; give a program, or add entrypoints with masen --edit"))
 		}
-		return nil, usageError(d.stderr, errors.New("no program to run and no profile; give a program, or create a profile with masen --import <file or URL>"))
+		return nil, "", usageError(d.stderr, errors.New("no program to run and no profile; give a program, or create a profile with masen --import <file or URL>"))
 	case 1:
-		return eps[0].Command, 0
+		return eps[0].Command, eps[0].Name, 0
 	}
 	if !d.stdinIsTerminal || !d.stderrIsTerminal {
-		return nil, failf(d.stderr, "choosing an entrypoint needs a terminal; use --entrypoint NAME or give a program")
+		return nil, "", failf(d.stderr, "choosing an entrypoint needs a terminal; use --entrypoint NAME or give a program; entrypoints: %s", entrypointNames(eps))
 	}
 	items := make([]menu.Item, len(eps))
 	for i, ep := range eps {
@@ -239,13 +262,13 @@ func chooseProgram(opts options, res profile.Result, d deps) ([]string, int) {
 	var interrupted menu.Interrupted
 	if errors.As(err, &interrupted) {
 		d.endBySignal(interrupted.Signal)
-		return nil, 128 + int(interrupted.Signal.(syscall.Signal)) // only when endBySignal returns
+		return nil, "", 128 + int(interrupted.Signal.(syscall.Signal)) // only when endBySignal returns
 	}
 	if errors.Is(err, menu.ErrCancelled) {
-		return nil, failf(d.stderr, "no entrypoint chosen")
+		return nil, "", failf(d.stderr, "no entrypoint chosen")
 	}
 	if err != nil {
-		return nil, failf(d.stderr, "%s", summary.Escape(err.Error()))
+		return nil, "", failf(d.stderr, "%s", summary.Escape(err.Error()))
 	}
-	return eps[i].Command, 0
+	return eps[i].Command, eps[i].Name, 0
 }

@@ -3,6 +3,7 @@ package profile
 import (
 	"fmt"
 	"regexp"
+	"strings"
 
 	"go.yaml.in/yaml/v3"
 )
@@ -76,7 +77,13 @@ func decodeEntrypoint(n *yaml.Node) (Entrypoint, error) {
 				if w.Kind != yaml.ScalarNode || w.Tag != "!!str" {
 					return ep, fmt.Errorf("line %d: entrypoint command must be a non-empty list of strings", w.Line)
 				}
+				if strings.Contains(w.Value, "\x00") {
+					return ep, fmt.Errorf("line %d: entrypoint command must not contain a NUL character", w.Line)
+				}
 				ep.Command = append(ep.Command, w.Value)
+			}
+			if ep.Command[0] == "" {
+				return ep, fmt.Errorf("line %d: entrypoint command needs a program name as its first element", v.Content[0].Line)
 			}
 		default:
 			return ep, fmt.Errorf("line %d: field %q not allowed in an entrypoint (use name, command, description)", k.Line, k.Value)

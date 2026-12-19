@@ -67,6 +67,7 @@ entrypoints:
 # Claude Code in VS Code's terminal reaches the extension over the sandbox's own
 # loopback; nothing is needed here.
 # Ports: expose a port that a program in the sandbox listens on, so that the
-# host can connect to it. [ADDRESS:][HOSTPORT:]PORT, quoted; see the README.
+# host can connect to it. PORT, HOSTPORT:PORT or ADDRESS:HOSTPORT:PORT,
+# quoted (IPv6 in brackets, like "[::1]:8080:3000"); see the README.
 # ports:
 #   - "3000"   # a dev server, at 127.0.0.1:3000 on the host

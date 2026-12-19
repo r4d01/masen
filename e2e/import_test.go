@@ -134,7 +134,7 @@ func TestImportStarter(t *testing.T) {
 		}
 	}
 	d := run(t, e, "true")
-	if d.Code != 125 || !strings.Contains(d.Stderr, claudeName(e.Project)) || !strings.Contains(d.Stderr, "mkdir -p") {
+	if d.Code != 125 || !strings.Contains(d.Stderr, claudeName(e.Project)) || !strings.Contains(d.Stderr, "masen --edit") {
 		t.Errorf("run without the session folder: exit %d, stderr %q", d.Code, d.Stderr)
 	}
 
@@ -186,7 +186,7 @@ func TestImportRefusals(t *testing.T) {
 		args []string
 		want string
 	}{
-		{"home", true, []string{"--import", "x.yaml.tmpl"}, "masen does not run in "},
+		{"home", true, []string{"--import", "x.yaml.tmpl"}, "masen: does not run in "},
 		{"other option", false, []string{"--import", "x.yaml.tmpl", "--mount", "~/x"}, "--import takes no other option"},
 		{"http", false, []string{"--import", "http://127.0.0.1:9/x.yaml.tmpl"}, "--import takes a local file or an https:// URL"},
 	}

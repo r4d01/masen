@@ -30,6 +30,7 @@ In John Wyndham's *The Day of the Triffids*, Bill Masen works with triffids: use
 - Network only through the proxy, to allowlisted hosts: plain HTTP, HTTPS and ssh tunnels; refused requests listed after the run.
 - Exposed ports with `--port` or `ports:`.
 - A warning and a summary of everything the sandbox can reach, before every run.
+- Input errors name the valid forms and the next step: entrypoint commands, ports, `--mount` modes and unknown entrypoint names; every masen error starts with `masen:`.
 
 ## Requirements and installation
 
@@ -58,16 +59,16 @@ masen is never setuid. It refuses to run when its own binary, or the `bwrap` it 
 ## Usage
 
 ```
-masen [--mount PATH[:MODE]]... [--port [ADDRESS:][HOSTPORT:]PORT]... PROGRAM [ARGS...]
-masen [--mount PATH[:MODE]]... [--port [ADDRESS:][HOSTPORT:]PORT]... [--entrypoint NAME]
+masen [--mount PATH[:MODE]]... [--port ENTRY]... PROGRAM [ARGS...]
+masen [--mount PATH[:MODE]]... [--port ENTRY]... [--entrypoint NAME]
 masen --edit
 masen --import FILE.yaml.tmpl|https://URL.yaml.tmpl
 ```
 
 | Option | Meaning |
 |---|---|
-| `--mount PATH[:MODE]` | Add a mount for this run only; repeatable. `MODE` is `hide`, `ro` (the default), `overlay`, `rw` or `dev` (device nodes only). Same checks as profile mounts. |
-| `--port [ADDRESS:][HOSTPORT:]PORT` | Expose a TCP port that the program listens on in the sandbox, for this run only; repeatable. For example `3000` or `8080:3000`. See [Exposed ports](#exposed-ports). |
+| `--mount PATH[:MODE]` | Add a mount for this run only; repeatable. `MODE` is `hide`, `ro` (the default), `overlay`, `rw` or `dev` (device nodes only). The value is split at its last colon, so a path may contain colons: `/data/a:b:ro` mounts `/data/a:b` read-only. If the part after the last colon is not a mode (also empty, as in `.env:rww`, `/data/a:b` or `/data/a:b:`), it is an error `masen: --mount "/data/a:b": "b" is not a mount mode (use hide, ro, overlay, rw or dev); a path containing a colon needs an explicit mode, for example PATH:ro` (125). Same checks as profile mounts. |
+| `--port ENTRY` | Expose a TCP port that the program listens on in the sandbox, for this run only; repeatable. ENTRY is `PORT`, `HOSTPORT:PORT` or `ADDRESS:HOSTPORT:PORT`, for example `3000` or `8080:3000`. See [Exposed ports](#exposed-ports). |
 | `--entrypoint NAME` | Run the entrypoint `NAME` of the profile instead of a program. Takes no program and no `--edit` or `--import`, and can be given once. See [Entrypoints](#entrypoints). |
 | `--edit` | Edit the current folder's existing profile in your editor. Takes no other option. |
 | `--import SOURCE` | Create the current folder's profile from a `.yaml.tmpl` template, a local file or an `https://` URL, after you have edited it. Takes no other option. See [Creating a profile](#creating-a-profile). |
@@ -79,8 +80,8 @@ masen --import FILE.yaml.tmpl|https://URL.yaml.tmpl
 
 An entrypoint is a named command of the profile (see [Profiles](#profiles)). Without a program, masen picks one before the warning and the summary, and `--mount` and `--port` combine with all of these:
 
-- `masen --entrypoint NAME` runs that entrypoint. An unknown name is `masen: no entrypoint "NAME" in the profile` (125). `--entrypoint` with a program is `masen: --entrypoint takes no program`, with `--edit` or `--import` it is `masen: --edit takes no other option` (or `--import`), a second one is `masen: --entrypoint can be given only once`, and without a name `masen: --entrypoint needs a name` (all usage errors, 125).
-- Plain `masen` runs the only entrypoint directly. With two or more it shows a menu on the terminal: one row per entrypoint, `[x]` on the current row and `[ ]` on the others, then the first line of its description, with control characters escaped, and below the rows `↑/↓ move · Enter run · Esc cancel · masen --edit changes the list`. Rows are cut to the screen width minus one column (a character outside ASCII counts as two columns). Up and Down move, Enter runs, Esc or Ctrl-C cancels with `masen: no entrypoint chosen` (125). When the rows and the footer are taller than the screen the menu is not shown: `masen: the entrypoint menu doesn't fit the terminal; use --entrypoint NAME or give a program` (125). The menu is cleared before the summary. `SIGINT`, `SIGTERM`, `SIGHUP` or `SIGQUIT` sent to masen while the menu is shown clear it, restore the terminal and end masen by that signal (`SIGQUIT`: exit code 131). It needs stdin and stderr to be terminals; otherwise it is `masen: choosing an entrypoint needs a terminal; use --entrypoint NAME or give a program` (125).
+- `masen --entrypoint NAME` runs that entrypoint. Three errors (125) say what is wrong: without a profile `masen: --entrypoint NAME needs a profile, and there is none for this folder; create one with masen --import <file or URL>`; with a profile that has no entrypoints `masen: --entrypoint NAME: the profile has no entrypoints; add them with masen --edit`; and for an unknown name `masen: no entrypoint "NAME" in the profile; entrypoints: a, b, c`. Lists show at most 10 names, then `and N more`. `--entrypoint` with a program is `masen: --entrypoint takes no program`, with `--edit` or `--import` it is `masen: --edit takes no other option` (or `--import`), a second one is `masen: --entrypoint can be given only once`, and without a name `masen: --entrypoint needs a name` (all usage errors, 125).
+- Plain `masen` runs the only entrypoint directly. With two or more it shows a menu on the terminal: one row per entrypoint, `[x]` on the current row and `[ ]` on the others, then the first line of its description, with control characters escaped, and below the rows `↑/↓ move · Enter run · Esc cancel · masen --edit changes the list`. Rows are cut to the screen width minus one column (a character outside ASCII counts as two columns). Up and Down move, Enter runs, Esc or Ctrl-C cancels with `masen: no entrypoint chosen` (125). When the rows and the footer are taller than the screen the menu is not shown: `masen: the entrypoint menu doesn't fit the terminal; use --entrypoint NAME or give a program` (125). The menu is cleared before the summary. `SIGINT`, `SIGTERM`, `SIGHUP` or `SIGQUIT` sent to masen while the menu is shown clear it, restore the terminal and end masen by that signal (`SIGQUIT`: exit code 131). It needs stdin and stderr to be terminals; otherwise it is `masen: choosing an entrypoint needs a terminal; use --entrypoint NAME or give a program; entrypoints: a, b, c` (125, at most 10 names, then `and N more`).
 - With no entrypoint, plain `masen` is the usage error `masen: no program to run and no entrypoint in the profile; give a program, or add entrypoints with masen --edit`, or without a profile `masen: no program to run and no profile; give a program, or create a profile with masen --import <file or URL>` (125).
 
 Parsing stops at the first argument that is not an option, so everything after `PROGRAM` goes to it unchanged. Only mounts and ports have a command-line form; the allowlist and environment variables are set only in the profile, so network and environment access is always written down.
@@ -98,6 +99,8 @@ masen --entrypoint claude                   # run an entrypoint of the profile
 masen --edit                                # change this folder's profile
 ```
 
+When the program is an entrypoint (named, the only one or chosen from the menu), the summary has a line `Entrypoint: NAME` after the profile line. It shows the name only, never the command's arguments. A program given on the command line has no such line.
+
 Without a profile file for the current folder, masen runs with the defaults, and the summary starts with `Profile: none for this folder, using the defaults; masen --import <file or URL> creates <path>`, so you can see where the profile goes. With one, the line is `Profile: <path>`. See [Editing profiles](#editing-profiles).
 
 The summary, which every run prints, looks like this (shortened):
@@ -106,6 +109,7 @@ The summary, which every run prints, looks like this (shortened):
 DO NOT MOUNT SENSITIVE DATA YOU DON'T WANT TO SHARE WITH THE AGENT. DO NOT MOUNT FOLDERS WITH LINKS TO SENSITIVE DATA.
 
 Profile: /home/you/.config/masen/project-0123456789abcdef0123456789abcdef.yaml
+Entrypoint: build
 Mounts:
   /home/you/.gitconfig  ro  profile
   /home/you/notes  ro  command line
@@ -406,7 +410,7 @@ After a run, look at the list of refused requests (see [Refused requests](#refus
 
 `masen --edit` exits 0 after a save and when there are no changes, and 125 for everything else (see [Editing profiles](#editing-profiles)). `masen --import` exits 0 after a save and when you decline the unchanged text, and 125 for everything else (see [Creating a profile](#creating-a-profile)).
 
-Because 125 is masen's, scripts can tell masen's errors from the program's. In a run, `SIGINT`, `SIGTERM`, `SIGHUP` and `SIGQUIT` sent to masen are forwarded to the program. In the entrypoint menu they end masen by that signal (`SIGQUIT`: exit code 131). `--edit` and `--import` handle them as described in [Editing profiles](#editing-profiles) and [Creating a profile](#creating-a-profile).
+Because 125 is masen's, scripts can tell masen's errors from the program's. 125 can also come from the program itself; masen's own errors always print a `masen:` line on stderr first. In a run, `SIGINT`, `SIGTERM`, `SIGHUP` and `SIGQUIT` sent to masen are forwarded to the program. In the entrypoint menu they end masen by that signal (`SIGQUIT`: exit code 131). `--edit` and `--import` handle them as described in [Editing profiles](#editing-profiles) and [Creating a profile](#creating-a-profile).
 
 The names `__init` and `__connect` are reserved for masen's internal roles inside the sandbox, so a program literally named `__init` or `__connect` cannot be started directly.
 
@@ -448,7 +452,7 @@ entrypoints:            # optional named commands, see below
 `entrypoints` is a list; each entry has these fields:
 
 - `name` (required): letters, digits, `.`, `_` and `-`; unique in the list.
-- `command` (required): a non-empty list of strings, run without a shell like `masen PROGRAM ARGS...`. There is no `env:` map: put fixed variables into the command, as in `[env, DISABLE_AUTOUPDATER=1, claude]`, so the profile still holds no values. `$(...)`, `~` and globs are not expanded.
+- `command` (required): a non-empty list of strings whose first element (the program) is not empty, with no NUL character in any element; later arguments may be empty. It runs without a shell, like `masen PROGRAM ARGS...`. There is no `env:` map: put fixed variables into the command, as in `[env, DISABLE_AUTOUPDATER=1, claude]`, so the profile still holds no values. `$(...)`, `~` and globs are not expanded.
 - `description` (optional): a string.
 
 A wrong entry is a profile error (125) that names its line, for example `line 4: entrypoint name "a" is listed twice`. It is checked on every run and when `--edit` or `--import` saves.
@@ -487,7 +491,7 @@ masen also refuses to start when the profile folder `~/.config/masen/` (existing
 
 Everything else is invisible until you mount it. The program has its own user, PID, IPC, UTS, cgroup and network namespaces. Its environment is empty except `TERM`, `COLORTERM`, `LANG`, `LANGUAGE`, `LC_*`, `TZ`, `PATH`, `USER`, `LOGNAME`, `SHELL` and `NO_COLOR` (if set on the host), the variables you name under `env`, and the ones masen sets: `HOME`, `MASEN=1` (so programs can tell they run in masen), and the proxy variables (`HTTP_PROXY`, `HTTPS_PROXY`, `NO_PROXY`, `NODE_USE_ENV_PROXY=1` and lowercase forms). No host sockets (SSH agent, gpg-agent, D-Bus, X11/Wayland, Docker/Podman) are reachable unless you mount them; abstract Unix sockets belong to the host's network namespace and are unreachable too.
 
-A run never creates files or folders on the host; only `masen --edit` writes, and only the profile you save (see [Editing profiles](#editing-profiles)). A configured path that does not exist is an error. Because the home folder is fresh and in memory, sessions, history and settings written there are lost after the run unless they live in an `rw` mount, and large writes there use RAM.
+A run never creates files or folders on the host; only `masen --edit` writes, and only the profile you save (see [Editing profiles](#editing-profiles)). A configured path that does not exist is an error: `masen: mount "~/x": /home/you/x does not exist; create it, or fix the entry with masen --edit` for a profile entry, or `…; create it, or fix or drop this --mount` for `--mount`. A path written with a trailing `/` also gets `(mkdir -p DIR)`; files and sockets never do. Because the home folder is fresh and in memory, sessions, history and settings written there are lost after the run unless they live in an `rw` mount, and large writes there use RAM.
 
 ### Mounts
 
@@ -560,7 +564,7 @@ masen --port 3000 npm run dev
 
 Then open `http://localhost:3000` in the host browser.
 
-An entry is `[ADDRESS:][HOSTPORT:]PORT`: `PORT` is where the program listens in the sandbox, `HOSTPORT` is the port opened on the host (the same as `PORT` when left out), and `ADDRESS` is the host address (`127.0.0.1` when left out; an IPv6 address is written in brackets). For example:
+An entry is `PORT`, `HOSTPORT:PORT` or `ADDRESS:HOSTPORT:PORT` and nothing else, with no empty part: `PORT` is where the program listens in the sandbox, `HOSTPORT` is the port opened on the host (the same as `PORT` when left out), and `ADDRESS` is the host address (`127.0.0.1` when left out; an IPv6 address is written in brackets). For example:
 
 | Entry | Host | Sandbox |
 |---|---|---|
@@ -585,10 +589,10 @@ The summary lists them under `Ports:`, as `127.0.0.1:3000 -> sandbox 3000  comma
 Errors, all exit 125 before anything starts, each with its fix:
 
 ```
-masen: port "x": not a port entry; write [ADDRESS:][HOSTPORT:]PORT, for example 8080:3000
-masen: port "::1:80:3000": write an IPv6 address in brackets, for example [::1]:8080:3000
-masen: port "localhost:8080:3000": "localhost" is not an IP address; write 127.0.0.1 or [::1]
-masen: port "[::1]:3000": give the host port, for example [::1]:3000:3000
+masen: port "x": "x" is not a port number; write PORT, HOSTPORT:PORT or ADDRESS:HOSTPORT:PORT, for example 3000, 8080:3000, 127.0.0.1:8080:3000 or [::1]:8080:3000
+masen: port "::3000": not a port entry; write PORT, HOSTPORT:PORT or ADDRESS:HOSTPORT:PORT, for example 3000, 8080:3000, 127.0.0.1:8080:3000 or [::1]:8080:3000
+masen: port "127.0.0.1:3000": "127.0.0.1" is not a port number; write PORT, HOSTPORT:PORT or ADDRESS:HOSTPORT:PORT, for example 3000, 8080:3000, 127.0.0.1:8080:3000 or [::1]:8080:3000
+masen: port "localhost:8080:3000": "localhost" is not an IP address (write IPv6 in brackets); write PORT, HOSTPORT:PORT or ADDRESS:HOSTPORT:PORT, for example 3000, 8080:3000, 127.0.0.1:8080:3000 or [::1]:8080:3000
 masen: port "70000": 70000 is not a port number from 1 to 65535
 masen: port "80": programs in the sandbox cannot listen below 1024; let the program listen on 1024 or above and write HOSTPORT:PORT, for example 80:8080
 masen: port "3128": sandbox port 3128 is taken by masen's relay; let the program listen on another port

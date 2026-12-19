@@ -356,3 +356,13 @@ func TestRefusalsDropped(t *testing.T) {
 		t.Fatalf("order: %q", got)
 	}
 }
+
+func TestEntrypointLine(t *testing.T) {
+	got := render(Info{ProfilePath: "/p.yaml", ProfileFound: true, Entrypoint: "a\x1bb", Spec: defaults()}, false)
+	if !strings.Contains(got, "Entrypoint: a\\x1bb\n") {
+		t.Errorf("no escaped entrypoint line:\n%s", got)
+	}
+	if strings.Contains(render(Info{Spec: defaults()}, false), "Entrypoint:") {
+		t.Error("entrypoint line without an entrypoint")
+	}
+}

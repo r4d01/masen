@@ -1,7 +1,10 @@
 package sandboxinit
 
 import (
+	"io"
+	"os"
 	"os/exec"
+	"strings"
 	"testing"
 )
 
@@ -16,6 +19,22 @@ func TestUsage(t *testing.T) {
 		if got := Main(args); got != 125 {
 			t.Errorf("Main(%q) = %d, want 125", args, got)
 		}
+	}
+}
+
+func TestUsageStartsWithMasen(t *testing.T) {
+	r, w, err := os.Pipe()
+	if err != nil {
+		t.Fatal(err)
+	}
+	old := os.Stderr
+	os.Stderr = w
+	code := Main([]string{"masen", "__init"})
+	os.Stderr = old
+	w.Close()
+	out, _ := io.ReadAll(r)
+	if code != 125 || !strings.HasPrefix(string(out), "masen: usage: masen __init") {
+		t.Errorf("code %d, stderr %q", code, out)
 	}
 }
 
