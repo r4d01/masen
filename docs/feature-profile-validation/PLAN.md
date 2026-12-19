@@ -52,7 +52,7 @@ Today an import can save a profile that the next run refuses: `x: ro` next to th
 - **Done when:** importing `x: ro` with `/proj/x: rw` saves, prints the duplicate error, exits 125, and the next run prints the same error; an overlapping `rw` entry behaves the same; import from inside the config folder writes no file and reads no template; a `--mount` conflict still names both origins; `check_test.go` has no relative/absolute exception.
 
 ### 05-build-grouping
-- **Status:** to do
+- **Status:** done
 - **Goal:** `Build` keeps each resolved mount with its file info and links instead of four index-aligned slices.
 - **Touches:** internal/spec/build.go, internal/spec/build_test.go
 - **Depends on:** 04-shared-checks
