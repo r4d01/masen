@@ -28,7 +28,7 @@
   `--import` refuses a project inside masen's config folder before reading the
   template.
 - Allow entries such as `a..b` or `a:080` are refused consistently.
-- Breaking: `--mount` works like Docker's `-v`: the value is split at the last
+- `--mount` works like Docker's `-v`: the value is split at the last
   colon, and an unknown mode such as `.env:rww` is an error that lists the modes.
   A path containing a colon needs an explicit mode, for example `/data/a:b:ro`.
 - Entrypoint commands with an empty program or a NUL character, and malformed
