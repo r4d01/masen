@@ -17,11 +17,7 @@ func accepted(t *testing.T, text string) bool {
 	if err != nil {
 		return false
 	}
-	var mounts []spec.MountEntry
-	for _, m := range p.Mounts {
-		mounts = append(mounts, spec.MountEntry{Path: m.Path, Mode: spec.Mode(m.Mode)})
-	}
-	return spec.Check(mounts, p.Ports, p.Allow, p.Env, "/home/u") == nil
+	return spec.Check(p.Ports, p.Allow, p.Env, "/home/u") == nil
 }
 
 func yamlQuote(s string) string { return "'" + strings.ReplaceAll(s, "'", "''") + "'" }

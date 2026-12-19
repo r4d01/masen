@@ -6,17 +6,14 @@ import (
 )
 
 func TestCheck(t *testing.T) {
-	m := func(p string, mode Mode) MountEntry { return MountEntry{p, mode} }
 	tests := []struct {
-		name   string
-		mounts []MountEntry
-		allow  []string
-		env    []string
-		home   string
-		want   string // "" means no error
+		name  string
+		allow []string
+		env   []string
+		home  string
+		want  string // "" means no error
 	}{
 		{name: "empty", home: "/home/u"},
-		{name: "bad mode", mounts: []MountEntry{m("/x", "rwx")}, home: "/home/u", want: `mount "/x": unknown mount mode`},
 		{name: "bad allow", allow: []string{"bad host:"}, home: "/home/u", want: "bad"},
 		{name: "bare ipv6", allow: []string{"2001:db8::1"}, home: "/home/u", want: "2001:db8::1"},
 		{name: "invalid env", env: []string{"1X"}, home: "/home/u", want: `env name "1X" is not a valid`},
@@ -25,7 +22,7 @@ func TestCheck(t *testing.T) {
 	}
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
-			err := Check(tc.mounts, nil, tc.allow, tc.env, tc.home)
+			err := Check(nil, tc.allow, tc.env, tc.home)
 			if tc.want == "" {
 				if err != nil {
 					t.Fatalf("unexpected error: %v", err)

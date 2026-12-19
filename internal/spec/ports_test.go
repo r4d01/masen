@@ -96,14 +96,14 @@ func TestPortsOrderAndDuplicates(t *testing.T) {
 		}
 	}
 	// The same sandbox port on several host ports is fine.
-	if err := Check(nil, []string{"8080:3000", "8081:3000"}, nil, nil, "/home/u"); err != nil {
+	if err := Check([]string{"8080:3000", "8081:3000"}, nil, nil, "/home/u"); err != nil {
 		t.Error(err)
 	}
-	if err := Check(nil, []string{"127.0.0.1:3000:3000", "3000:4000"}, nil, nil, "/home/u"); err == nil ||
+	if err := Check([]string{"127.0.0.1:3000:3000", "3000:4000"}, nil, nil, "/home/u"); err == nil ||
 		err.Error() != `port "127.0.0.1:3000:3000" (profile) and "3000:4000" (profile) both use host port 3000; remove one or choose another host port` {
 		t.Errorf("Check duplicate: %v", err)
 	}
-	if err := Check(nil, []string{"70000"}, nil, nil, "/home/u"); err == nil {
+	if err := Check([]string{"70000"}, nil, nil, "/home/u"); err == nil {
 		t.Error("Check accepted port 70000")
 	}
 }

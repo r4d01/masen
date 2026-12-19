@@ -67,9 +67,7 @@ func Build(in Input) (Spec, error) {
 		return Spec{}, fmt.Errorf("current folder %s: %v", cwd, err)
 	}
 	roots := []string{cwd, cwdSrc}
-	var mounts []Mount
-	infos := make([]fs.FileInfo, len(entries))
-	allLinks := make([][]link, len(entries))
+	resolved := make([]resolvedMount, len(entries))
 	for i, e := range entries {
 		src, fi, links, err := resolve(f, e.Dest)
 		if err != nil {
@@ -79,28 +77,31 @@ func Build(in Input) (Spec, error) {
 			}
 			return Spec{}, fmt.Errorf("mount %q: %v", e.Path, err)
 		}
-		allLinks[i] = links
-		infos[i] = fi
 		if e.Mode == ModeRW {
 			roots = append(roots, e.Dest, src)
 		}
-		mounts = append(mounts, Mount{
-			Dest: e.Dest, Source: src, Mode: e.Mode, Origin: e.Origin,
-			Dir: fi.IsDir(), Socket: fi.Mode()&fs.ModeSocket != 0,
-		})
+		resolved[i] = resolvedMount{
+			entry: e, info: fi, links: links,
+			mount: Mount{
+				Dest: e.Dest, Source: src, Mode: e.Mode, Origin: e.Origin,
+				Dir: fi.IsDir(), Socket: fi.Mode()&fs.ModeSocket != 0,
+			},
+		}
 	}
-	for i, e := range entries {
-		if err := checkLinks(fmt.Sprintf("mount %q", e.Path), e.Dest, allLinks[i], roots); err != nil {
+	for _, r := range resolved {
+		if err := checkLinks(fmt.Sprintf("mount %q", r.entry.Path), r.entry.Dest, r.links, roots); err != nil {
 			return Spec{}, err
 		}
 	}
 
-	for i, e := range entries {
-		dev, block, err := checkType(e, infos[i])
+	var mounts []Mount
+	for _, r := range resolved {
+		dev, block, err := checkType(r.entry, r.info)
 		if err != nil {
 			return Spec{}, err
 		}
-		mounts[i].Device, mounts[i].Block = dev, block
+		r.mount.Device, r.mount.Block = dev, block
+		mounts = append(mounts, r.mount)
 	}
 
 	// 3. Defaults, replaced by entries at the same path.
@@ -138,6 +139,15 @@ func Build(in Input) (Spec, error) {
 		return Spec{}, err
 	}
 	return Spec{Home: home, Mounts: mounts, Ports: ports, Env: vars, Unset: unset, Allow: allow}, nil
+}
+
+// resolvedMount is one mount entry with the host file it resolved to and the
+// symlinks met on the way.
+type resolvedMount struct {
+	entry ResolvedMount
+	info  fs.FileInfo
+	links []link
+	mount Mount
 }
 
 func defaultMounts(f fsys, home, cwd, cwdSrc, masen string) ([]Mount, error) {

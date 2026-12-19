@@ -77,7 +77,7 @@ func within(base, p string) bool {
 // the profile folder.
 func checkProfile(p profile.Profile, home, cwd string) error {
 	mounts := specMounts(p.Mounts)
-	if err := spec.Check(mounts, p.Ports, p.Allow, p.Env, home); err != nil {
+	if err := spec.Check(p.Ports, p.Allow, p.Env, home); err != nil {
 		return err
 	}
 	resolved, err := spec.ResolveMounts(mounts, nil, filepath.Clean(home), cwd)
