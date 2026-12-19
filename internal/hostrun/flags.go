@@ -11,7 +11,7 @@ import (
 	"github.com/r4d01/masen/internal/spec"
 )
 
-const usageText = `usage: masen [--mount PATH[:MODE]]... [--port [ADDRESS:][HOSTPORT:]PORT]...
+const usageText = `usage: masen [--mount PATH[:MODE]]... [--port ENTRY]...
              [PROGRAM [ARGS...] | --entrypoint NAME]
        masen --edit
        masen --import FILE.yaml.tmpl|https://URL.yaml.tmpl
@@ -22,7 +22,8 @@ the only one, or the one chosen from a menu.
 options:
   --mount PATH[:MODE]  add a mount; MODE is hide, ro (default), overlay, rw or dev
   --port ENTRY         expose a port the program listens on in the sandbox, as
-                       [ADDRESS:][HOSTPORT:]PORT, for example 8080:3000
+                       PORT, HOSTPORT:PORT or ADDRESS:HOSTPORT:PORT, for example
+                       8080:3000 or [::1]:8080:3000
   --entrypoint NAME    run the entrypoint NAME of the profile instead of a program
   --edit               edit the profile of the current folder in $VISUAL or
                        $EDITOR

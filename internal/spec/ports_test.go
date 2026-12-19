@@ -2,8 +2,11 @@ package spec
 
 import (
 	"slices"
+	"strings"
 	"testing"
 )
+
+const forms = `; write PORT, HOSTPORT:PORT or ADDRESS:HOSTPORT:PORT, for example 3000, 8080:3000, 127.0.0.1:8080:3000 or [::1]:8080:3000`
 
 func TestParsePort(t *testing.T) {
 	ok := []struct {
@@ -34,19 +37,25 @@ func TestParsePort(t *testing.T) {
 		}
 	}
 	bad := []struct{ entry, want string }{
-		{"abc", `port "abc": not a port entry; write [ADDRESS:][HOSTPORT:]PORT, for example 8080:3000`},
-		{"", `port "": not a port entry; write [ADDRESS:][HOSTPORT:]PORT, for example 8080:3000`},
-		{":3000", `port ":3000": not a port entry; write [ADDRESS:][HOSTPORT:]PORT, for example 8080:3000`},
-		{"+3000", `port "+3000": not a port entry; write [ADDRESS:][HOSTPORT:]PORT, for example 8080:3000`},
-		{"[::1", `port "[::1": not a port entry; write [ADDRESS:][HOSTPORT:]PORT, for example 8080:3000`},
+		{"abc", `port "abc": "abc" is not a port number` + forms},
+		{"", `port "": not a port entry` + forms},
+		{":3000", `port ":3000": not a port entry` + forms},
+		{"8080:", `port "8080:": not a port entry` + forms},
+		{"+3000", `port "+3000": "+3000" is not a port number` + forms},
+		{"[::1", `port "[::1": not a port entry` + forms},
+		{"::3000", `port "::3000": not a port entry` + forms},
+		{"127.0.0.1]:8080:3000", `port "127.0.0.1]:8080:3000": "127.0.0.1]" is not an IP address (write IPv6 in brackets)` + forms},
+		{"[[::1]:8080:3000", `port "[[::1]:8080:3000": "[::1" is not an IP address (write IPv6 in brackets)` + forms},
+		{"[::1]]:8080:3000", `port "[::1]]:8080:3000": not a port entry` + forms},
+		{"127.0.0.1::3000", `port "127.0.0.1::3000": not a port entry` + forms},
+		{"127.0.0.1:3000", `port "127.0.0.1:3000": "127.0.0.1" is not a port number` + forms},
+		{"[::1]:3000", `port "[::1]:3000": not a port entry` + forms},
+		{"::1:8080:3000", `port "::1:8080:3000": not a port entry` + forms},
 		{"70000", `port "70000": 70000 is not a port number from 1 to 65535`},
 		{"0:3000", `port "0:3000": 0 is not a port number from 1 to 65535`},
-		{"localhost:8080:3000", `port "localhost:8080:3000": "localhost" is not an IP address; write 127.0.0.1 or [::1]`},
-		{"[::1%eth0]:1:3000", `port "[::1%eth0]:1:3000": "::1%eth0" is not an IP address; write 127.0.0.1 or [::1]`},
-		{"[127.0.0.1]:1:3000", `port "[127.0.0.1]:1:3000": "127.0.0.1" is not an IP address; write 127.0.0.1 or [::1]`},
-		{"::1:8080:3000", `port "::1:8080:3000": write an IPv6 address in brackets, for example [::1]:8080:3000`},
-		{"127.0.0.1::3000", `port "127.0.0.1::3000": give the host port, for example 127.0.0.1:3000:3000`},
-		{"[::1]:3000", `port "[::1]:3000": give the host port, for example [::1]:3000:3000`},
+		{"localhost:8080:3000", `port "localhost:8080:3000": "localhost" is not an IP address (write IPv6 in brackets)` + forms},
+		{"[::1%eth0]:1:3000", `port "[::1%eth0]:1:3000": "::1%eth0" is not an IP address (write IPv6 in brackets)` + forms},
+		{"[127.0.0.1]:1:3000", `port "[127.0.0.1]:1:3000": "127.0.0.1" is not an IP address (write IPv6 in brackets)` + forms},
 		{"80", `port "80": programs in the sandbox cannot listen below 1024; let the program listen on 1024 or above and write HOSTPORT:PORT, for example 80:8080`},
 		{"3128", `port "3128": sandbox port 3128 is taken by masen's relay; let the program listen on another port`},
 		{"8080:3128", `port "8080:3128": sandbox port 3128 is taken by masen's relay; let the program listen on another port`},
@@ -86,7 +95,7 @@ func TestPortsOrderAndDuplicates(t *testing.T) {
 		{"profile and cli", []string{"127.0.0.1:3000:3000"}, []string{"0.0.0.0:3000:3000"}, dup},
 		{"profile twice", []string{"3000", "3000:4000"}, nil, `port "3000" (profile) and "3000:4000" (profile) both use host port 3000; remove one or choose another host port`},
 		{"cli twice", nil, []string{"3000", "[::1]:3000:5000"}, `port "3000" (command line) and "[::1]:3000:5000" (command line) both use host port 3000; remove one or choose another host port`},
-		{"bad entry", []string{"abc"}, nil, `port "abc": not a port entry; write [ADDRESS:][HOSTPORT:]PORT, for example 8080:3000`},
+		{"bad entry", []string{"abc"}, nil, `port "abc": "abc" is not a port number` + forms},
 	}
 	for _, c := range cases {
 		in := f.input()
@@ -102,6 +111,11 @@ func TestPortsOrderAndDuplicates(t *testing.T) {
 	if err := Check([]string{"127.0.0.1:3000:3000", "3000:4000"}, nil, nil, "/home/u"); err == nil ||
 		err.Error() != `port "127.0.0.1:3000:3000" (profile) and "3000:4000" (profile) both use host port 3000; remove one or choose another host port` {
 		t.Errorf("Check duplicate: %v", err)
+	}
+	for _, e := range []string{"::3000", "127.0.0.1]:8080:3000", "[[::1]:8080:3000", "127.0.0.1:3000", "[::1]:3000"} {
+		if err := Check([]string{e}, nil, nil, "/home/u"); err == nil || !strings.Contains(err.Error(), "write PORT, HOSTPORT:PORT or ADDRESS:HOSTPORT:PORT") {
+			t.Errorf("Check %q: %v", e, err)
+		}
 	}
 	if err := Check([]string{"70000"}, nil, nil, "/home/u"); err == nil {
 		t.Error("Check accepted port 70000")
