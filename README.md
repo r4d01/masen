@@ -448,7 +448,7 @@ entrypoints:            # optional named commands, see below
 `entrypoints` is a list; each entry has these fields:
 
 - `name` (required): letters, digits, `.`, `_` and `-`; unique in the list.
-- `command` (required): a non-empty list of strings, run without a shell like `masen PROGRAM ARGS...`. There is no `env:` map: put fixed variables into the command, as in `[env, DISABLE_AUTOUPDATER=1, claude]`, so the profile still holds no values. `$(...)`, `~` and globs are not expanded.
+- `command` (required): a non-empty list of strings whose first element (the program) is not empty, with no NUL character in any element; later arguments may be empty. It runs without a shell, like `masen PROGRAM ARGS...`. There is no `env:` map: put fixed variables into the command, as in `[env, DISABLE_AUTOUPDATER=1, claude]`, so the profile still holds no values. `$(...)`, `~` and globs are not expanded.
 - `description` (optional): a string.
 
 A wrong entry is a profile error (125) that names its line, for example `line 4: entrypoint name "a" is listed twice`. It is checked on every run and when `--edit` or `--import` saves.
