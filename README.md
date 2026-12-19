@@ -236,10 +236,10 @@ masen: no changes, /home/you/.config/masen/project-0123456789abcdef0123456789abc
 
 **Checks on save.** The text is saved as you typed it, valid or not, so it is never lost. Right after the save masen checks what it can without the run's folder: the profile format (one document, unknown fields, modes, `allow` entries, bare IPv6, `env` names), `~user` paths, two entries for the same path after expanding `~` and cleaning, mount paths masen refuses (absolute and `~` paths; see [Mounts](#mounts)), and `env` names masen sets itself. The checks that depend on the folder or the host are left to the run: missing paths, symlinks, sockets, the overlap with the profile folder, refused folders and executables. A relative path is not compared with an absolute one.
 
-If the text fails a check, masen prints the first error and exits 125; the profile holds your text, and the next run prints the same error:
+If the text fails a check, masen prints the first error, ending in `; saved`, and exits 125; the profile holds your text, and the next run prints the same error without `; saved`:
 
 ```
-masen: /home/you/.config/masen/project-0123456789abcdef0123456789abcdef.yaml: mounts: mode "bogus" of "~/x" is not one of hide, ro, overlay, rw, dev
+masen: /home/you/.config/masen/project-0123456789abcdef0123456789abcdef.yaml: mounts: mode "bogus" of "~/x" is not one of hide, ro, overlay, rw, dev; saved
 ```
 
 A text over 1 MiB is not saved. masen prints the size error and the path of the editing copy, which stays, and exits 125:

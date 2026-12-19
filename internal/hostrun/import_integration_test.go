@@ -122,6 +122,9 @@ func TestImportInvalidTextIsSaved(t *testing.T) {
 	code, msg := f.simple("")
 	wantCode(t, code, 125, msg)
 	wantIn(t, msg, "masen: "+f.profilePath+": ")
+	if !strings.HasSuffix(msg, "; saved\n") {
+		t.Errorf("stderr = %q", msg)
+	}
 	if got, _ := f.profileText(); got != "bogus: 1\n" {
 		t.Errorf("profile = %q", got)
 	}

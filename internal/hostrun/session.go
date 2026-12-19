@@ -190,8 +190,7 @@ func (s *session) save(data []byte, copyPath string) (code int, kept bool) {
 	if sig, ok := s.pending(); ok {
 		return s.abort(sig), false
 	}
-	if profile.TooLarge(data) {
-		_, err := profile.Parse(data)
+	if err := profile.CheckSize(data); err != nil {
 		return failf(s.env.stderr, "%s: %s; not saved, your text is in %s", summary.Escape(s.orig.Path), summary.Escape(err.Error()), summary.Escape(copyPath)), true
 	}
 	err := profile.Save(s.cfg.Home, s.orig, data)
@@ -204,7 +203,7 @@ func (s *session) save(data []byte, copyPath string) (code int, kept bool) {
 		return failf(s.env.stderr, "%s", summary.Escape(err.Error())), false
 	}
 	if err := s.checkText(data); err != nil {
-		return failf(s.env.stderr, "%s: %s", summary.Escape(s.orig.Path), summary.Escape(err.Error())), false
+		return failf(s.env.stderr, "%s: %s; saved", summary.Escape(s.orig.Path), summary.Escape(err.Error())), false
 	}
 	fmt.Fprintf(s.env.stderr, "saved %s\n", summary.Escape(s.orig.Path))
 	return 0, false

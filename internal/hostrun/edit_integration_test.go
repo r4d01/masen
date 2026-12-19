@@ -312,8 +312,8 @@ func TestEditInvalidTextIsSaved(t *testing.T) {
 	code, msg := f.simple("")
 	wantCode(t, code, 125, msg)
 	want := "masen: " + f.profilePath + ": "
-	if !strings.HasPrefix(msg, want) || strings.Count(msg, "\n") != 1 || strings.Contains(msg, "saved") {
-		t.Errorf("stderr = %q, want one line starting %q", msg, want)
+	if !strings.HasPrefix(msg, want) || strings.Count(msg, "\n") != 1 || !strings.HasSuffix(msg, "; saved\n") {
+		t.Errorf("stderr = %q, want one line starting %q ending \"; saved\"", msg, want)
 	}
 	if got, _ := f.profileText(); got != badText {
 		t.Errorf("profile = %q, want the edited text", got)
