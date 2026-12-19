@@ -124,16 +124,6 @@ func (e AllowEntry) Matches(host string, port int) bool {
 	return port == e.Port
 }
 
-// Match returns the first entry that permits host:port.
-func (l AllowList) Match(host string, port int) (AllowEntry, bool) {
-	for _, e := range l {
-		if e.Matches(host, port) {
-			return e, true
-		}
-	}
-	return AllowEntry{}, false
-}
-
 func parseAllowList(in []string) (AllowList, error) {
 	var l AllowList
 	for _, s := range in {
