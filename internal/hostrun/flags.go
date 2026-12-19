@@ -192,7 +192,11 @@ func parseFlags(args []string) (options, error) {
 	}
 	o.ports = ports
 	for _, m := range mounts {
-		o.mounts = append(o.mounts, parseMount(m))
+		entry, err := parseMount(m)
+		if err != nil {
+			return o, err
+		}
+		o.mounts = append(o.mounts, entry)
 	}
 	return o, nil
 }
@@ -207,15 +211,23 @@ func missingValue(args []string, err error, name string) bool {
 	return last == "--"+name || last == "-"+name
 }
 
-// parseMount splits PATH[:mode]. The mode is read from after the last ':' only
-// when it is a valid, non-empty mode; otherwise the whole value is the path.
-func parseMount(v string) spec.MountEntry {
-	if i := strings.LastIndex(v, ":"); i >= 0 && i < len(v)-1 {
-		if mode, err := spec.ParseMode(v[i+1:]); err == nil {
-			return spec.MountEntry{Path: v[:i], Mode: mode}
-		}
+// parseMount splits PATH[:MODE] at the last ':', so a path may contain colons.
+// A value without ':' is a path with the default mode; after a ':' the mode
+// is required and must be a known one.
+func parseMount(v string) (spec.MountEntry, error) {
+	i := strings.LastIndex(v, ":")
+	if i < 0 {
+		return spec.MountEntry{Path: v, Mode: spec.ModeRO}, nil
 	}
-	return spec.MountEntry{Path: v, Mode: spec.ModeRO}
+	if i == 0 {
+		return spec.MountEntry{}, errors.New("--mount needs a path")
+	}
+	modeName := v[i+1:]
+	mode, err := spec.ParseMode(modeName)
+	if err != nil || modeName == "" {
+		return spec.MountEntry{}, fmt.Errorf("--mount %q: %q is not a mount mode (use hide, ro, overlay, rw or dev); a path containing a colon needs an explicit mode, for example PATH:ro", v, modeName)
+	}
+	return spec.MountEntry{Path: v[:i], Mode: mode}, nil
 }
 
 func usageError(stderr io.Writer, err error) int {
