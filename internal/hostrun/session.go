@@ -192,10 +192,19 @@ func (s *session) save(data []byte, copyPath string) (code int, kept bool) {
 	if err := profile.CheckSize(data); err != nil {
 		return failf(s.env.stderr, "%s: %s; not saved, your text is in %s", summary.Escape(s.orig.Path), summary.Escape(err.Error()), summary.Escape(copyPath)), true
 	}
-	err := profile.Save(s.cfg.Home, s.orig, data)
+	err := s.env.save(s.cfg.Home, s.orig, data)
 	var conflict *profile.Conflict
+	var syncErr *profile.SyncError
 	switch {
 	case err == nil:
+	case errors.As(err, &syncErr):
+		// The new profile is in place: report the sync error, then the first
+		// check error, if any, so the user sees both.
+		code := failf(s.env.stderr, "%s; %s saved, but may not survive a crash", summary.Escape(syncErr.Error()), summary.Escape(s.orig.Path))
+		if err := s.checkText(data); err != nil {
+			failf(s.env.stderr, "%s: %s; saved", summary.Escape(s.orig.Path), summary.Escape(err.Error()))
+		}
+		return code, false
 	case errors.As(err, &conflict):
 		return failf(s.env.stderr, "%s changed while you were editing; your text is in %s", summary.Escape(s.orig.Path), summary.Escape(copyPath)), true
 	default:
@@ -228,6 +237,7 @@ type editEnv struct {
 	notify                func(chan<- os.Signal, ...os.Signal)
 	stopNotify            func(chan<- os.Signal)
 	readSource            func(src string) ([]byte, error)
+	save                  func(home string, orig profile.Original, data []byte) error
 }
 
 // defaultEditEnv is the environment of the real process.
@@ -239,6 +249,7 @@ func defaultEditEnv() editEnv {
 		notify:     signal.Notify,
 		stopNotify: signal.Stop,
 		readSource: source.Reader{}.Read,
+		save:       profile.Save,
 	}
 }
 
