@@ -687,3 +687,16 @@ func TestEditRWOverlapsProfileFolder(t *testing.T) {
 		t.Errorf("profile = %q, want the edited text", got)
 	}
 }
+
+// Save reports the same first error as the next run.
+func TestEditReportsFirstProfileError(t *testing.T) {
+	f := newProfileFixture(t)
+	f.use(f.editor(`printf '%s' "$BAD" > "$f"`))
+	t.Setenv("BAD", twoErrors)
+	code, msg := f.simple("")
+	wantCode(t, code, 125, msg)
+	wantIn(t, msg, twoErrorsFirst)
+	if strings.Contains(msg, "both resolve") {
+		t.Errorf("save reported the duplicate first: %q", msg)
+	}
+}

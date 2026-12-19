@@ -306,7 +306,12 @@ func TestImportRefusedProjectInConfigFolder(t *testing.T) {
 	f.use(f.editor(`:`))
 	code, msg := f.simple("")
 	wantCode(t, code, 125, msg)
-	wantIn(t, msg, "the current folder overlaps the profile folder")
+	cfg := filepath.Join(f.home, ".config", "masen")
+	want := "masen: " + f.proj + ": the current folder overlaps the profile folder " + cfg +
+		". Fix: run masen from a folder that doesn't contain or lie inside " + cfg + "\n"
+	if msg != want {
+		t.Errorf("stderr = %q, want %q", msg, want)
+	}
 	if _, ok := f.profileText(); ok {
 		t.Error("a profile was created")
 	}
