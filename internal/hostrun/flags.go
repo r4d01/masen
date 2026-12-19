@@ -33,32 +33,6 @@ options:
   -h, --help           show this help
 `
 
-// mountFlag collects the raw --mount values.
-type mountFlag []string
-
-func (m *mountFlag) String() string { return strings.Join(*m, ",") }
-
-func (m *mountFlag) Set(v string) error {
-	if v == "" {
-		return errors.New("--mount needs a path")
-	}
-	*m = append(*m, v)
-	return nil
-}
-
-// portFlag collects the raw --port values.
-type portFlag []string
-
-func (p *portFlag) String() string { return strings.Join(*p, ",") }
-
-func (p *portFlag) Set(v string) error {
-	if v == "" {
-		return errors.New("--port needs a port entry")
-	}
-	*p = append(*p, v)
-	return nil
-}
-
 // entrypointFlag is --entrypoint NAME. It counts its uses and keeps its own
 // error, because the flag package wraps what Set returns.
 type entrypointFlag struct {
@@ -147,12 +121,23 @@ var errHelp = flag.ErrHelp
 // first argument that isn't an option.
 func parseFlags(args []string) (options, error) {
 	var o options
-	var mounts mountFlag
+	var mounts, ports []string
 	fs := flag.NewFlagSet("masen", flag.ContinueOnError)
 	fs.SetOutput(io.Discard)
-	fs.Var(&mounts, "mount", "")
-	var ports portFlag
-	fs.Var(&ports, "port", "")
+	fs.Func("mount", "", func(v string) error {
+		if v == "" {
+			return errors.New("--mount needs a path")
+		}
+		mounts = append(mounts, v)
+		return nil
+	})
+	fs.Func("port", "", func(v string) error {
+		if v == "" {
+			return errors.New("--port needs a port entry")
+		}
+		ports = append(ports, v)
+		return nil
+	})
 	var cmd commandFlags
 	edit := &editFlag{cmd: &cmd}
 	imp := &importFlag{cmd: &cmd}
@@ -175,9 +160,7 @@ func parseFlags(args []string) (options, error) {
 	}
 	o.edit, o.importSrc = edit.on, imp.src
 	if o.edit || imp.n > 0 {
-		set := map[string]bool{}
-		fs.Visit(func(f *flag.Flag) { set[f.Name] = true })
-		if len(set) > 1 || imp.n > 1 || fs.NArg() > 0 {
+		if fs.NFlag() > 1 || imp.n > 1 || fs.NArg() > 0 {
 			return o, fmt.Errorf("--%s takes no other option", cmd.first)
 		}
 		return o, nil
