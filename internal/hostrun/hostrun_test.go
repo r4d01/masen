@@ -613,3 +613,13 @@ func TestEntrypointMenuDoesNotFit(t *testing.T) {
 	e.d.chooseEntry = func([]menu.Item) (int, error) { return 0, menu.ErrDoesNotFit }
 	e.wantErr(t, e.main(), "masen: the entrypoint menu doesn't fit the terminal; use --entrypoint NAME or give a program")
 }
+
+// A run with a broken profile prints the first error alone: one line, no hint.
+func TestBrokenProfilePrintsOneLine(t *testing.T) {
+	e := newEnv(t)
+	e.profile(t, "bogus: 1\n")
+	e.wantErr(t, e.main("true"), "masen: "+filepath.Join(e.home, ".config", "masen", profile.FileName(e.proj))+": ")
+	if n := strings.Count(e.errb.String(), "\n"); n != 1 {
+		t.Errorf("stderr has %d lines:\n%s", n, e.errb)
+	}
+}

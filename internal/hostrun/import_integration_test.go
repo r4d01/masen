@@ -115,20 +115,19 @@ func TestImportSignalAtQuestion(t *testing.T) {
 	f.wantNoProfile()
 }
 
-// A text made invalid and then restored to the imported text asks again.
-func TestImportRestoredTextAsksAgain(t *testing.T) {
+// An invalid imported text is saved as it is, and the first error is printed.
+func TestImportInvalidTextIsSaved(t *testing.T) {
 	f := newImportFixture(t, importTemplate)
-	f.use(f.editor(`n=$(wc -l < '` + f.rec + `')
-if [ "$n" = 1 ]; then echo 'bogus: 1' > "$f"; else cp '` + f.rec + `.seen' "$f"; fi`))
-	if err := os.WriteFile(f.rec+".seen", []byte(f.importedText()), 0o600); err != nil {
-		t.Fatal(err)
+	f.use(f.editor(`echo 'bogus: 1' > "$f"`))
+	code, msg := f.simple("")
+	wantCode(t, code, 125, msg)
+	wantIn(t, msg, "masen: "+f.profilePath+": ")
+	if !strings.HasSuffix(msg, "; saved\n") {
+		t.Errorf("stderr = %q", msg)
 	}
-	code, msg := f.simple("y\nn\n")
-	wantCode(t, code, 0, msg)
-	if strings.Count(msg, importPrompt) != 1 || !strings.Contains(msg, "edit again? [y/N] ") || !strings.Contains(msg, "no changes, ") {
-		t.Errorf("stderr:\n%s", msg)
+	if got, _ := f.profileText(); got != "bogus: 1\n" {
+		t.Errorf("profile = %q", got)
 	}
-	f.wantNoProfile()
 }
 
 func TestImportExistingProfile(t *testing.T) {

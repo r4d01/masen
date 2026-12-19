@@ -28,7 +28,7 @@ Today an import can save a profile that the next run refuses: `x: ro` next to th
 - **Done when:** it passes on today's code unchanged and covers bracketed IPv6, zones, leading zeros, host punctuation, `a..b`, `a:080`, empty modes and reserved env names.
 
 ### 02-save-flow
-- **Status:** to do
+- **Status:** done
 - **Goal:** `--edit`/`--import` save text as it is; a failed check prints the first error, exit 125, no `edit again?` prompt. Over 1 MiB: not saved, size error and kept copy's path, exit 125. `--edit` opens any profile passing the file checks; a run with a broken profile prints only the first error, no hint line, exit 125.
 - **Touches:** internal/hostrun/{session,edit,import,hostrun}.go, internal/profile/edit.go, tests, README.md
 - **Depends on:** none

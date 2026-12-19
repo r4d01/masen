@@ -136,12 +136,21 @@ var (
 	errTooLargeFix     = "shorten the profile to 1 MiB or less"
 )
 
+// CheckSize returns the error for a text over the size limit of a profile, or
+// nil.
+func CheckSize(data []byte) error {
+	if len(data) > maxSize {
+		return fmt.Errorf("%s. Fix: %s", errTooLargeProblem, errTooLargeFix)
+	}
+	return nil
+}
+
 // Parse applies the size limit, strict decoding and validation to the text of a
 // profile. Load calls it after reading; hostrun calls it for edited text. Its
 // errors don't name the file.
 func Parse(data []byte) (Profile, error) {
-	if len(data) > maxSize {
-		return Profile{}, fmt.Errorf("%s. Fix: %s", errTooLargeProblem, errTooLargeFix)
+	if err := CheckSize(data); err != nil {
+		return Profile{}, err
 	}
 	p, err := decode(bytes.NewReader(data))
 	if err != nil {
