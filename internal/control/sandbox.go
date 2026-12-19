@@ -32,25 +32,19 @@ func (s *Sandbox) Close() error { return s.conn.Close() }
 
 // SendConn creates a stream socketpair, sends one end to the host as a proxy
 // connection and returns the other end.
-func (s *Sandbox) SendConn() (net.Conn, error) { return s.send(msgConn) }
-
-func (s *Sandbox) send(kind byte) (net.Conn, error) {
+func (s *Sandbox) SendConn() (net.Conn, error) {
 	fds, err := unix.Socketpair(unix.AF_UNIX, unix.SOCK_STREAM|unix.SOCK_CLOEXEC, 0)
 	if err != nil {
 		return nil, fmt.Errorf("control: socketpair: %w", err)
 	}
-	_, _, err = s.conn.WriteMsgUnix([]byte{kind}, unix.UnixRights(fds[0]), nil)
+	_, _, err = s.conn.WriteMsgUnix([]byte{msgConn}, unix.UnixRights(fds[0]), nil)
 	unix.Close(fds[0])
 	if err != nil {
 		unix.Close(fds[1])
 		return nil, fmt.Errorf("control: send connection: %w", err)
 	}
 	f := os.NewFile(uintptr(fds[1]), "control-local")
-	c, err := unixConn(f)
-	if err != nil {
-		return nil, err
-	}
-	return c, nil
+	return unixConn(f)
 }
 
 // SendStarted tells the host that the sandbox setup has succeeded.
