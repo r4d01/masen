@@ -613,3 +613,48 @@ func TestEntrypointMenuDoesNotFit(t *testing.T) {
 	e.d.chooseEntry = func([]menu.Item) (int, error) { return 0, menu.ErrDoesNotFit }
 	e.wantErr(t, e.main(), "masen: the entrypoint menu doesn't fit the terminal; use --entrypoint NAME or give a program")
 }
+
+// A run with a broken profile prints the first error alone: one line, no hint.
+func TestBrokenProfilePrintsOneLine(t *testing.T) {
+	e := newEnv(t)
+	e.profile(t, "bogus: 1\n")
+	e.wantErr(t, e.main("true"), "masen: "+filepath.Join(e.home, ".config", "masen", profile.FileName(e.proj))+": ")
+	if n := strings.Count(e.errb.String(), "\n"); n != 1 {
+		t.Errorf("stderr has %d lines:\n%s", n, e.errb)
+	}
+}
+
+// A relative entry and the absolute path of the same folder are duplicates at
+// run, as they are at save.
+func TestRelativeAndAbsoluteDuplicate(t *testing.T) {
+	e := newEnv(t)
+	e.profile(t, "mounts:\n  x: ro\n  "+filepath.Join(e.proj, "x")+": rw\n")
+	e.wantErr(t, e.main("true"), "both resolve to "+filepath.Join(e.proj, "x"))
+}
+
+// twoErrors has a duplicate mount before an env name masen sets itself. Build reaches the
+// mounts first; save and run must still report the same first error.
+const twoErrors = "mounts:\n  x: ro\n  ./x: rw\nenv:\n  - HOME\n"
+
+const twoErrorsFirst = "set by masen itself"
+
+func TestRunReportsFirstProfileError(t *testing.T) {
+	e := newEnv(t)
+	e.profile(t, twoErrors)
+	e.wantErr(t, e.main("true"), twoErrorsFirst)
+	if strings.Contains(e.errb.String(), "both resolve") {
+		t.Errorf("run reported the duplicate first:\n%s", e.errb)
+	}
+}
+
+// edit and import get the physical project folder, symlinks resolved.
+func TestEditGetsPhysicalCwd(t *testing.T) {
+	e := newEnv(t)
+	phys := filepath.Join(e.home, "physical")
+	e.d.physicalCwd = func() (string, error) { return phys, nil }
+	e.main("--edit")
+	e.main("--import", "x.yaml.tmpl")
+	if len(e.edits) != 1 || e.edits[0].Cwd != phys || len(e.imports) != 1 || e.imports[0].Cwd != phys {
+		t.Errorf("edits %+v, imports %+v, want Cwd %s", e.edits, e.imports, phys)
+	}
+}

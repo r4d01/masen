@@ -24,6 +24,7 @@ In John Wyndham's *The Day of the Triffids*, Bill Masen works with triffids: use
 - Default view: the current folder read-write, system folders read-only with sensitive `/etc` files hidden, a fresh in-memory home.
 - Mounts with the modes `hide`, `ro`, `overlay`, `rw` and `dev`, in the profile or with `--mount`.
 - One profile per folder, created with `--import` from a `.yaml.tmpl` file or `https://` URL and changed with `--edit`.
+- Save and run check a profile the same way: `--import` and `--edit` keep your text and report the first error the next run would give.
 - The starter template for Claude Code, VS Code, Git and GitHub CLI, with `claude` and `vscode` entrypoints.
 - VS Code itself in the sandbox on a Wayland desktop, with Claude Code inside it and the network through the allowlist.
 - Network only through the proxy, to allowlisted hosts: plain HTTP, HTTPS and ssh tunnels; refused requests listed after the run.
@@ -148,7 +149,7 @@ masen --import https://raw.githubusercontent.com/r4d01/masen/main/templates/star
 - **Four variables.** `${masen.WorkingDirectory}` becomes the current folder's physical path and `${masen.ClaudeCodeEscapedWorkingDirectoryPath}` the name Claude Code gives that folder under `~/.claude/projects/` (the path with every character other than an ASCII letter or digit replaced by `-`). `${masen.UserID}` becomes your numeric user id. `${masen.WaylandDisplay}` becomes `$WAYLAND_DISPLAY`, or `wayland-0` when that is unset or empty; it is a socket name, as in `/run/user/${masen.UserID}/${masen.WaylandDisplay}`. Any other `${masen.` name is an error with the line number. A folder whose path contains a control character, or a character YAML can read differently (`"`, `'`, `\`, `#`, `:`, `,`, `[`, `]`, `{` or `}`), refuses `${masen.WorkingDirectory}`; the Claude name works in every folder. `${masen.WaylandDisplay}` is refused when `$WAYLAND_DISPLAY` contains a `/` (an absolute path included), is `.` or `..`, or contains a control character or one of those characters.
 - **The first line.** The text starts with `# masen profile for <folder>`, so you see where it goes. Nothing else in the template changes.
 
-You edit the text before anything is saved, in the editor and with the checks, the `edit again?` question, the signals and the save described under [Editing profiles](#editing-profiles): the editor is `$VISUAL`, else `$EDITOR`, else `vi`, on a copy in a private folder, and the profile is saved with mode 0600 (missing folders 0700). The save never replaces a profile that appeared while you were editing; it is a conflict that keeps your text.
+You edit the text before anything is saved, in the editor, with the save, the checks and the signals described under [Editing profiles](#editing-profiles): the editor is `$VISUAL`, else `$EDITOR`, else `vi`, on a copy in a private folder, and the profile is saved with mode 0600 (missing folders 0700). The save never replaces a profile that appeared while you were editing; it is a conflict that keeps your text.
 
 If you leave the text as it was, masen asks:
 
@@ -156,18 +157,19 @@ If you leave the text as it was, masen asks:
 Imported profile has not been modified. Do you want to use it anyway? [y/N]
 ```
 
-`y` or `yes` (any case) goes on to the checks and the save. Anything else, including the end of input, prints the following, creates nothing and exits 0. The question is asked again after `edit again?` if your text is back to the imported one.
+`y` or `yes` (any case) goes on to the save. Anything else, including the end of input, prints the following, creates nothing and exits 0.
 
 ```
 masen: no changes, /home/you/.config/masen/project-0123456789abcdef0123456789abcdef.yaml not saved
 ```
 
-These messages end the command with exit code 125 and create nothing. The source is read once, after the profile is known not to exist:
+These messages end the command with exit code 125 and create nothing. The source is read once, after the profile is known not to exist and the project is known to lie outside the profile folder:
 
 ```
 masen: --import takes a local file or an https:// URL, not http://example.com/x.yaml.tmpl
 masen: x.yaml is not a profile template: --import takes a .yaml.tmpl file
 masen: /home/you/.config/masen/project-0123456789abcdef0123456789abcdef.yaml already exists; edit it with masen --edit, or remove it to import again
+masen: /home/you/.config/masen/work: the current folder overlaps the profile folder /home/you/.config/masen. Fix: run masen from a folder that doesn't contain or lie inside /home/you/.config/masen
 masen: cannot read ./missing.yaml.tmpl: open ./missing.yaml.tmpl: no such file or directory; /home/you/.config/masen/project-0123456789abcdef0123456789abcdef.yaml not created
 masen: ./agents.yaml.tmpl: line 12: unknown variable ${masen.Foo}; known: ${masen.WorkingDirectory}, ${masen.ClaudeCodeEscapedWorkingDirectoryPath}, ${masen.UserID}, ${masen.WaylandDisplay}
 masen: ./vscode.yaml.tmpl: line 4: cannot expand ${masen.WaylandDisplay}: WAYLAND_DISPLAY is "/x/y", not a socket name; write the socket path into the template instead
@@ -222,7 +224,7 @@ masen: editor "hx" (from $EDITOR) not found: install it or set VISUAL or EDITOR
 
 **The editing copy.** You never edit the profile itself. masen writes a copy (same file name, mode 0600) into a private 0700 folder under `$TMPDIR` (or `/tmp`, so one of them must be writable), and removes the folder when it exits. The copy holds the profile's bytes.
 
-**After the editor.** If the editor exits with a non-zero status or is killed by a signal, masen stops, as `git commit` does: nothing is saved, there is no offer to edit again, and the exit code is 125.
+**After the editor.** If the editor exits with a non-zero status or is killed by a signal, masen stops, as `git commit` does: nothing is saved, and the exit code is 125.
 
 ```
 masen: editor exited with status 1; /home/you/.config/masen/project-0123456789abcdef0123456789abcdef.yaml not changed
@@ -234,18 +236,21 @@ If you did not change the text, nothing is written and the exit code is 0:
 masen: no changes, /home/you/.config/masen/project-0123456789abcdef0123456789abcdef.yaml not saved
 ```
 
-**Checks on save.** masen checks what it can without the run's folder: the profile format (one document, unknown fields, modes, `allow` entries, bare IPv6, `env` names, the 1 MiB limit), `~user` paths, two entries for the same path after expanding `~` and cleaning, mount paths masen refuses (absolute and `~` paths; see [Mounts](#mounts)), and `env` names masen sets itself. The checks that depend on the folder or the host are left to the run: missing paths, symlinks, sockets, the overlap with the profile folder, refused folders and executables. A relative path is not compared with an absolute one.
+**Checks on save.** The text is saved as you typed it, valid or not, so it is never lost. Right after the save masen runs the checks the next run starts with: the profile format (one document, unknown fields, modes, `allow` entries, bare IPv6, `env` names), `~user` paths, mount paths masen refuses, two entries for the same path once `~` and relative paths are expanded against your home and the project folder (`x` and `/proj/x` are the same entry), `env` names masen sets itself, and the overlap of the project folder or an `rw` mount with the profile folder (see [Mounts](#mounts)). The checks that depend on the host are left to the run: missing paths, symlinks, sockets, devices and executables.
 
-If the text is invalid, masen prints the error and asks:
+If the text fails a check, masen prints the first error, ending in `; saved`, and exits 125; the profile holds your text, and the next run prints the same error without `; saved`:
 
 ```
-masen: /home/you/.config/masen/project-0123456789abcdef0123456789abcdef.yaml: mounts: mode "bogus" of "~/x" is not one of hide, ro, overlay, rw, dev
-edit again? [y/N]
+masen: /home/you/.config/masen/project-0123456789abcdef0123456789abcdef.yaml: mounts: "~/x": unknown mount mode "bogus" (use hide, ro, overlay, rw or dev); saved
 ```
 
-`y` or `yes` reopens the editor on your text. Anything else, or the end of input, prints `<path> not changed`, exits 125 and leaves the profile as it was.
+A text over 1 MiB is not saved. masen prints the size error and the path of the editing copy, which stays, and exits 125:
 
-**Saving.** A valid text is saved with one line, exit code 0, and no warning or summary:
+```
+masen: /home/you/.config/masen/project-0123456789abcdef0123456789abcdef.yaml: the profile is larger than 1048576 bytes. Fix: shorten the profile to 1 MiB or less; not saved, your text is in /tmp/masen-edit-1234567890/project-0123456789abcdef0123456789abcdef.yaml
+```
+
+**Saving.** A text that passes the checks is saved with one line, exit code 0, and no warning or summary:
 
 ```
 saved /home/you/.config/masen/project-0123456789abcdef0123456789abcdef.yaml
@@ -257,9 +262,9 @@ The profile is replaced atomically and keeps its permissions. If the profile cha
 masen: /home/you/.config/masen/project-0123456789abcdef0123456789abcdef.yaml changed while you were editing; your text is in /tmp/masen-edit-1234567890/project-0123456789abcdef0123456789abcdef.yaml
 ```
 
-Merge by hand, then remove that folder. This is the only case where the editing folder stays (and after `kill -9`).
+Merge by hand, then remove that folder. This and a text over 1 MiB are the only cases where the editing folder stays (and after `kill -9`).
 
-**Signals.** While the editor runs, Ctrl-C and Ctrl-\ belong to the editor. `SIGTERM` and `SIGHUP` are passed to the editor, and masen then aborts: `masen: received SIGTERM; <path> not changed`, exit 125. At the `edit again?` prompt any of the four aborts at once the same way. A save in progress is never interrupted.
+**Signals.** While the editor runs, Ctrl-C and Ctrl-\ belong to the editor. `SIGTERM` and `SIGHUP` are passed to the editor, and masen then aborts: `masen: received SIGTERM; <path> not changed`, exit 125. A save in progress is never interrupted.
 
 **Exit codes.** 0 after a save and when there are no changes; 125 for everything else, including every refusal. The output goes to stderr, like all of masen's output.
 

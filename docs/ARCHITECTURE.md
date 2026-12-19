@@ -3,7 +3,7 @@
 ## Overview
 masen is one static Go binary that runs a program inside a bubblewrap (`bwrap`) sandbox. The binary has three roles:
 
-1. **Host side** (`masen [--mount PATH[:mode]]... [--port ENTRY]... [--entrypoint NAME | <binary> [args...]]`): loads and checks the current folder's profile (or uses the defaults), chooses what to run (the given program, the named entrypoint, the only entrypoint, or the one picked in the menu), resolves mounts and ports, opens the host ports, prints the warning and summary to stderr, starts the proxy and the port forwarder in-process, relays the terminal through a pseudo-terminal, runs `bwrap`, forwards signals and exits with the program's exit code. The same role runs `--import` and `--edit`, which only edit profiles and save one only if a run would accept its content.
+1. **Host side** (`masen [--mount PATH[:mode]]... [--port ENTRY]... [--entrypoint NAME | <binary> [args...]]`): loads and checks the current folder's profile (or uses the defaults), chooses what to run (the given program, the named entrypoint, the only entrypoint, or the one picked in the menu), resolves mounts and ports, opens the host ports, prints the warning and summary to stderr, starts the proxy and the port forwarder in-process, relays the terminal through a pseudo-terminal, runs `bwrap`, forwards signals and exits with the program's exit code. The same role runs `--import` and `--edit`, which only edit profiles: they save the text as it is, and if it fails the checks they print the first error and exit 125. Only text over 1 MiB is not saved; its private copy is kept.
 2. **Sandbox init** (`/run/masen/masen __init`): the sandbox's first process. It takes the pseudo-terminal as controlling terminal, runs the relay on `127.0.0.1:3128` that hands every connection to the host proxy, and connects inbound port connections to the program's loopback port.
 3. **SSH connect helper** (`/run/masen/masen __connect HOST PORT`): the `ProxyCommand` of the generated in-memory `/etc/ssh/ssh_config`; it opens a `CONNECT` tunnel through the relay.
 
@@ -12,7 +12,7 @@ The sandbox has its own user, PID, IPC, UTS, cgroup and network namespaces.
 - **Filesystem:** the current folder `rw`; `/usr`, `/etc` and the `/bin`, `/sbin`, `/lib*` links `ro` with a short list of sensitive `/etc` files hidden; private `/tmp`, `/run`, `/dev`, `/proc`; an empty in-memory home; plus the profile's and `--mount`'s entries.
 - **Configuration:** at most one profile per folder, `~/.config/masen/project-<hash>.yaml` (SHA-256 of the physical path, truncated to 128 bits). Not visible inside unless mounted `ro` or `overlay`.
 
-masen writes no state, cache, log or socket file on the host; only a valid `--import` save creates a file.
+masen writes no state, cache, log or socket file on the host; only an `--import` save creates a file.
 
 ## Tech stack
 | Area | Choice |
@@ -71,7 +71,7 @@ Third-party modules are limited to `go.yaml.in/yaml/v3`, `golang.org/x/term` and
 - **Keep the `go 1.24.0` floor:** govulncheck fails only when masen calls a vulnerable symbol; then the module or Go is bumped, even past the floor. Module-only findings (e.g. GO-2026-5024 in x/sys v0.41.0) are accepted.
 - **Race detector in CI only:** ThreadSanitizer does not start on the arm64 development machine.
 - **No messages during a run; refusals listed after it, escaped and capped at 100:** live output would garble agent TUIs.
-- **The editor runs without a shell on a private 0600 copy:** the profile changes only on a valid save, written by `rename` or `link`; a profile changed meanwhile is a conflict.
+- **The editor runs without a shell on a private 0600 copy:** the profile changes only on save, written by `rename` or `link`; a profile changed meanwhile is a conflict.
 - **GUI programs through a mounted Wayland socket, with no code of their own:** the starter mounts `/run/user/${masen.UserID}/${masen.WaylandDisplay}` `ro`; `${masen.WaylandDisplay}` is never empty and never a path, so it can't widen the mount; X11, D-Bus and portals are not passed.
 - **Hand-written entrypoint menu on `golang.org/x/term` raw mode, no TUI library:** one list and five keys don't justify another module.
-- **A saved profile is accepted by the next run unless the host changed:** save runs every check that needs only the profile, home and project folder; host lookups wait for the run so a profile can be written before its tools are installed.
+- **Text that fails the checks is saved as it is; runs refuse it until `masen --edit` fixes it:** typed text is never lost, and `--edit` opens any profile that passes the file checks (owner, mode, links, size). Save and run share the checks and report the first error with exit 125; host lookups wait for the run, so a profile can be written before its tools are installed.

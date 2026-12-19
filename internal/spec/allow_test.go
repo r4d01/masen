@@ -90,3 +90,25 @@ func TestAllowListMatch(t *testing.T) {
 		t.Error("bad entry accepted")
 	}
 }
+
+func TestParseAllowStrictHosts(t *testing.T) {
+	for _, in := range []string{"a..b", "-a.com", "a-", "_a.com", "a.com:080", "a.com..", "[fe80::1%eth0]"} {
+		if _, err := ParseAllow(in); err == nil {
+			t.Errorf("%q accepted", in)
+		}
+	}
+	for _, in := range []string{"a_b.com", "a-.com", "A.COM."} {
+		if _, err := ParseAllow(in); err != nil {
+			t.Errorf("%q refused: %v", in, err)
+		}
+	}
+}
+
+func TestCheckEnvName(t *testing.T) {
+	if err := CheckEnvName("A_1"); err != nil {
+		t.Error(err)
+	}
+	if err := CheckEnvName("1A"); err == nil {
+		t.Error("1A accepted")
+	}
+}

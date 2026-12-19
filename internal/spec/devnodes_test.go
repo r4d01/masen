@@ -24,7 +24,8 @@ func TestDevNodesRefused(t *testing.T) {
 			for _, mode := range []Mode{ModeRO, ModeDev} {
 				_, err := f.build(nil, []MountEntry{me(p, mode)})
 				wantErr(t, err, "refused", "own /dev node")
-				wantErr(t, Check([]MountEntry{me(p, mode)}, nil, nil, nil, "/home/u"), "refused")
+				_, err = ResolveMounts([]MountEntry{me(p, mode)}, nil, "/home/u", "/home/u/proj")
+				wantErr(t, err, "refused")
 			}
 		}
 	}

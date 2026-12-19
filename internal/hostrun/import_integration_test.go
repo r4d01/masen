@@ -12,6 +12,8 @@ import (
 
 	"golang.org/x/sys/unix"
 
+	"github.com/r4d01/masen/internal/profile"
+
 	"github.com/r4d01/masen/internal/source"
 )
 
@@ -115,20 +117,19 @@ func TestImportSignalAtQuestion(t *testing.T) {
 	f.wantNoProfile()
 }
 
-// A text made invalid and then restored to the imported text asks again.
-func TestImportRestoredTextAsksAgain(t *testing.T) {
+// An invalid imported text is saved as it is, and the first error is printed.
+func TestImportInvalidTextIsSaved(t *testing.T) {
 	f := newImportFixture(t, importTemplate)
-	f.use(f.editor(`n=$(wc -l < '` + f.rec + `')
-if [ "$n" = 1 ]; then echo 'bogus: 1' > "$f"; else cp '` + f.rec + `.seen' "$f"; fi`))
-	if err := os.WriteFile(f.rec+".seen", []byte(f.importedText()), 0o600); err != nil {
-		t.Fatal(err)
+	f.use(f.editor(`echo 'bogus: 1' > "$f"`))
+	code, msg := f.simple("")
+	wantCode(t, code, 125, msg)
+	wantIn(t, msg, "masen: "+f.profilePath+": ")
+	if !strings.HasSuffix(msg, "; saved\n") {
+		t.Errorf("stderr = %q", msg)
 	}
-	code, msg := f.simple("y\nn\n")
-	wantCode(t, code, 0, msg)
-	if strings.Count(msg, importPrompt) != 1 || !strings.Contains(msg, "edit again? [y/N] ") || !strings.Contains(msg, "no changes, ") {
-		t.Errorf("stderr:\n%s", msg)
+	if got, _ := f.profileText(); got != "bogus: 1\n" {
+		t.Errorf("profile = %q", got)
 	}
-	f.wantNoProfile()
 }
 
 func TestImportExistingProfile(t *testing.T) {
@@ -290,4 +291,32 @@ mkdir -p "$(dirname "$PROFILE")" && printf '%s' 'allow:
 	if b, _ := os.ReadFile(copyPath); !strings.HasSuffix(string(b), "# mine\n") {
 		t.Errorf("copy = %q", b)
 	}
+}
+
+// A project inside the profile folder is refused before the template is read;
+// no file is written.
+func TestImportRefusedProjectInConfigFolder(t *testing.T) {
+	f := newImportFixture(t, importTemplate)
+	f.readSource = nil // reading the template fails the test
+	f.proj = filepath.Join(f.home, ".config", "masen", "sub")
+	if err := os.MkdirAll(f.proj, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	f.profilePath = filepath.Join(f.home, ".config", "masen", profile.FileName(f.proj))
+	f.use(f.editor(`:`))
+	code, msg := f.simple("")
+	wantCode(t, code, 125, msg)
+	cfg := filepath.Join(f.home, ".config", "masen")
+	want := "masen: " + f.proj + ": the current folder overlaps the profile folder " + cfg +
+		". Fix: run masen from a folder that doesn't contain or lie inside " + cfg + "\n"
+	if msg != want {
+		t.Errorf("stderr = %q, want %q", msg, want)
+	}
+	if _, ok := f.profileText(); ok {
+		t.Error("a profile was created")
+	}
+	if len(f.calls()) != 0 {
+		t.Error("editor started")
+	}
+	f.wantNothingCreatedTmp()
 }

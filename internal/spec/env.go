@@ -50,6 +50,14 @@ func lookupEnv(env []string, name string) (string, bool) {
 	return v, ok
 }
 
+// CheckEnvName refuses a name that is not a valid variable name.
+func CheckEnvName(name string) error {
+	if !envName.MatchString(name) {
+		return fmt.Errorf("env name %q is not a valid variable name", name)
+	}
+	return nil
+}
+
 // checkEnvKeys refuses profile env names that are not valid variable names
 // or that masen sets itself. Build and Check both use it.
 func checkEnvKeys(keys []string, home string) error {
@@ -58,8 +66,8 @@ func checkEnvKeys(keys []string, home string) error {
 		masen[v.Name] = true
 	}
 	for _, k := range keys {
-		if !envName.MatchString(k) {
-			return fmt.Errorf("env name %q is not a valid variable name", k)
+		if err := CheckEnvName(k); err != nil {
+			return err
 		}
 		if masen[k] {
 			return fmt.Errorf("env name %q is set by masen itself and can't be listed in the profile", k)

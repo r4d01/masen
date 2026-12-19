@@ -52,11 +52,7 @@ func parseAndCheck(t *testing.T, text string) Profile {
 	if err != nil {
 		t.Fatalf("Parse: %v\n%s", err, text)
 	}
-	var mounts []spec.MountEntry
-	for _, m := range p.Mounts {
-		mounts = append(mounts, spec.MountEntry{Path: m.Path, Mode: spec.Mode(m.Mode)})
-	}
-	if err := spec.Check(mounts, p.Ports, p.Allow, p.Env, testHome); err != nil {
+	if err := spec.Check(p.Ports, p.Allow, p.Env, testHome); err != nil {
 		t.Fatalf("spec.Check: %v", err)
 	}
 	return p
