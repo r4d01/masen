@@ -58,9 +58,8 @@ type checked struct {
 	mode     uint32 // permission bits of the file (fstat Mode & 0777)
 }
 
-// readChecked is the only function that opens a profile. Load uses it, and the
-// later ReadForEdit and Save (feature 033) must reuse it instead of opening
-// profiles themselves. In order it:
+// readChecked is the only function that opens a profile. Load, ReadForEdit and
+// Save use it instead of opening profiles themselves. In order it:
 //
 //  1. checks the folders up to $HOME;
 //  2. Lstats the path: missing returns exists false; a symlink is refused; any

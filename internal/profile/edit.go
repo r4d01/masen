@@ -18,7 +18,6 @@ type Original struct {
 	Data   []byte // undecoded; nil when !Exists
 
 	dev, ino uint64
-	mode     uint32
 }
 
 // ReadForEdit runs the same checks as Load and returns the bytes of the
@@ -37,58 +36,51 @@ func readForEdit(home, physicalCwd string, uid int) (Original, error) {
 	if err != nil {
 		return Original{Path: path}, err
 	}
-	return Original{Path: path, Exists: c.exists, Data: c.data, dev: c.dev, ino: c.ino, mode: c.mode}, nil
+	return Original{Path: path, Exists: c.exists, Data: c.data, dev: c.dev, ino: c.ino}, nil
 }
 
 // Save writes data to orig.Path. It repeats the checks, creates missing
 // ~/.config and ~/.config/masen (mode 0700, never touching existing folders),
-// returns a *Conflict if the profile changed since ReadForEdit, and puts the
-// new text in place with a temporary file and an atomic rename (existing
-// profile) or link (new profile). A new profile has mode 0600; an existing one
-// keeps its permission bits. On failure nothing is left behind.
+// returns a *Conflict if the profile differs from the one ReadForEdit read, and
+// puts the new text in place with a temporary file and an atomic rename
+// (existing profile) or link (new profile). A new profile has mode 0600; an
+// existing one keeps its permission bits.
+//
+// A change made between the final comparison and the publication, which
+// includes writing and syncing the temporary file, is overwritten without a
+// Conflict.
+//
+// If it fails before publishing, nothing is left behind. If opening or syncing
+// the folder fails after publishing, the new profile is in place and Save
+// returns a *SyncError.
 func Save(home string, orig Original, data []byte) error {
-	return save(home, orig, data, os.Geteuid(), nil)
+	return save(home, orig, data, os.Geteuid(), nil, syncDir)
 }
 
-// save is Save with an injectable owner and a function that runs after the
-// checks and before the file is written, which tests use to change the
-// filesystem in that window.
-func save(home string, orig Original, data []byte, uid int, afterChecks func()) (err error) {
+// save is Save with an injectable owner, a function that runs after the
+// comparison and before the file is written (tests use it to change the
+// filesystem in that window), and the function that syncs the folder.
+func save(home string, orig Original, data []byte, uid int, afterChecks func(), sync func(dir string) error) (err error) {
 	path := orig.Path
-	// 1. The checks again, before anything is created.
+	dir := filepath.Dir(path)
+
+	// Recheck; readChecked starts with the folder checks.
 	if _, err := readChecked(home, path, uid); err != nil {
 		return err
 	}
-	// 2. Folders.
-	var created []string
+	created, err := createFolders(home, dir)
+	published := false
 	defer func() {
-		if err != nil {
+		if err != nil && !published {
 			for i := len(created) - 1; i >= 0; i-- {
 				os.Remove(created[i])
 			}
 		}
 	}()
-	var st unix.Stat_t
-	if e := unix.Stat(filepath.Clean(home), &st); e != nil {
-		return fmt.Errorf("%s: %w", home, e)
-	}
-	if st.Mode&unix.S_IFMT != unix.S_IFDIR {
-		return &Refusal{home, "not a folder", "set HOME to your home folder"}
-	}
-	dir := filepath.Dir(path)
-	for _, d := range []string{filepath.Dir(dir), dir} {
-		switch e := os.Mkdir(d, 0o700); {
-		case e == nil:
-			created = append(created, d)
-		case errors.Is(e, os.ErrExist):
-		default:
-			return fmt.Errorf("%s: %w", d, e)
-		}
-	}
-	if err := checkFolders(home, uid); err != nil {
+	if err != nil {
 		return err
 	}
-	// 3. Unchanged since ReadForEdit.
+	// Compare with the original; this also checks the new folders.
 	cur, err := readChecked(home, path, uid)
 	if err != nil {
 		return err
@@ -99,61 +91,110 @@ func save(home string, orig Original, data []byte, uid int, afterChecks func()) 
 	if afterChecks != nil {
 		afterChecks()
 	}
-	// 4. Write a new file next to it.
 	mode := os.FileMode(0o600)
 	if cur.exists {
 		mode = os.FileMode(cur.mode)
 	}
-	f, err := os.CreateTemp(dir, "."+filepath.Base(path)+".*")
+	tmp, err := writeTemp(dir, filepath.Base(path), data, mode)
 	if err != nil {
 		return err
 	}
-	tmp := f.Name()
 	defer func() {
-		if err != nil {
+		if err != nil && !published {
 			os.Remove(tmp)
 		}
 	}()
+	if err := publish(tmp, path, cur.exists); err != nil {
+		return err
+	}
+	published = true
+	if err := sync(dir); err != nil {
+		return &SyncError{dir, err}
+	}
+	return nil
+}
+
+// createFolders makes the missing ~/.config and ~/.config/masen and returns
+// the ones it made, even when it fails part way.
+func createFolders(home, dir string) (created []string, err error) {
+	var st unix.Stat_t
+	if e := unix.Stat(filepath.Clean(home), &st); e != nil {
+		return nil, fmt.Errorf("%s: %w", home, e)
+	}
+	if st.Mode&unix.S_IFMT != unix.S_IFDIR {
+		return nil, &Refusal{home, "not a folder", "set HOME to your home folder"}
+	}
+	for _, d := range []string{filepath.Dir(dir), dir} {
+		switch e := os.Mkdir(d, 0o700); {
+		case e == nil:
+			created = append(created, d)
+		case errors.Is(e, os.ErrExist):
+		default:
+			return created, fmt.Errorf("%s: %w", d, e)
+		}
+	}
+	return created, nil
+}
+
+// writeTemp writes data to a new file in dir and syncs it. On failure it
+// removes the file.
+func writeTemp(dir, base string, data []byte, mode os.FileMode) (name string, err error) {
+	f, err := os.CreateTemp(dir, "."+base+".*")
+	if err != nil {
+		return "", err
+	}
+	name = f.Name()
+	defer func() {
+		if err != nil {
+			f.Close()
+			os.Remove(name)
+		}
+	}()
 	if err := f.Chmod(mode); err != nil {
-		f.Close()
-		return fmt.Errorf("%s: %w", tmp, err)
+		return "", fmt.Errorf("%s: %w", name, err)
 	}
 	if _, err := f.Write(data); err != nil {
-		f.Close()
-		return fmt.Errorf("%s: %w", tmp, err)
+		return "", fmt.Errorf("%s: %w", name, err)
 	}
 	if err := f.Sync(); err != nil {
-		f.Close()
-		return fmt.Errorf("%s: %w", tmp, err)
+		return "", fmt.Errorf("%s: %w", name, err)
 	}
 	if err := f.Close(); err != nil {
-		return fmt.Errorf("%s: %w", tmp, err)
+		return "", fmt.Errorf("%s: %w", name, err)
 	}
-	// 5. Put it in place.
-	if cur.exists {
+	return name, nil
+}
+
+// publish puts tmp at path: an atomic rename over an existing profile, or a
+// link that fails with *Conflict if a profile appeared meanwhile. On failure
+// the profile at path is unchanged; the caller removes tmp.
+func publish(tmp, path string, exists bool) error {
+	if exists {
 		if err := os.Rename(tmp, path); err != nil {
 			return fmt.Errorf("%s: %w", path, err)
 		}
-	} else {
-		if err := os.Link(tmp, path); err != nil {
-			if errors.Is(err, os.ErrExist) {
-				return &Conflict{path}
-			}
-			return fmt.Errorf("%s: %w", path, err)
-		}
-		if err := os.Remove(tmp); err != nil {
-			// The profile is in place; the temporary name is the leftover.
-			os.Remove(path)
-			return fmt.Errorf("%s: %w", tmp, err)
-		}
+		return nil
 	}
-	d, err := os.Open(dir)
-	if err != nil {
-		return fmt.Errorf("%s: %w", dir, err)
+	if err := os.Link(tmp, path); err != nil {
+		if errors.Is(err, os.ErrExist) {
+			return &Conflict{path}
+		}
+		return fmt.Errorf("%s: %w", path, err)
 	}
-	defer d.Close()
-	if err := d.Sync(); err != nil {
-		return fmt.Errorf("%s: %w", dir, err)
+	if err := os.Remove(tmp); err != nil {
+		// Undo the link so a failure leaves no profile behind.
+		os.Remove(path)
+		return fmt.Errorf("%s: %w", tmp, err)
 	}
 	return nil
+}
+
+// syncDir flushes the folder entry of a published profile to disk.
+func syncDir(dir string) error {
+	d, err := os.Open(dir)
+	if err != nil {
+		return err
+	}
+	defer d.Close()
+	return d.Sync()
 }

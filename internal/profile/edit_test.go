@@ -106,7 +106,7 @@ func TestReadForEditResults(t *testing.T) {
 	p := filepath.Join(dir, FileName("/x"))
 	write(t, p, "mount: nonsense\n", 0o640)
 	o, err := ReadForEdit(home, "/x")
-	if err != nil || !o.Exists || o.Path != p || string(o.Data) != "mount: nonsense\n" || o.mode != 0o640 || o.ino == 0 {
+	if err != nil || !o.Exists || o.Path != p || string(o.Data) != "mount: nonsense\n" || o.ino == 0 {
 		t.Errorf("got %+v, %v", o, err)
 	}
 	// A missing profile.
@@ -290,7 +290,7 @@ func TestSaveConflicts(t *testing.T) {
 		home, dir := setup(t)
 		p := filepath.Join(dir, FileName("/x"))
 		o, _ := ReadForEdit(home, "/x")
-		err := save(home, o, []byte("env: [C]\n"), os.Geteuid(), func() { write(t, p, "env: [B]\n", 0o600) })
+		err := saveHook(home, o, []byte("env: [C]\n"), func() { write(t, p, "env: [B]\n", 0o600) })
 		if !errors.As(err, &c) {
 			t.Fatalf("got %v", err)
 		}
@@ -303,7 +303,7 @@ func TestSaveConflicts(t *testing.T) {
 		os.Chmod(home, 0o755)
 		o, _ := ReadForEdit(home, "/x")
 		p := filepath.Join(home, ".config", "masen", FileName("/x"))
-		err := save(home, o, []byte("x"), os.Geteuid(), func() { write(t, p, "env: [B]\n", 0o600) })
+		err := saveHook(home, o, []byte("x"), func() { write(t, p, "env: [B]\n", 0o600) })
 		if !errors.As(err, &c) {
 			t.Fatalf("got %v", err)
 		}
@@ -378,7 +378,7 @@ func TestSaveSymlinkAfterChecks(t *testing.T) {
 		o, _ := ReadForEdit(home, "/x")
 		target := filepath.Join(home, "target")
 		write(t, target, "precious\n", 0o600)
-		err := save(home, o, []byte("env: [C]\n"), os.Geteuid(), func() {
+		err := saveHook(home, o, []byte("env: [C]\n"), func() {
 			os.Remove(p)
 			os.Symlink(target, p)
 		})
@@ -418,7 +418,7 @@ func TestSaveFailureLeavesNothing(t *testing.T) {
 	os.Chmod(home, 0o755)
 	o, _ := ReadForEdit(home, "/x")
 	dir := filepath.Join(home, ".config", "masen")
-	err := save(home, o, []byte("x"), os.Geteuid(), func() { os.Chmod(dir, 0o500) })
+	err := saveHook(home, o, []byte("x"), func() { os.Chmod(dir, 0o500) })
 	if os.Geteuid() == 0 {
 		t.Skip("root ignores directory permissions")
 	}
@@ -432,5 +432,65 @@ func TestSaveFailureLeavesNothing(t *testing.T) {
 	}
 	if got := listing(t, home); len(got) != 0 {
 		t.Errorf("left over in home: %v", got)
+	}
+}
+
+func saveHook(home string, o Original, data []byte, afterChecks func()) error {
+	return save(home, o, data, os.Geteuid(), afterChecks, syncDir)
+}
+
+func TestSaveSyncErrorKeepsProfile(t *testing.T) {
+	for _, existing := range []bool{true, false} {
+		home, dir := setup(t)
+		p := filepath.Join(dir, FileName("/x"))
+		if existing {
+			write(t, p, "env: [A]\n", 0o600)
+		}
+		o, _ := ReadForEdit(home, "/x")
+		cause := errors.New("disk gone")
+		err := save(home, o, []byte("env: [C]\n"), os.Geteuid(), nil, func(string) error { return cause })
+		var se *SyncError
+		if !errors.As(err, &se) || se.Dir != dir || !errors.Is(err, cause) {
+			t.Fatalf("existing=%v: got %v", existing, err)
+		}
+		if b, _ := os.ReadFile(p); string(b) != "env: [C]\n" {
+			t.Errorf("existing=%v: profile %q", existing, b)
+		}
+		if got := listing(t, dir); len(got) != 1 {
+			t.Errorf("existing=%v left over: %v", existing, got)
+		}
+	}
+}
+
+func TestSaveSyncErrorKeepsNewFolders(t *testing.T) {
+	home := t.TempDir()
+	os.Chmod(home, 0o755)
+	o, _ := ReadForEdit(home, "/x")
+	err := save(home, o, []byte("x"), os.Geteuid(), nil, func(string) error { return errors.New("boom") })
+	var se *SyncError
+	if !errors.As(err, &se) {
+		t.Fatalf("got %v", err)
+	}
+	if _, err := os.Stat(filepath.Join(home, ".config", "masen", FileName("/x"))); err != nil {
+		t.Errorf("profile missing: %v", err)
+	}
+}
+
+func TestSaveFailureBeforePublishingKeepsProfile(t *testing.T) {
+	if os.Geteuid() == 0 {
+		t.Skip("root ignores directory permissions")
+	}
+	home, dir := setup(t)
+	p := filepath.Join(dir, FileName("/x"))
+	write(t, p, "env: [A]\n", 0o600)
+	o, _ := ReadForEdit(home, "/x")
+	err := saveHook(home, o, []byte("env: [C]\n"), func() { os.Chmod(dir, 0o500) })
+	os.Chmod(dir, 0o700)
+	var se *SyncError
+	if err == nil || errors.As(err, &se) {
+		t.Fatalf("got %v", err)
+	}
+	if b, _ := os.ReadFile(p); string(b) != "env: [A]\n" || len(listing(t, dir)) != 1 {
+		t.Errorf("profile %q, files %v", b, listing(t, dir))
 	}
 }
