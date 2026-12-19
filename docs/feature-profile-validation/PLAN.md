@@ -44,7 +44,7 @@ Today an import can save a profile that the next run refuses: `x: ro` next to th
 - **Done when:** the 01 table passes unchanged; `profile` has no value parser of its own; `spec` imports no masen package.
 
 ### 04-shared-checks
-- **Status:** to do
+- **Status:** done
 - **Goal:** one `spec` function expands, refuses and de-duplicates mounts (with origins) against home and the project folder; save and run use it and the profile-folder overlap check alike. `--import` refuses a project inside the config folder before reading the template.
 - **Touches:** internal/spec/{check,paths}.go, internal/spec/build.go (step 1), internal/hostrun/session.go, internal/profile/overlap.go, tests, README.md
 - **Depends on:** 03-value-rules
