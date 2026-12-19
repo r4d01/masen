@@ -40,6 +40,8 @@ type editFixture struct {
 	// what reads the source; the default fails the test.
 	importSrc  string
 	readSource func(string) ([]byte, error)
+	// save replaces profile.Save when set.
+	save func(string, profile.Original, []byte) error
 }
 
 func (f *editFixture) exec(env editEnv) int {
@@ -51,7 +53,12 @@ func (f *editFixture) exec(env editEnv) int {
 
 // envFor builds the editEnv with the fixture's stand-ins.
 func (f *editFixture) envFor(stdin, stdout, stderr *os.File, notify func(chan<- os.Signal, ...os.Signal)) editEnv {
+	save := profile.Save
+	if f.save != nil {
+		save = f.save
+	}
 	return editEnv{
+		save:  save,
 		stdin: stdin, stdout: stdout, stderr: stderr,
 		getenv: os.Getenv, lookPath: lookPathOrFail,
 		notify:     notify,
@@ -698,5 +705,69 @@ func TestEditReportsFirstProfileError(t *testing.T) {
 	wantIn(t, msg, twoErrorsFirst)
 	if strings.Contains(msg, "both resolve") {
 		t.Errorf("save reported the duplicate first: %q", msg)
+	}
+}
+
+// failAfterSaving saves for real, then reports that the folder could not be
+// synced.
+func (f *editFixture) failAfterSaving() {
+	f.save = func(home string, orig profile.Original, data []byte) error {
+		if err := profile.Save(home, orig, data); err != nil {
+			return err
+		}
+		return &profile.SyncError{Dir: filepath.Dir(f.profilePath), Err: errors.New("sync failed")}
+	}
+}
+
+func TestEditSyncErrorAfterSave(t *testing.T) {
+	f := newProfileFixture(t)
+	f.failAfterSaving()
+	f.use(f.editor(`printf '%s' "$GOOD" > "$f"`))
+	t.Setenv("GOOD", goodText)
+	code, msg := f.simple("")
+	wantCode(t, code, 125, msg)
+	want := "masen: " + filepath.Dir(f.profilePath) + ": sync failed; " + f.profilePath + " saved, but may not survive a crash\n"
+	if msg != want {
+		t.Errorf("stderr = %q, want %q", msg, want)
+	}
+	if got, _ := f.profileText(); got != goodText {
+		t.Errorf("profile = %q, want the edited text", got)
+	}
+	if n := f.tmpEntries(); len(n) != 0 {
+		t.Errorf("TMPDIR not empty: %v", n)
+	}
+}
+
+func TestEditSyncErrorAndInvalidText(t *testing.T) {
+	f := newProfileFixture(t)
+	f.failAfterSaving()
+	f.use(f.editor(`printf '%s' "$BAD" > "$f"`))
+	t.Setenv("BAD", badText)
+	code, msg := f.simple("")
+	wantCode(t, code, 125, msg)
+	lines := strings.SplitAfter(msg, "\n")
+	wantSync := "masen: " + filepath.Dir(f.profilePath) + ": sync failed; " + f.profilePath + " saved, but may not survive a crash\n"
+	if len(lines) != 3 || lines[0] != wantSync || lines[2] != "" ||
+		!strings.HasPrefix(lines[1], "masen: "+f.profilePath+": ") || !strings.HasSuffix(lines[1], "; saved\n") {
+		t.Errorf("stderr = %q, want the sync line, then the check line ending \"; saved\"", msg)
+	}
+	if got, _ := f.profileText(); got != badText {
+		t.Errorf("profile = %q, want the edited text", got)
+	}
+	if n := f.tmpEntries(); len(n) != 0 {
+		t.Errorf("TMPDIR not empty: %v", n)
+	}
+}
+
+// The README quotes the message for a profile that is in place after a failed
+// folder sync.
+func TestReadmeQuotesSyncError(t *testing.T) {
+	b, err := os.ReadFile("../../README.md")
+	if err != nil {
+		t.Fatal(err)
+	}
+	const want = "masen: /home/you/.config/masen: input/output error; /home/you/.config/masen/project-0123456789abcdef0123456789abcdef.yaml saved, but may not survive a crash\n"
+	if !strings.Contains(string(b), want) {
+		t.Errorf("README does not quote %q", want)
 	}
 }
