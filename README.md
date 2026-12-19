@@ -268,6 +268,12 @@ masen: /home/you/.config/masen/project-0123456789abcdef0123456789abcdef.yaml cha
 
 Merge by hand, then remove that folder. This and a text over 1 MiB are the only cases where the editing folder stays (and after `kill -9`).
 
+If the profile is in place but masen could not open or sync its folder, the profile may be lost in a crash. masen prints the folder and the error, and exits 125; your text is not kept. If the text also fails a check, the usual `; saved` line follows it:
+
+```
+masen: /home/you/.config/masen: input/output error; /home/you/.config/masen/project-0123456789abcdef0123456789abcdef.yaml saved, but may not survive a crash
+```
+
 **Signals.** While the editor runs, Ctrl-C and Ctrl-\ belong to the editor. `SIGTERM` and `SIGHUP` are passed to the editor, and masen then aborts: `masen: received SIGTERM; <path> not changed`, exit 125. A save in progress is never interrupted.
 
 **Exit codes.** 0 after a save and when there are no changes; 125 for everything else, including every refusal. The output goes to stderr, like all of masen's output.

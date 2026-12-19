@@ -21,3 +21,14 @@ type Conflict struct {
 func (c *Conflict) Error() string {
 	return fmt.Sprintf("%s changed since it was opened for editing", c.Path)
 }
+
+// SyncError is returned by Save when the new profile is in place but opening or
+// syncing its folder failed, so it may not survive a crash.
+type SyncError struct {
+	Dir string
+	Err error
+}
+
+func (e *SyncError) Error() string { return fmt.Sprintf("%s: %v", e.Dir, e.Err) }
+
+func (e *SyncError) Unwrap() error { return e.Err }

@@ -23,6 +23,9 @@
   still saved, so nothing you typed is lost; masen prints the first error and
   exits 125, and the run refuses it until `masen --edit` fixes it. The `edit
   again?` question is gone. Text over 1 MiB is not saved, and your copy is kept.
+- If the config folder can't be synced after `--import` or `--edit` saved a
+  profile, masen says that the profile is saved but may not survive a crash,
+  instead of reporting a plain failure.
 - Mounts like `x` and `/path/to/project/x`, and `rw` mounts that overlap masen's
   config folder, are now reported when saving, not only at the next run.
   `--import` refuses a project inside masen's config folder before reading the
