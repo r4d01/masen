@@ -4,7 +4,6 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"errors"
-	"github.com/r4d01/masen/internal/spec"
 	"golang.org/x/sys/unix"
 	"net"
 	"os"
@@ -369,15 +368,20 @@ func TestTooLarge(t *testing.T) {
 
 func TestAllowValid(t *testing.T) {
 	for _, a := range []string{"a", "a.com", "A.COM", "a-b.c_d.com", "a.com.", "a.com:443", "1.2.3.4", "1.2.3.4:80", "[::1]", "[::1]:8080", "localhost:3000", "xn--e1afmkfd.com"} {
-		if err := validAllow(a); err != nil {
+		if err := allowErr(a); err != nil {
 			t.Errorf("%q: %v", a, err)
 		}
 	}
 }
 
+func allowErr(a string) error {
+	_, err := Parse([]byte("allow: ['" + a + "']\n"))
+	return err
+}
+
 func TestAllowBareIPv6(t *testing.T) {
 	for _, a := range []string{"::1", "2001:db8::1", "::ffff:1.2.3.4", "fe80::1%eth0"} {
-		err := validAllow(a)
+		err := allowErr(a)
 		if err == nil || !strings.Contains(err.Error(), "brackets") {
 			t.Errorf("%q: want a brackets error, got %v", a, err)
 		}
@@ -392,7 +396,7 @@ func TestAllowBareIPv6(t *testing.T) {
 
 func TestAllowZone(t *testing.T) {
 	for _, a := range []string{"[fe80::1%eth0]", "[fe80::1%eth0]:443"} {
-		err := validAllow(a)
+		err := allowErr(a)
 		if err == nil || !strings.Contains(err.Error(), "zones") {
 			t.Errorf("%q: want a zones error, got %v", a, err)
 		}
@@ -402,20 +406,6 @@ func TestAllowZone(t *testing.T) {
 	_, err := Load(home, "/x")
 	if err == nil || !strings.Contains(err.Error(), filepath.Join(dir, FileName("/x"))) || !strings.Contains(err.Error(), "zones") {
 		t.Errorf("Load: want an error naming the path and zones, got %v", err)
-	}
-}
-
-func TestAllowAgreesWithSpec(t *testing.T) {
-	for _, a := range []string{
-		"::1", "2001:db8::1", "::ffff:1.2.3.4", "::1:80", "2001:db8::1:8080",
-		"[::1]", "[::1]:8080", "[2001:db8::1]:443", "[::ffff:1.2.3.4]", "[::1", "[::1]x", "[::1]:", "[fe80::1%eth0]", "[fe80::1%eth0]:443", "[1.2.3.4]",
-		"1.2.3.4", "1.2.3.4:80", "1.2.3.4:", "a", "a.com", "A.COM", "a.com:443", "a.com:", "a.com:0", "a.com:65536", "a b", "",
-		"localhost:3000", "a.com/x",
-	} {
-		_, specErr := spec.ParseAllow(a)
-		if got := validAllow(a); (got == nil) != (specErr == nil) {
-			t.Errorf("%q: profile err=%v, spec err=%v", a, got, specErr)
-		}
 	}
 }
 
