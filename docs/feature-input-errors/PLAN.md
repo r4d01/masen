@@ -39,7 +39,7 @@ Every task changes only its own README paragraphs, so 01, 02 and 04 can run in p
 - **Done when:** `::3000`, `127.0.0.1]:8080:3000` and `[[::1]:8080:3000` are refused at load, save and `--port`; `127.0.0.1:3000` and `[::1]:3000` get the same guidance; repeated host ports stay refused.
 
 ### 03-mounts
-- **Status:** to do
+- **Status:** done
 - **Goal:** `--mount` is split at the last colon and an unknown mode is an error; missing-source hints depend on the origin, with `mkdir -p` only for a path ending in `/`.
 - **Touches:** internal/hostrun/flags.go, internal/spec/build.go, internal/spec/types.go, their tests, README.md
 - **Depends on:** 02-ports
