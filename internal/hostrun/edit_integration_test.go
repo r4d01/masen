@@ -653,3 +653,37 @@ func TestEditUnchangedSavesNothing(t *testing.T) {
 	}
 	f.wantNothingCreatedTmp()
 }
+
+// A relative entry and the absolute path of the same folder are duplicates at
+// save, as they are at the next run.
+func TestEditRelativeAndAbsoluteDuplicate(t *testing.T) {
+	f := newProfileFixture(t)
+	f.use(f.editor(`printf '%s' 'mounts:
+  x: ro
+  '"$PROJ"'/x: rw
+' > "$f"`))
+	t.Setenv("PROJ", f.proj)
+	code, msg := f.simple("")
+	wantCode(t, code, 125, msg)
+	want := `masen: ` + f.profilePath + `: mount "x" (profile) and "` + f.proj + `/x" (profile) both resolve to ` + f.proj + `/x; saved` + "\n"
+	if msg != want {
+		t.Errorf("stderr = %q, want %q", msg, want)
+	}
+	if got, _ := f.profileText(); !strings.Contains(got, "/x: rw") {
+		t.Errorf("profile = %q, want the edited text", got)
+	}
+}
+
+// An rw entry that contains the profile folder is saved and reported.
+func TestEditRWOverlapsProfileFolder(t *testing.T) {
+	f := newProfileFixture(t)
+	f.use(f.editor(`printf '%s' 'mounts:
+  ~/.config: rw
+' > "$f"`))
+	code, msg := f.simple("")
+	wantCode(t, code, 125, msg)
+	wantIn(t, msg, "masen: "+f.profilePath+": ", "overlaps the profile folder", "; saved")
+	if got, _ := f.profileText(); !strings.Contains(got, "~/.config: rw") {
+		t.Errorf("profile = %q, want the edited text", got)
+	}
+}

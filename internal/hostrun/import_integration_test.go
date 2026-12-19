@@ -12,6 +12,8 @@ import (
 
 	"golang.org/x/sys/unix"
 
+	"github.com/r4d01/masen/internal/profile"
+
 	"github.com/r4d01/masen/internal/source"
 )
 
@@ -289,4 +291,27 @@ mkdir -p "$(dirname "$PROFILE")" && printf '%s' 'allow:
 	if b, _ := os.ReadFile(copyPath); !strings.HasSuffix(string(b), "# mine\n") {
 		t.Errorf("copy = %q", b)
 	}
+}
+
+// A project inside the profile folder is refused before the template is read;
+// no file is written.
+func TestImportRefusedProjectInConfigFolder(t *testing.T) {
+	f := newImportFixture(t, importTemplate)
+	f.readSource = nil // reading the template fails the test
+	f.proj = filepath.Join(f.home, ".config", "masen", "sub")
+	if err := os.MkdirAll(f.proj, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	f.profilePath = filepath.Join(f.home, ".config", "masen", profile.FileName(f.proj))
+	f.use(f.editor(`:`))
+	code, msg := f.simple("")
+	wantCode(t, code, 125, msg)
+	wantIn(t, msg, "the current folder overlaps the profile folder")
+	if _, ok := f.profileText(); ok {
+		t.Error("a profile was created")
+	}
+	if len(f.calls()) != 0 {
+		t.Error("editor started")
+	}
+	f.wantNothingCreatedTmp()
 }

@@ -209,13 +209,29 @@ func (s *session) save(data []byte, copyPath string) (code int, kept bool) {
 	return 0, false
 }
 
-// checkText returns the first error in the text.
+// checkText returns the first error in the text: its values, its mounts
+// expanded against the home and project folders, and the overlap of the
+// project and the rw mounts with the profile folder.
 func (s *session) checkText(data []byte) error {
 	p, err := profile.Parse(data)
 	if err != nil {
 		return err
 	}
-	return spec.Check(specMounts(p.Mounts), p.Ports, p.Allow, p.Env, s.cfg.Home)
+	mounts := specMounts(p.Mounts)
+	if err := spec.Check(mounts, p.Ports, p.Allow, p.Env, s.cfg.Home); err != nil {
+		return err
+	}
+	resolved, err := spec.ResolveMounts(mounts, nil, filepath.Clean(s.cfg.Home), s.cfg.Cwd)
+	if err != nil {
+		return err
+	}
+	var rw []string
+	for _, m := range resolved {
+		if m.Mode == spec.ModeRW {
+			rw = append(rw, m.Dest)
+		}
+	}
+	return profile.CheckOverlap(s.cfg.Home, s.cfg.Cwd, rw)
 }
 
 // editEnv holds what edit takes from the process, so tests can replace it.

@@ -21,27 +21,56 @@ func TestCheck(t *testing.T) {
 		{name: "bare ipv6", allow: []string{"2001:db8::1"}, home: "/home/u", want: "2001:db8::1"},
 		{name: "invalid env", env: []string{"1X"}, home: "/home/u", want: `env name "1X" is not a valid`},
 		{name: "masen env", env: []string{"HOME"}, home: "/home/u", want: "set by masen itself"},
-		{name: "tilde user", mounts: []MountEntry{m("~bob/x", "")}, home: "/home/u", want: "not ~user"},
-		{name: "empty path", mounts: []MountEntry{m("", "")}, home: "/home/u", want: "empty path"},
-		{name: "dup abs/tilde", mounts: []MountEntry{m("~/x", ""), m("/home/u/x", "rw")}, home: "/home/u", want: "both resolve to /home/u/x"},
-		{name: "dup rel", mounts: []MountEntry{m("secrets", "hide"), m("./secrets/", "")}, home: "/home/u", want: "both resolve to secrets"},
-		{name: "rel vs abs", mounts: []MountEntry{m("x", ""), m("/home/u/proj/x", "")}, home: "/home/u"},
-		{name: "proc", mounts: []MountEntry{m("/proc/1", "")}, home: "/home/u", want: "own /proc"},
-		{name: "tilde escape", mounts: []MountEntry{m("~/../../proc", "")}, home: "/home/u", want: "refused (/proc)"},
-		{name: "run masen", mounts: []MountEntry{m("/run/masen", "")}, home: "/home/u", want: "masen's own binary"},
-		{name: "ssh_config", mounts: []MountEntry{m("/etc/ssh/ssh_config", "")}, home: "/home/u", want: "masen generates"},
-		{name: "double slash", mounts: []MountEntry{m("//", "")}, home: "/home/u", want: "whole sandbox view"},
-		{name: "rel dotdot proc", mounts: []MountEntry{m("../../proc", "")}, home: "/home/u"},
-		{name: "missing path", mounts: []MountEntry{m("/does/not/exist", "rw")}, home: "/home/u"},
-		{name: "next to refused", mounts: []MountEntry{m("/dev/kvm", ""), m("/run/user/1000/x", ""), m("/tmp/x", "")}, home: "/home/u"},
-		{name: "dev anywhere", mounts: []MountEntry{m("~/x", ModeDev), m("/dev/ttyACM0", ModeDev)}, home: "/home/u"},
-		{name: "dev null dev", mounts: []MountEntry{m("/dev/null", ModeDev)}, home: "/home/u", want: "refused (/dev/null)"},
-		{name: "dev dotted", mounts: []MountEntry{m("/dev/./null", ModeRO)}, home: "/home/u", want: "refused (/dev/null)"},
 		{name: "relative home", home: "home/u", want: "not an absolute path"},
 	}
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
 			err := Check(tc.mounts, nil, tc.allow, tc.env, tc.home)
+			if tc.want == "" {
+				if err != nil {
+					t.Fatalf("unexpected error: %v", err)
+				}
+				return
+			}
+			if err == nil || !strings.Contains(err.Error(), tc.want) {
+				t.Fatalf("error = %v, want fragment %q", err, tc.want)
+			}
+		})
+	}
+}
+
+func TestResolveMounts(t *testing.T) {
+	m := func(p string, mode Mode) MountEntry { return MountEntry{p, mode} }
+	const home, cwd = "/home/u", "/home/u/proj"
+	tests := []struct {
+		name         string
+		profile, cli []MountEntry
+		want         string // "" means no error
+	}{
+		{name: "empty"},
+		{name: "bad mode", profile: []MountEntry{m("/x", "rwx")}, want: `mount "/x": unknown mount mode`},
+		{name: "tilde user", profile: []MountEntry{m("~bob/x", "")}, want: "not ~user"},
+		{name: "empty path", profile: []MountEntry{m("", "")}, want: "empty path"},
+		{name: "dup abs/tilde", profile: []MountEntry{m("~/x", ""), m("/home/u/x", "rw")}, want: "both resolve to /home/u/x"},
+		{name: "dup rel", profile: []MountEntry{m("secrets", "hide"), m("./secrets/", "")}, want: "both resolve to /home/u/proj/secrets"},
+		{name: "dup rel/abs", profile: []MountEntry{m("x", "ro"), m("/home/u/proj/x", "rw")}, want: `mount "x" (profile) and "/home/u/proj/x" (profile) both resolve to /home/u/proj/x`},
+		{name: "dup across origins", profile: []MountEntry{m("x", "")}, cli: []MountEntry{m("/home/u/proj/x", "")}, want: `mount "x" (profile) and "/home/u/proj/x" (command line)`},
+		{name: "rel is not abs elsewhere", profile: []MountEntry{m("x", ""), m("/home/u/x", "")}},
+		{name: "proc", profile: []MountEntry{m("/proc/1", "")}, want: "own /proc"},
+		{name: "tilde escape", profile: []MountEntry{m("~/../../proc", "")}, want: "refused (/proc)"},
+		{name: "rel dotdot proc", profile: []MountEntry{m("../../../../proc", "")}, want: "refused (/proc)"},
+		{name: "run masen", profile: []MountEntry{m("/run/masen", "")}, want: "masen's own binary"},
+		{name: "ssh_config", profile: []MountEntry{m("/etc/ssh/ssh_config", "")}, want: "masen generates"},
+		{name: "double slash", profile: []MountEntry{m("//", "")}, want: "whole sandbox view"},
+		{name: "dev null dev", profile: []MountEntry{m("/dev/null", ModeDev)}, want: "refused (/dev/null)"},
+		{name: "dev dotted", profile: []MountEntry{m("/dev/./null", ModeRO)}, want: "refused (/dev/null)"},
+		{name: "missing path", profile: []MountEntry{m("/does/not/exist", "rw")}},
+		{name: "next to refused", profile: []MountEntry{m("/dev/kvm", ""), m("/run/user/1000/x", ""), m("/tmp/x", "")}},
+		{name: "dev anywhere", profile: []MountEntry{m("~/x", ModeDev), m("/dev/ttyACM0", ModeDev)}},
+	}
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			_, err := ResolveMounts(tc.profile, tc.cli, home, cwd)
 			if tc.want == "" {
 				if err != nil {
 					t.Fatalf("unexpected error: %v", err)

@@ -28,6 +28,9 @@ func importWith(cfg editConfig, src string, env editEnv) int {
 	if orig.Exists {
 		return failf(env.stderr, "%s already exists; edit it with masen --edit, or remove it to import again", summary.Escape(orig.Path))
 	}
+	if err := profile.CheckOverlap(cfg.Home, cfg.Cwd, nil); err != nil {
+		return failf(env.stderr, "%s", summary.Escape(err.Error()))
+	}
 	template, err := env.readSource(src)
 	if err != nil {
 		return failf(env.stderr, "cannot read %s: %s; %s not created", summary.Escape(src), summary.Escape(err.Error()), summary.Escape(orig.Path))

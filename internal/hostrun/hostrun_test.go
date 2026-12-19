@@ -623,3 +623,11 @@ func TestBrokenProfilePrintsOneLine(t *testing.T) {
 		t.Errorf("stderr has %d lines:\n%s", n, e.errb)
 	}
 }
+
+// A relative entry and the absolute path of the same folder are duplicates at
+// run, as they are at save.
+func TestRelativeAndAbsoluteDuplicate(t *testing.T) {
+	e := newEnv(t)
+	e.profile(t, "mounts:\n  x: ro\n  "+filepath.Join(e.proj, "x")+": rw\n")
+	e.wantErr(t, e.main("true"), "both resolve to "+filepath.Join(e.proj, "x"))
+}
