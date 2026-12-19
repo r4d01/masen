@@ -31,7 +31,7 @@ Every task changes only its own README paragraphs, so 01, 02 and 04 can run in p
 - **Done when:** table tests cover `[""]`, `[echo, "\0"]` and `[echo, ""]`; importing an invalid command exits 125 with its line; the README quote matches.
 
 ### 02-ports
-- **Status:** to do
+- **Status:** done
 - **Goal:** Ports accept exactly `PORT`, `HOSTPORT:PORT` and `ADDRESS:HOSTPORT:PORT`; every error lists the three forms with an IPv4 and an IPv6 example.
 - **Touches:** internal/spec/ports.go and its tests, `--port` help in internal/hostrun/flags.go, templates/starter.yaml.tmpl (ports comment), README.md
 - **Depends on:** none
@@ -47,7 +47,7 @@ Every task changes only its own README paragraphs, so 01, 02 and 04 can run in p
 - **Done when:** `.env:rww`, `/data/a:b` and `/data/a:b:` are refused with the modes and the `PATH:ro` hint; `/data/a:b:ro` mounts `/data/a:b`; a missing profile entry suggests `masen --edit`; a missing file gets no `mkdir -p`.
 
 ### 04-messages
-- **Status:** to do
+- **Status:** done
 - **Goal:** Distinct `--entrypoint` errors with at most 10 names listed, an `entrypoint: NAME` summary line, the `masen:` prefix on every error, and the README sentence on exit 125.
 - **Touches:** internal/hostrun/hostrun.go, internal/summary/, internal/sandboxinit/, internal/connect/, their tests, e2e/import_test.go, e2e/edit_test.go, README.md
 - **Depends on:** none

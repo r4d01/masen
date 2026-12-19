@@ -32,7 +32,7 @@ func Main(args []string) int {
 
 func run(args []string, stdin io.Reader, stdout, stderr io.Writer, proxy string) int {
 	if len(args) != 4 {
-		fmt.Fprintln(stderr, usage)
+		fmt.Fprintln(stderr, "masen: "+usage)
 		return 125
 	}
 	host, port := args[2], args[3]

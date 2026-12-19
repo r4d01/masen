@@ -241,6 +241,10 @@ func TestPortRefusals(t *testing.T) {
 		{name: "below 1024", args: []string{"--port", "80"}, want: "cannot listen below 1024"},
 		{name: "relay port", args: []string{"--port", "3128"}, want: "sandbox port 3128 is taken by masen's relay"},
 		{name: "host name", args: []string{"--port", "localhost:8080:3000"}, want: `"localhost" is not an IP address`},
+		{name: "empty address", args: []string{"--port", "::3000"}, want: "write PORT, HOSTPORT:PORT or ADDRESS:HOSTPORT:PORT"},
+		{name: "unmatched bracket", args: []string{"--port", "127.0.0.1]:8080:3000"}, want: "write PORT, HOSTPORT:PORT or ADDRESS:HOSTPORT:PORT"},
+		{name: "double bracket", args: []string{"--port", "[[::1]:8080:3000"}, want: "write PORT, HOSTPORT:PORT or ADDRESS:HOSTPORT:PORT"},
+		{name: "address without host port", args: []string{"--port", "127.0.0.1:3000"}, want: "write PORT, HOSTPORT:PORT or ADDRESS:HOSTPORT:PORT"},
 		{name: "profile and command line", profile: "ports:\n  - \"3000\"\n", args: []string{"--port", "0.0.0.0:3000:3000"}, want: "both use host port 3000"},
 	}
 	for _, tc := range tests {

@@ -14,6 +14,7 @@ import (
 type Info struct {
 	ProfilePath  string // the profile used, or the path where one is expected
 	ProfileFound bool
+	Entrypoint   string // the entrypoint's name, empty for a program of the command line
 	Spec         spec.Spec
 }
 
@@ -46,6 +47,10 @@ func Print(w io.Writer, info Info, color bool) {
 		p("%s %s", st.bold("Profile:"), Escape(info.ProfilePath))
 	} else {
 		p("%s none for this folder, using the defaults; masen --import <file or URL> creates %s", st.bold("Profile:"), Escape(info.ProfilePath))
+	}
+
+	if info.Entrypoint != "" {
+		p("%s %s", st.bold("Entrypoint:"), Escape(info.Entrypoint))
 	}
 
 	p("%s", st.bold("Mounts:"))
