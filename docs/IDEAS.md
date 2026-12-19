@@ -16,3 +16,4 @@
 - Open: checks and mounts are not atomic; a second sandbox in the same project could swap a symlink in between.
 - Open: Claude Code's session folder name can exceed the file-name limit for long paths (`ENAMETOOLONG`); the import variable doesn't shorten it.
 - Open: `~/.claude.json`, `settings.json` and `.credentials.json` are single-file mounts, which break programs that save by renaming a temporary file over them.
+- `spec.Check` now checks only values; its mounts parameter only checks modes and could go (feature simplify).

@@ -162,12 +162,13 @@ Imported profile has not been modified. Do you want to use it anyway? [y/N]
 masen: no changes, /home/you/.config/masen/project-0123456789abcdef0123456789abcdef.yaml not saved
 ```
 
-These messages end the command with exit code 125 and create nothing. The source is read once, after the profile is known not to exist:
+These messages end the command with exit code 125 and create nothing. The source is read once, after the profile is known not to exist and the project is known to lie outside the profile folder:
 
 ```
 masen: --import takes a local file or an https:// URL, not http://example.com/x.yaml.tmpl
 masen: x.yaml is not a profile template: --import takes a .yaml.tmpl file
 masen: /home/you/.config/masen/project-0123456789abcdef0123456789abcdef.yaml already exists; edit it with masen --edit, or remove it to import again
+masen: /home/you/.config/masen/work: the current folder overlaps the profile folder /home/you/.config/masen. Fix: run masen from a folder that doesn't contain or lie inside /home/you/.config/masen
 masen: cannot read ./missing.yaml.tmpl: open ./missing.yaml.tmpl: no such file or directory; /home/you/.config/masen/project-0123456789abcdef0123456789abcdef.yaml not created
 masen: ./agents.yaml.tmpl: line 12: unknown variable ${masen.Foo}; known: ${masen.WorkingDirectory}, ${masen.ClaudeCodeEscapedWorkingDirectoryPath}, ${masen.UserID}, ${masen.WaylandDisplay}
 masen: ./vscode.yaml.tmpl: line 4: cannot expand ${masen.WaylandDisplay}: WAYLAND_DISPLAY is "/x/y", not a socket name; write the socket path into the template instead
@@ -234,7 +235,7 @@ If you did not change the text, nothing is written and the exit code is 0:
 masen: no changes, /home/you/.config/masen/project-0123456789abcdef0123456789abcdef.yaml not saved
 ```
 
-**Checks on save.** The text is saved as you typed it, valid or not, so it is never lost. Right after the save masen checks what it can without the run's folder: the profile format (one document, unknown fields, modes, `allow` entries, bare IPv6, `env` names), `~user` paths, two entries for the same path after expanding `~` and cleaning, mount paths masen refuses (absolute and `~` paths; see [Mounts](#mounts)), and `env` names masen sets itself. The checks that depend on the folder or the host are left to the run: missing paths, symlinks, sockets, the overlap with the profile folder, refused folders and executables. A relative path is not compared with an absolute one.
+**Checks on save.** The text is saved as you typed it, valid or not, so it is never lost. Right after the save masen runs the checks the next run starts with: the profile format (one document, unknown fields, modes, `allow` entries, bare IPv6, `env` names), `~user` paths, mount paths masen refuses, two entries for the same path once `~` and relative paths are expanded against your home and the project folder (`x` and `/proj/x` are the same entry), `env` names masen sets itself, and the overlap of the project folder or an `rw` mount with the profile folder (see [Mounts](#mounts)). The checks that depend on the host are left to the run: missing paths, symlinks, sockets, devices and executables.
 
 If the text fails a check, masen prints the first error, ending in `; saved`, and exits 125; the profile holds your text, and the next run prints the same error without `; saved`:
 

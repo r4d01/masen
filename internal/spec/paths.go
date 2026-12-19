@@ -62,3 +62,48 @@ func depth(p string) int {
 	}
 	return strings.Count(p, "/")
 }
+
+// ResolvedMount is a mount entry with its mode parsed, its path expanded and
+// the list it came from.
+type ResolvedMount struct {
+	MountEntry
+	Origin Origin
+	Dest   string
+}
+
+// ResolveMounts parses the modes of the profile's entries and then the command
+// line's, expands each path against home and cwd, and refuses a path that
+// can't be mounted and two entries that resolve to the same path. The error
+// names the origin of both entries of a duplicate. home and cwd must be clean
+// absolute paths.
+func ResolveMounts(profile, cli []MountEntry, home, cwd string) ([]ResolvedMount, error) {
+	var out []ResolvedMount
+	byDest := map[string]ResolvedMount{}
+	sources := []struct {
+		list   []MountEntry
+		origin Origin
+	}{{profile, OriginProfile}, {cli, OriginCLI}}
+	for _, src := range sources {
+		for _, e := range src.list {
+			mode, err := ParseMode(string(e.Mode))
+			if err != nil {
+				return nil, fmt.Errorf("mount %q: %v", e.Path, err)
+			}
+			dest, err := expand(e.Path, home, cwd)
+			if err != nil {
+				return nil, fmt.Errorf("mount %s", err)
+			}
+			if why := refusedReason(dest); why != "" {
+				return nil, fmt.Errorf("mount %q is refused (%s): %s", e.Path, dest, why)
+			}
+			if prev, dup := byDest[dest]; dup {
+				return nil, fmt.Errorf("mount %q (%s) and %q (%s) both resolve to %s",
+					prev.Path, prev.Origin, e.Path, src.origin, dest)
+			}
+			rm := ResolvedMount{MountEntry{e.Path, mode}, src.origin, dest}
+			byDest[dest] = rm
+			out = append(out, rm)
+		}
+	}
+	return out, nil
+}

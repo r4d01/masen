@@ -16,7 +16,6 @@ import (
 
 	"github.com/r4d01/masen/internal/profile"
 	"github.com/r4d01/masen/internal/source"
-	"github.com/r4d01/masen/internal/spec"
 	"github.com/r4d01/masen/internal/summary"
 )
 
@@ -215,7 +214,7 @@ func (s *session) checkText(data []byte) error {
 	if err != nil {
 		return err
 	}
-	return spec.Check(specMounts(p.Mounts), p.Ports, p.Allow, p.Env, s.cfg.Home)
+	return checkProfile(p, s.cfg.Home, s.cfg.Cwd)
 }
 
 // editEnv holds what edit takes from the process, so tests can replace it.

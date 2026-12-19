@@ -26,12 +26,6 @@ var sysDirs = []string{"/bin", "/sbin", "/lib", "/lib64", "/lib32", "/libx32"}
 // MasenDest is where the masen binary appears inside the sandbox.
 const MasenDest = "/run/masen/masen"
 
-type userEntry struct {
-	MountEntry
-	origin Origin
-	dest   string
-}
-
 // Build resolves and checks the sandbox spec.
 func Build(in Input) (Spec, error) {
 	f := in.fs
@@ -58,33 +52,13 @@ func Build(in Input) (Spec, error) {
 	}
 
 	// 1. Parse, expand, refuse and de-duplicate.
-	var entries []userEntry
-	byDest := map[string]userEntry{}
-	sources := []struct {
-		list   []MountEntry
-		origin Origin
-	}{{in.Profile, OriginProfile}, {in.CLI, OriginCLI}}
-	for _, src := range sources {
-		for _, e := range src.list {
-			mode, err := ParseMode(string(e.Mode))
-			if err != nil {
-				return Spec{}, fmt.Errorf("mount %q: %v", e.Path, err)
-			}
-			dest, err := expand(e.Path, home, cwd)
-			if err != nil {
-				return Spec{}, fmt.Errorf("mount %s", err)
-			}
-			if why := refusedReason(dest); why != "" {
-				return Spec{}, fmt.Errorf("mount %q is refused (%s): %s", e.Path, dest, why)
-			}
-			if prev, dup := byDest[dest]; dup {
-				return Spec{}, fmt.Errorf("mount %q (%s) and %q (%s) both resolve to %s",
-					prev.Path, prev.origin, e.Path, src.origin, dest)
-			}
-			ue := userEntry{MountEntry{e.Path, mode}, src.origin, dest}
-			byDest[dest] = ue
-			entries = append(entries, ue)
-		}
+	entries, err := ResolveMounts(in.Profile, in.CLI, home, cwd)
+	if err != nil {
+		return Spec{}, err
+	}
+	byDest := map[string]bool{}
+	for _, e := range entries {
+		byDest[e.Dest] = true
 	}
 
 	// 2. Existence, symlinks and sources.
@@ -97,26 +71,26 @@ func Build(in Input) (Spec, error) {
 	infos := make([]fs.FileInfo, len(entries))
 	allLinks := make([][]link, len(entries))
 	for i, e := range entries {
-		src, fi, links, err := resolve(f, e.dest)
+		src, fi, links, err := resolve(f, e.Dest)
 		if err != nil {
 			var ne notExistError
 			if errors.As(err, &ne) {
-				return Spec{}, fmt.Errorf("mount %q: %v; create it (for a folder: mkdir -p %s) or remove the entry", e.Path, err, e.dest)
+				return Spec{}, fmt.Errorf("mount %q: %v; create it (for a folder: mkdir -p %s) or remove the entry", e.Path, err, e.Dest)
 			}
 			return Spec{}, fmt.Errorf("mount %q: %v", e.Path, err)
 		}
 		allLinks[i] = links
 		infos[i] = fi
 		if e.Mode == ModeRW {
-			roots = append(roots, e.dest, src)
+			roots = append(roots, e.Dest, src)
 		}
 		mounts = append(mounts, Mount{
-			Dest: e.dest, Source: src, Mode: e.Mode, Origin: e.origin,
+			Dest: e.Dest, Source: src, Mode: e.Mode, Origin: e.Origin,
 			Dir: fi.IsDir(), Socket: fi.Mode()&fs.ModeSocket != 0,
 		})
 	}
 	for i, e := range entries {
-		if err := checkLinks(fmt.Sprintf("mount %q", e.Path), e.dest, allLinks[i], roots); err != nil {
+		if err := checkLinks(fmt.Sprintf("mount %q", e.Path), e.Dest, allLinks[i], roots); err != nil {
 			return Spec{}, err
 		}
 	}
@@ -135,7 +109,7 @@ func Build(in Input) (Spec, error) {
 		return Spec{}, err
 	}
 	for _, d := range defaults {
-		if _, replaced := byDest[d.Dest]; replaced {
+		if byDest[d.Dest] {
 			for i := range mounts {
 				if mounts[i].Dest == d.Dest {
 					mounts[i].Replaced = true

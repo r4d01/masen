@@ -56,14 +56,14 @@ func typeName(m fs.FileMode) string {
 // checkType applies the device rules and then the overlay type rule to one
 // entry, from the Lstat of its resolved source. It reports whether the source
 // is a device and a block device. Nothing is opened.
-func checkType(e userEntry, fi fs.FileInfo) (device, block bool, err error) {
+func checkType(e ResolvedMount, fi fs.FileInfo) (device, block bool, err error) {
 	m := fi.Mode()
 	device = m&fs.ModeDevice != 0
 	block = device && m&fs.ModeCharDevice == 0
 	what := typeName(m)
 	switch {
 	case e.Mode == ModeDev && !device && m.IsDir():
-		return false, false, fmt.Errorf("mount %q: dev needs a device node, and this is a folder; add one entry per device, e.g. \"%s/NAME: dev\"", e.Path, e.dest)
+		return false, false, fmt.Errorf("mount %q: dev needs a device node, and this is a folder; add one entry per device, e.g. \"%s/NAME: dev\"", e.Path, e.Dest)
 	case e.Mode == ModeDev && !device:
 		return false, false, fmt.Errorf("mount %q: dev needs a device node, and this is %s; use ro, rw, overlay or hide", e.Path, what)
 	case e.Mode != ModeDev && device:
