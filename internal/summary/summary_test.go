@@ -107,7 +107,7 @@ func TestPrintProfile(t *testing.T) {
 		spec.Mount{Dest: "/work", Source: "/work", Mode: spec.ModeRO, Origin: spec.OriginProfile, Replaced: true, Dir: true},
 	)
 	s.Allow = spec.AllowList{{Host: "github.com", Port: 443, Raw: "github.com:443"}}
-	s.Env = []spec.EnvVar{{Name: "PATH"}, {Name: "GITHUB_TOKEN", From: spec.EnvProfile}}
+	s.Env = []spec.EnvVar{{Name: "PATH"}, {Name: "GITHUB_TOKEN"}}
 	s.Unset = []string{"MY_SECRET"}
 	got := render(Info{ProfilePath: "/p.yaml", ProfileFound: true, Spec: s}, false)
 	for _, w := range []string{
