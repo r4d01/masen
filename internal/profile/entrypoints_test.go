@@ -29,6 +29,13 @@ func TestParseEntrypoints(t *testing.T) {
 	}
 }
 
+func TestParseEntrypointEmptyLaterArgument(t *testing.T) {
+	p, err := Parse([]byte("entrypoints:\n  - name: a\n    command: [echo, \"\"]\n"))
+	if err != nil || len(p.Entrypoints) != 1 || len(p.Entrypoints[0].Command) != 2 {
+		t.Fatalf("got %+v, %v", p.Entrypoints, err)
+	}
+}
+
 func TestParseEntrypointErrors(t *testing.T) {
 	for _, c := range []struct{ name, yaml, want string }{
 		{"not a list", "entrypoints:\n  a: b\n", "line 2: entrypoints must be a list"},
@@ -42,6 +49,10 @@ func TestParseEntrypointErrors(t *testing.T) {
 		{"empty command", "entrypoints:\n  - name: a\n    command: []\n", "line 3: entrypoint command must be a non-empty list"},
 		{"string command", "entrypoints:\n  - name: a\n    command: bash -l\n", "line 3: entrypoint command must be a non-empty list"},
 		{"non-string word", "entrypoints:\n  - name: a\n    command: [a, 1]\n", "line 3: entrypoint command must be a non-empty list"},
+		{"empty program", "entrypoints:\n  - name: a\n    command: [\"\"]\n", "line 3: entrypoint command needs a program name"},
+		{"empty program with args", "entrypoints:\n  - name: a\n    command: [\"\", x]\n", "line 3: entrypoint command needs a program name"},
+		{"NUL argument", "entrypoints:\n  - name: a\n    command:\n      - echo\n      - \"\\0\"\n", "line 5: entrypoint command must not contain a NUL"},
+		{"NUL program", "entrypoints:\n  - name: a\n    command: [\"a\\0b\"]\n", "line 3: entrypoint command must not contain a NUL"},
 		{"unknown field", "entrypoints:\n  - name: a\n    command: [a]\n    env: {A: b}\n", `line 4: field "env" not allowed`},
 		{"duplicate field", "entrypoints:\n  - name: a\n    name: b\n    command: [a]\n", `line 3: entrypoint field "name" is given twice`},
 		{"bad description", "entrypoints:\n  - name: a\n    command: [a]\n    description: [x]\n", "line 4: entrypoint description must be a string"},

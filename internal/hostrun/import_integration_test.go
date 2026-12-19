@@ -132,6 +132,16 @@ func TestImportInvalidTextIsSaved(t *testing.T) {
 	}
 }
 
+// An entrypoint command without a program is refused with its line, and the
+// text is saved.
+func TestImportInvalidEntrypointCommand(t *testing.T) {
+	f := newImportFixture(t, importTemplate)
+	f.use(f.editor(`printf 'entrypoints:\n  - name: a\n    command: [""]\n' > "$f"`))
+	code, msg := f.simple("")
+	wantCode(t, code, 125, msg)
+	wantIn(t, msg, "masen: "+f.profilePath+": line 3: entrypoint command needs a program name as its first element; saved")
+}
+
 func TestImportExistingProfile(t *testing.T) {
 	for _, text := range []string{goodText, badText} {
 		f := newImportFixture(t, importTemplate)

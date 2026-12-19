@@ -23,7 +23,7 @@ Some malformed entries are saved today and only fail later, at run time: an empt
 Every task changes only its own README paragraphs, so 01, 02 and 04 can run in parallel.
 
 ### 01-commands
-- **Status:** to do
+- **Status:** done
 - **Goal:** The profile refuses an entrypoint command with an empty executable or NUL in any element, naming the YAML line; empty later arguments stay allowed.
 - **Touches:** internal/profile/entrypoints.go and its tests, README.md (its quotes)
 - **Depends on:** none
