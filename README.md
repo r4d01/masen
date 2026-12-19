@@ -30,6 +30,7 @@ In John Wyndham's *The Day of the Triffids*, Bill Masen works with triffids: use
 - Network only through the proxy, to allowlisted hosts: plain HTTP, HTTPS and ssh tunnels; refused requests listed after the run.
 - Exposed ports with `--port` or `ports:`.
 - A warning and a summary of everything the sandbox can reach, before every run.
+- Input errors name the valid forms and the next step: entrypoint commands, ports, `--mount` modes and unknown entrypoint names; every masen error starts with `masen:`.
 
 ## Requirements and installation
 
