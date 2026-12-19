@@ -20,7 +20,7 @@ Today an import can save a profile that the next run refuses: `x: ro` next to th
 ## Tasks
 
 ### 01-baseline
-- **Status:** to do
+- **Status:** done
 - **Goal:** a table test pinning which allow, port, mode and env values `profile.Parse` plus `spec.Check` accept and refuse today.
 - **Touches:** internal/profile/validation_test.go (new)
 - **Depends on:** none
