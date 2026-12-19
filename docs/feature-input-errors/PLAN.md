@@ -47,7 +47,7 @@ Every task changes only its own README paragraphs, so 01, 02 and 04 can run in p
 - **Done when:** `.env:rww`, `/data/a:b` and `/data/a:b:` are refused with the modes and the `PATH:ro` hint; `/data/a:b:ro` mounts `/data/a:b`; a missing profile entry suggests `masen --edit`; a missing file gets no `mkdir -p`.
 
 ### 04-messages
-- **Status:** to do
+- **Status:** done
 - **Goal:** Distinct `--entrypoint` errors with at most 10 names listed, an `entrypoint: NAME` summary line, the `masen:` prefix on every error, and the README sentence on exit 125.
 - **Touches:** internal/hostrun/hostrun.go, internal/summary/, internal/sandboxinit/, internal/connect/, their tests, e2e/import_test.go, e2e/edit_test.go, README.md
 - **Depends on:** none

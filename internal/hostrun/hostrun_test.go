@@ -3,6 +3,7 @@ package hostrun
 import (
 	"bytes"
 	"errors"
+	"fmt"
 	"net"
 	"os"
 	"path/filepath"
@@ -411,17 +412,17 @@ func TestRefusedFolders(t *testing.T) {
 			}
 			return ""
 		}
-		e.wantErr(t, e.main(strings.Fields("--"+name)...), "masen does not run in "+e.proj+"; work in a project folder below it\n")
+		e.wantErr(t, e.main(strings.Fields("--"+name)...), "masen: does not run in "+e.proj+"; work in a project folder below it\n")
 		if len(e.edits)+len(e.imports) != 0 {
 			t.Errorf("%s: reached the command", name)
 		}
 		e = newEnv(t)
 		e.d.physicalCwd = func() (string, error) { return "/etc", nil }
-		e.wantErr(t, e.main(strings.Fields("--"+name)...), "masen does not run in /etc; work in a project folder below it")
+		e.wantErr(t, e.main(strings.Fields("--"+name)...), "masen: does not run in /etc; work in a project folder below it")
 		e = newEnv(t)
 		e.d.physicalCwd = func() (string, error) { return "/a\nb", nil }
 		e.d.getenv = func(string) string { return "/a\nb" }
-		e.wantErr(t, e.main(strings.Fields("--"+name)...), `masen does not run in /a\x0ab; work`)
+		e.wantErr(t, e.main(strings.Fields("--"+name)...), `masen: does not run in /a\x0ab; work`)
 	}
 }
 
@@ -514,7 +515,62 @@ func TestEntrypointByName(t *testing.T) {
 func TestEntrypointUnknown(t *testing.T) {
 	e := newEnv(t)
 	e.profile(t, twoEntrypoints)
-	e.wantErr(t, e.main("--entrypoint", "no\x1b"), `masen: no entrypoint "no\x1b" in the profile`)
+	e.wantErr(t, e.main("--entrypoint", "no\x1b"), `masen: no entrypoint "no\x1b" in the profile; entrypoints: one, two`)
+}
+
+func TestEntrypointNoProfile(t *testing.T) {
+	e := newEnv(t)
+	e.wantErr(t, e.main("--entrypoint", "x"), "masen: --entrypoint x needs a profile, and there is none for this folder; create one with masen --import <file or URL>")
+}
+
+func TestEntrypointNoEntrypoints(t *testing.T) {
+	e := newEnv(t)
+	e.profile(t, "allow: [example.com]\n")
+	e.wantErr(t, e.main("--entrypoint", "x"), "masen: --entrypoint x: the profile has no entrypoints; add them with masen --edit")
+}
+
+// manyEntrypoints is a profile with 12 entrypoints, e01 to e12.
+func manyEntrypoints() string {
+	var b strings.Builder
+	b.WriteString("entrypoints:\n")
+	for i := 1; i <= 12; i++ {
+		fmt.Fprintf(&b, "  - name: e%02d\n    command: [echo]\n", i)
+	}
+	return b.String()
+}
+
+const firstTen = "e01, e02, e03, e04, e05, e06, e07, e08, e09, e10, and 2 more"
+
+func TestEntrypointListsTenNames(t *testing.T) {
+	e := newEnv(t)
+	e.profile(t, manyEntrypoints())
+	e.wantErr(t, e.main("--entrypoint", "x"), "entrypoints: "+firstTen)
+	if strings.Contains(e.errb.String(), "e11") {
+		t.Errorf("lists more than 10 names:\n%s", e.errb)
+	}
+}
+
+func TestEntrypointNoTerminalListsTenNames(t *testing.T) {
+	e := newEnv(t)
+	e.profile(t, manyEntrypoints())
+	e.d.stdinIsTerminal, e.d.stderrIsTerminal = false, false
+	e.wantErr(t, e.main(), "entrypoints: "+firstTen)
+}
+
+func TestEntrypointSummaryShowsNameNotArguments(t *testing.T) {
+	e := newEnv(t)
+	e.profile(t, "entrypoints:\n  - name: one\n    command: [echo, SECRETARG]\n")
+	if c := e.main(); c != 7 {
+		t.Fatalf("exit = %d; stderr:\n%s", c, e.errb)
+	}
+	if !strings.Contains(e.errb.String(), "Entrypoint: one\n") || strings.Contains(e.errb.String(), "SECRETARG") {
+		t.Errorf("summary:\n%s", e.errb)
+	}
+	e = newEnv(t)
+	e.main("true")
+	if strings.Contains(e.errb.String(), "Entrypoint:") {
+		t.Errorf("a program of the command line has no entrypoint line:\n%s", e.errb)
+	}
 }
 
 func TestEntrypointSingleRunsDirectly(t *testing.T) {
@@ -584,7 +640,7 @@ func TestEntrypointMenuInterrupted(t *testing.T) {
 }
 
 func TestEntrypointMenuNeedsTerminal(t *testing.T) {
-	const want = "masen: choosing an entrypoint needs a terminal; use --entrypoint NAME or give a program"
+	const want = "masen: choosing an entrypoint needs a terminal; use --entrypoint NAME or give a program; entrypoints: one, two"
 	for _, term := range [][2]bool{{false, true}, {true, false}, {false, false}} {
 		e := newEnv(t)
 		e.profile(t, twoEntrypoints)

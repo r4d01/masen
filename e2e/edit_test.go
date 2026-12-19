@@ -145,7 +145,7 @@ func TestEditInHomeRefused(t *testing.T) {
 	sd, tmp := t.TempDir(), t.TempDir()
 	ed := editScript(t, sd, "exit 0")
 	r := editRun(t, e, e.Home, []string{"EDITOR=" + ed, "TMPDIR=" + tmp}, "--edit")
-	if r.Code != 125 || !strings.Contains(r.Stderr, "masen does not run in "+e.Home+"; work in a project folder below it") {
+	if r.Code != 125 || !strings.Contains(r.Stderr, "masen: does not run in "+e.Home+"; work in a project folder below it") {
 		t.Errorf("exit %d, stderr %q", r.Code, r.Stderr)
 	}
 	if _, err := os.Stat(filepath.Join(sd, "record")); err == nil {

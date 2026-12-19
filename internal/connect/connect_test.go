@@ -33,7 +33,7 @@ func TestRunWrongArgs(t *testing.T) {
 		if code := run(args, strings.NewReader(""), &out, &errb, "127.0.0.1:1"); code != 125 {
 			t.Errorf("%v: code %d", args, code)
 		}
-		if !strings.Contains(errb.String(), "usage:") {
+		if !strings.HasPrefix(errb.String(), "masen: ") || !strings.Contains(errb.String(), "usage:") {
 			t.Errorf("%v: no usage line: %q", args, errb.String())
 		}
 	}

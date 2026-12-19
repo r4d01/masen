@@ -79,8 +79,8 @@ masen --import FILE.yaml.tmpl|https://URL.yaml.tmpl
 
 An entrypoint is a named command of the profile (see [Profiles](#profiles)). Without a program, masen picks one before the warning and the summary, and `--mount` and `--port` combine with all of these:
 
-- `masen --entrypoint NAME` runs that entrypoint. An unknown name is `masen: no entrypoint "NAME" in the profile` (125). `--entrypoint` with a program is `masen: --entrypoint takes no program`, with `--edit` or `--import` it is `masen: --edit takes no other option` (or `--import`), a second one is `masen: --entrypoint can be given only once`, and without a name `masen: --entrypoint needs a name` (all usage errors, 125).
-- Plain `masen` runs the only entrypoint directly. With two or more it shows a menu on the terminal: one row per entrypoint, `[x]` on the current row and `[ ]` on the others, then the first line of its description, with control characters escaped, and below the rows `↑/↓ move · Enter run · Esc cancel · masen --edit changes the list`. Rows are cut to the screen width minus one column (a character outside ASCII counts as two columns). Up and Down move, Enter runs, Esc or Ctrl-C cancels with `masen: no entrypoint chosen` (125). When the rows and the footer are taller than the screen the menu is not shown: `masen: the entrypoint menu doesn't fit the terminal; use --entrypoint NAME or give a program` (125). The menu is cleared before the summary. `SIGINT`, `SIGTERM`, `SIGHUP` or `SIGQUIT` sent to masen while the menu is shown clear it, restore the terminal and end masen by that signal (`SIGQUIT`: exit code 131). It needs stdin and stderr to be terminals; otherwise it is `masen: choosing an entrypoint needs a terminal; use --entrypoint NAME or give a program` (125).
+- `masen --entrypoint NAME` runs that entrypoint. Three errors (125) say what is wrong: without a profile `masen: --entrypoint NAME needs a profile, and there is none for this folder; create one with masen --import <file or URL>`; with a profile that has no entrypoints `masen: --entrypoint NAME: the profile has no entrypoints; add them with masen --edit`; and for an unknown name `masen: no entrypoint "NAME" in the profile; entrypoints: a, b, c`. Lists show at most 10 names, then `and N more`. `--entrypoint` with a program is `masen: --entrypoint takes no program`, with `--edit` or `--import` it is `masen: --edit takes no other option` (or `--import`), a second one is `masen: --entrypoint can be given only once`, and without a name `masen: --entrypoint needs a name` (all usage errors, 125).
+- Plain `masen` runs the only entrypoint directly. With two or more it shows a menu on the terminal: one row per entrypoint, `[x]` on the current row and `[ ]` on the others, then the first line of its description, with control characters escaped, and below the rows `↑/↓ move · Enter run · Esc cancel · masen --edit changes the list`. Rows are cut to the screen width minus one column (a character outside ASCII counts as two columns). Up and Down move, Enter runs, Esc or Ctrl-C cancels with `masen: no entrypoint chosen` (125). When the rows and the footer are taller than the screen the menu is not shown: `masen: the entrypoint menu doesn't fit the terminal; use --entrypoint NAME or give a program` (125). The menu is cleared before the summary. `SIGINT`, `SIGTERM`, `SIGHUP` or `SIGQUIT` sent to masen while the menu is shown clear it, restore the terminal and end masen by that signal (`SIGQUIT`: exit code 131). It needs stdin and stderr to be terminals; otherwise it is `masen: choosing an entrypoint needs a terminal; use --entrypoint NAME or give a program; entrypoints: a, b, c` (125, at most 10 names, then `and N more`).
 - With no entrypoint, plain `masen` is the usage error `masen: no program to run and no entrypoint in the profile; give a program, or add entrypoints with masen --edit`, or without a profile `masen: no program to run and no profile; give a program, or create a profile with masen --import <file or URL>` (125).
 
 Parsing stops at the first argument that is not an option, so everything after `PROGRAM` goes to it unchanged. Only mounts and ports have a command-line form; the allowlist and environment variables are set only in the profile, so network and environment access is always written down.
@@ -98,6 +98,8 @@ masen --entrypoint claude                   # run an entrypoint of the profile
 masen --edit                                # change this folder's profile
 ```
 
+When the program is an entrypoint (named, the only one or chosen from the menu), the summary has a line `Entrypoint: NAME` after the profile line. It shows the name only, never the command's arguments. A program given on the command line has no such line.
+
 Without a profile file for the current folder, masen runs with the defaults, and the summary starts with `Profile: none for this folder, using the defaults; masen --import <file or URL> creates <path>`, so you can see where the profile goes. With one, the line is `Profile: <path>`. See [Editing profiles](#editing-profiles).
 
 The summary, which every run prints, looks like this (shortened):
@@ -106,6 +108,7 @@ The summary, which every run prints, looks like this (shortened):
 DO NOT MOUNT SENSITIVE DATA YOU DON'T WANT TO SHARE WITH THE AGENT. DO NOT MOUNT FOLDERS WITH LINKS TO SENSITIVE DATA.
 
 Profile: /home/you/.config/masen/project-0123456789abcdef0123456789abcdef.yaml
+Entrypoint: build
 Mounts:
   /home/you/.gitconfig  ro  profile
   /home/you/notes  ro  command line
@@ -406,7 +409,7 @@ After a run, look at the list of refused requests (see [Refused requests](#refus
 
 `masen --edit` exits 0 after a save and when there are no changes, and 125 for everything else (see [Editing profiles](#editing-profiles)). `masen --import` exits 0 after a save and when you decline the unchanged text, and 125 for everything else (see [Creating a profile](#creating-a-profile)).
 
-Because 125 is masen's, scripts can tell masen's errors from the program's. In a run, `SIGINT`, `SIGTERM`, `SIGHUP` and `SIGQUIT` sent to masen are forwarded to the program. In the entrypoint menu they end masen by that signal (`SIGQUIT`: exit code 131). `--edit` and `--import` handle them as described in [Editing profiles](#editing-profiles) and [Creating a profile](#creating-a-profile).
+Because 125 is masen's, scripts can tell masen's errors from the program's. 125 can also come from the program itself; masen's own errors always print a `masen:` line on stderr first. In a run, `SIGINT`, `SIGTERM`, `SIGHUP` and `SIGQUIT` sent to masen are forwarded to the program. In the entrypoint menu they end masen by that signal (`SIGQUIT`: exit code 131). `--edit` and `--import` handle them as described in [Editing profiles](#editing-profiles) and [Creating a profile](#creating-a-profile).
 
 The names `__init` and `__connect` are reserved for masen's internal roles inside the sandbox, so a program literally named `__init` or `__connect` cannot be started directly.
 

@@ -23,11 +23,11 @@ func TestEntrypoint(t *testing.T) {
 		t.Fatalf("exit %d, stdout %q\nstderr: %s", r.Code, r.Stdout, r.Stderr)
 	}
 	r = run(t, e, "--entrypoint", "nope")
-	if r.Code != 125 || !strings.Contains(r.Stderr, `masen: no entrypoint "nope" in the profile`) {
+	if r.Code != 125 || !strings.Contains(r.Stderr, `masen: no entrypoint "nope" in the profile; entrypoints: hello, other`) {
 		t.Errorf("unknown: exit %d\nstderr: %s", r.Code, r.Stderr)
 	}
 	r = run(t, e)
-	if r.Code != 125 || !strings.Contains(r.Stderr, "masen: choosing an entrypoint needs a terminal; use --entrypoint NAME or give a program") {
+	if r.Code != 125 || !strings.Contains(r.Stderr, "masen: choosing an entrypoint needs a terminal; use --entrypoint NAME or give a program; entrypoints: hello, other") {
 		t.Errorf("menu without a terminal: exit %d\nstderr: %s", r.Code, r.Stderr)
 	}
 }
