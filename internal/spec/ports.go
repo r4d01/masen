@@ -3,6 +3,7 @@ package spec
 import (
 	"fmt"
 	"net/netip"
+	"slices"
 	"strconv"
 	"strings"
 )
@@ -25,20 +26,20 @@ type Port struct {
 // only programs on the host can connect.
 func (p Port) Loopback() bool { return p.Addr.Unmap().IsLoopback() }
 
-// ParsePort parses one profile or --port entry, [ADDRESS:][HOSTPORT:]PORT. It
-// does no I/O. The Origin is left for the caller to set.
+// ParsePort parses one profile or --port entry: PORT, HOSTPORT:PORT or
+// ADDRESS:HOSTPORT:PORT. It does no I/O. The Origin is left for the caller to
+// set.
 func ParsePort(entry string) (Port, error) {
-	addrText, hostText, portText, err := splitPort(entry)
-	if err != nil {
-		return Port{}, err
+	addrText, hostText, portText, ok := splitPort(entry)
+	if !ok {
+		return Port{}, badPortEntry(entry, "not a port entry")
 	}
 	addr, err := parsePortAddr(entry, addrText)
 	if err != nil {
 		return Port{}, err
 	}
-	hostText, err = defaultHostPort(entry, addrText, hostText, portText)
-	if err != nil {
-		return Port{}, err
+	if hostText == "" {
+		hostText = portText
 	}
 	host, err := parsePortNumber(entry, hostText)
 	if err != nil {
@@ -54,70 +55,62 @@ func ParsePort(entry string) (Port, error) {
 	return Port{Entry: entry, Addr: addr, HostPort: host, SandboxPort: sandbox}, nil
 }
 
-func notEntry(entry string) error {
-	return fmt.Errorf("port %q: not a port entry; write [ADDRESS:][HOSTPORT:]PORT, for example 8080:3000", entry)
+// badPortEntry is the error for an entry of the wrong shape. It lists the
+// three forms, so that the reader needs nothing else to correct the entry.
+func badPortEntry(entry, reason string) error {
+	return fmt.Errorf("port %q: %s; write PORT, HOSTPORT:PORT or ADDRESS:HOSTPORT:PORT, for example 3000, 8080:3000, 127.0.0.1:8080:3000 or [::1]:8080:3000", entry, reason)
 }
 
 // splitPort cuts the entry into its address (with brackets, if any), host
-// port and sandbox port texts. An absent part is empty.
-func splitPort(entry string) (addr, host, port string, err error) {
+// port and sandbox port texts. The host port text is empty when the entry has
+// one part. ok is false unless the entry has one of the three forms with no
+// empty part.
+func splitPort(entry string) (addr, host, port string, ok bool) {
+	rest := entry
 	if strings.HasPrefix(entry, "[") {
 		end := strings.Index(entry, "]")
 		if end < 0 || !strings.HasPrefix(entry[end+1:], ":") {
-			return "", "", "", notEntry(entry)
+			return "", "", "", false
 		}
-		parts := strings.Split(entry[end+2:], ":")
-		switch len(parts) {
-		case 1: // [::1]:3000, no host port
-			return entry[:end+1], "", parts[0], nil
-		case 2:
-			return entry[:end+1], parts[0], parts[1], nil
+		addr, rest = entry[:end+1], entry[end+2:]
+		parts := strings.Split(rest, ":")
+		if len(parts) != 2 || slices.Contains(parts, "") {
+			return "", "", "", false
 		}
-		return "", "", "", notEntry(entry)
+		return addr, parts[0], parts[1], true
 	}
-	parts := strings.Split(entry, ":")
+	parts := strings.Split(rest, ":")
+	if len(parts) > 3 || slices.Contains(parts, "") {
+		return "", "", "", false
+	}
 	switch len(parts) {
 	case 1:
-		return "", "", parts[0], nil
+		return "", "", parts[0], true
 	case 2:
-		if parts[0] == "" {
-			return "", "", "", notEntry(entry)
-		}
-		return "", parts[0], parts[1], nil
-	case 3:
-		return parts[0], parts[1], parts[2], nil
+		return "", parts[0], parts[1], true
 	}
-	return "", "", "", fmt.Errorf("port %q: write an IPv6 address in brackets, for example [::1]:8080:3000", entry)
+	return parts[0], parts[1], parts[2], true
 }
 
 func parsePortAddr(entry, text string) (netip.Addr, error) {
 	if text == "" {
 		return netip.MustParseAddr("127.0.0.1"), nil
 	}
-	bracketed := strings.HasPrefix(text, "[")
-	inner := strings.Trim(text, "[]")
+	bracketed := strings.HasPrefix(text, "[") && strings.HasSuffix(text, "]")
+	inner := text
+	if bracketed {
+		inner = text[1 : len(text)-1]
+	}
 	addr, err := netip.ParseAddr(inner)
 	if err != nil || addr.Zone() != "" || addr.Is4() == bracketed {
-		return netip.Addr{}, fmt.Errorf("port %q: %q is not an IP address; write 127.0.0.1 or [::1]", entry, inner)
+		return netip.Addr{}, badPortEntry(entry, fmt.Sprintf("%q is not an IP address (write IPv6 in brackets)", inner))
 	}
 	return addr, nil
 }
 
-// defaultHostPort returns the host port text, which defaults to the sandbox
-// port unless an address was given: then it is required.
-func defaultHostPort(entry, addrText, hostText, portText string) (string, error) {
-	if hostText != "" {
-		return hostText, nil
-	}
-	if addrText != "" {
-		return "", fmt.Errorf("port %q: give the host port, for example %s:%s:%s", entry, addrText, portText, portText)
-	}
-	return portText, nil
-}
-
 func parsePortNumber(entry, text string) (uint16, error) {
 	if text == "" || strings.Trim(text, "0123456789") != "" {
-		return 0, notEntry(entry)
+		return 0, badPortEntry(entry, fmt.Sprintf("%q is not a port number", text))
 	}
 	n, err := strconv.ParseUint(text, 10, 16)
 	if err != nil || n == 0 {
