@@ -34,7 +34,7 @@ The review found code that only tests use, and extra steps that hide simple rule
 - **Done when:** only `editFlag`, `importFlag` and `entrypointFlag` remain as flag types; the existing flag tests (option order, `--edit=false`, missing arguments, help, forwarding) pass unchanged; all test commands pass.
 
 ### 03-checks
-- **Status:** to do
+- **Status:** done
 - **Goal:** Pass the project folder once, plus only the distinct rw mount sources other than the project, to `CheckOverlap` and `checkExecutable`.
 - **Touches:** internal/hostrun/checks.go, internal/hostrun/hostrun.go, internal/hostrun/checks_test.go
 - **Depends on:** 02-flags (same package)
