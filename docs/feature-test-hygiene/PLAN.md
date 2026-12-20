@@ -27,7 +27,7 @@ Some tests still depend on the developer's machine. `TestRunStubsReturn125` can 
 - **Done when:** no test in these files binds a fixed host port; `TestRunStubsReturn125` uses a temporary home and project; unit and integration tests pass, `hostrun` also with `-count=20`.
 
 ### 02-makefile
-- **Status:** to do
+- **Status:** done
 - **Goal:** `make test` runs without `-race`; `make build` is the static build.
 - **Touches:** Makefile
 - **Depends on:** none
