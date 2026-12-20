@@ -18,7 +18,7 @@ The review found code that only tests use, and extra steps that hide simple rule
 ## Tasks
 
 ### 01-dead-code
-- **Status:** to do
+- **Status:** done
 - **Goal:** Remove `spec.AllowList.Match`, `EnvVar.From` with `EnvSource` and its constants, the production `rootFS.root` (the rooted fsys moves to a `_test.go` file) and `control.Sandbox.send`, one commit per group.
 - **Touches:** internal/spec/, internal/control/sandbox.go
 - **Depends on:** none
