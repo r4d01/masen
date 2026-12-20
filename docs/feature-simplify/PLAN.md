@@ -26,7 +26,7 @@ The review found code that only tests use, and extra steps that hide simple rule
 - **Done when:** none of these names exist outside tests; the invalid-allow-list test, the env tests (names, values, order, unset) and the real-filesystem smoke test pass; all test commands pass.
 
 ### 02-flags
-- **Status:** to do
+- **Status:** done
 - **Goal:** Use `fs.Func` for `--mount` and `--port`, and `fs.NFlag()` instead of the visited-name map.
 - **Touches:** internal/hostrun/flags.go, internal/hostrun/flags_test.go
 - **Depends on:** none
