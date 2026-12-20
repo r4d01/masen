@@ -16,7 +16,7 @@ const proxyURL = "http://127.0.0.1:3128"
 
 // masenEnv returns the variables masen sets, with HOME.
 func masenEnv(home string) []EnvVar {
-	set := func(n, v string) EnvVar { return EnvVar{Name: n, Value: v, From: EnvMasen} }
+	set := func(n, v string) EnvVar { return EnvVar{Name: n, Value: v} }
 	return []EnvVar{
 		set("HOME", home),
 		set("MASEN", "1"),
@@ -95,7 +95,7 @@ func buildEnv(env, keys []string, home string) (vars []EnvVar, unset []string, e
 		}
 		done[k] = true
 		val, _ := lookupEnv(env, k)
-		vars = append(vars, EnvVar{Name: k, Value: val, From: EnvSafe})
+		vars = append(vars, EnvVar{Name: k, Value: val})
 	}
 	for _, k := range keys {
 		if done[k] || seen[k] {
@@ -103,7 +103,7 @@ func buildEnv(env, keys []string, home string) (vars []EnvVar, unset []string, e
 		}
 		seen[k] = true
 		if val, ok := lookupEnv(env, k); ok {
-			vars = append(vars, EnvVar{Name: k, Value: val, From: EnvProfile})
+			vars = append(vars, EnvVar{Name: k, Value: val})
 		} else {
 			unset = append(unset, k)
 		}

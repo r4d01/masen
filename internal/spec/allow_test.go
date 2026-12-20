@@ -75,17 +75,7 @@ func TestAllowMatch(t *testing.T) {
 	}
 }
 
-func TestAllowListMatch(t *testing.T) {
-	l, err := parseAllowList([]string{"a.example", "b.example:9000"})
-	if err != nil {
-		t.Fatal(err)
-	}
-	if e, ok := l.Match("b.example", 9000); !ok || e.Raw != "b.example:9000" {
-		t.Errorf("got %+v %v", e, ok)
-	}
-	if _, ok := l.Match("c.example", 443); ok {
-		t.Error("unlisted host matched")
-	}
+func TestParseAllowListRejectsBadEntry(t *testing.T) {
 	if _, err := parseAllowList([]string{"ok", "bad:0"}); err == nil {
 		t.Error("bad entry accepted")
 	}

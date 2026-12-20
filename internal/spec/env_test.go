@@ -45,9 +45,6 @@ func TestBuildEnv(t *testing.T) {
 	if len(vars) != len(want) {
 		t.Errorf("got %d variables, want %d: %v", len(vars), len(want), vars)
 	}
-	if m["MY_VAR"].From != EnvProfile || m["TERM"].From != EnvSafe || m["HOME"].From != EnvMasen {
-		t.Errorf("wrong sources: %+v", m)
-	}
 	if !reflect.DeepEqual(unset, []string{"NOT_SET", "LC_MISSING"}) {
 		t.Errorf("unset = %v", unset)
 	}
