@@ -48,11 +48,11 @@ To allow a refused request, add its host (and port) to `allow` with `masen --edi
 
 ## ssh and `known_hosts`
 
-When the host has `/etc/ssh/ssh_config`, masen provides an in-memory copy of it with a `ProxyCommand` block on top and its `Include` lines dropped (each becomes a `# masen: dropped:` comment). ssh, scp, rsync and git over SSH then go through the proxy. The allowlist still needs a `host:22` entry. A `ProxyCommand` or `ProxyJump` in a `~/.ssh/config` you mount takes precedence. Without `/etc/ssh/ssh_config` on the host, ssh has no route out.
+When the host has `/etc/ssh/ssh_config`, masen provides an in-memory copy of it with a `ProxyCommand` block on top and its `Include` lines dropped (each becomes a `# masen: dropped:` comment). ssh, scp, rsync and git over SSH then go through the proxy. The allowlist still needs a `host:22` entry. A `ProxyCommand` or `ProxyJump` in a `~/.ssh/config` you mount takes precedence, because ssh reads the user's file before the system one. Without `/etc/ssh/ssh_config` on the host, ssh has no route out.
 
 Settings from the host's drop-in files (`/etc/ssh/ssh_config.d/`) are not used in the sandbox. If you need one, put it in a `~/.ssh/config` that you mount. An `Include` of a root-owned file in a mounted `~/.ssh/config` makes ssh fail with "Bad owner or permissions", because root-owned files appear as owned by `nobody` in the sandbox.
 
-masen provides no host keys and does not change ssh's host-key settings. ssh reads `/etc/ssh/ssh_known_hosts` (part of the read-only `/etc`, if the host has it) and `~/.ssh/known_hosts`. The latter exists only if you mount it or `~/.ssh`.
+masen provides no host keys and does not change ssh's host-key settings, so this is ssh's own behaviour (masen's tests do not cover it). ssh reads `/etc/ssh/ssh_known_hosts` (part of the read-only `/etc`, if the host has it) and `~/.ssh/known_hosts`. The latter exists only if you mount it or `~/.ssh`.
 
 - Mounted `ro`, ssh verifies known hosts and only warns that it cannot add new ones.
 - With neither file, ssh asks for confirmation on the terminal. The answer is kept in the in-memory home and lost after the run. Without a terminal, the connection fails, which is safe.

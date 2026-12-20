@@ -42,7 +42,7 @@ The proxy checks the destination of each request, not its content.
 
 ## Known limitations
 
-- Only programs that honour `HTTP_PROXY` and `HTTPS_PROXY`, or use ssh, get network. curl and git over HTTPS are verified; pip, npm, go and Node `fetch` are expected to work but are not verified.
+- Only programs that honour `HTTP_PROXY` and `HTTPS_PROXY`, or use ssh, get network. masen's tests cover curl and git over HTTP and HTTPS and ssh through the proxy. Other tools (pip, npm, go, Node `fetch`) are not tested; they should work if they honour the proxy variables.
 - Agents that need credentials work only if you mount them, which makes them readable inside.
 - Toolchains, caches and everything outside the default folders are invisible until mounted.
 - Port 3128 cannot be exposed, and exposed ports are fixed at start.
