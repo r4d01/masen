@@ -1,10 +1,5 @@
 package profile
 
-// ImportText makes the text the editor shows for --import. It changes the
-// template in two ways only: it adds a first line naming the folder, and it
-// replaces each ${masen.<Name>} variable. The text is not parsed here; the
-// save checks it.
-
 import (
 	"bytes"
 	"fmt"
@@ -55,8 +50,8 @@ func (h ImportHost) waylandDisplay() (string, error) {
 }
 
 // ImportText returns "# masen profile for <physicalCwd>" followed by the
-// template with its variables expanded. Errors from the template carry its
-// 1-based line number.
+// template with its variables expanded. The text is not parsed as YAML here;
+// the save checks it. Errors from the template carry its 1-based line number.
 func ImportText(template []byte, physicalCwd string, host ImportHost) ([]byte, error) {
 	if strings.IndexFunc(physicalCwd, unicode.IsControl) >= 0 {
 		return nil, fmt.Errorf("--import does not work in %s: its path contains a control character; rename the folder", physicalCwd)
