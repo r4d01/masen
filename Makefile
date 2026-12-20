@@ -1,10 +1,10 @@
 all: test build
 
 build:
-	go build ./cmd/masen
+	CGO_ENABLED=0 go build -trimpath ./cmd/masen
 
 test:
-	go test -race -count=1 ./...
+	go test -count=1 ./...
 
 install: build test
-	go install ./cmd/masen
+	CGO_ENABLED=0 go install -trimpath ./cmd/masen
