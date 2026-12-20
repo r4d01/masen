@@ -63,6 +63,7 @@ func newEnv(t *testing.T) *env {
 		stderr:       e.errb,
 		run: func(c runConfig) int {
 			e.runs = append(e.runs, c)
+			closeFiles(c.Files)
 			if c.Forward != nil {
 				c.Forward.Close()
 			}
@@ -453,7 +454,7 @@ func freeTCPPort(t *testing.T) string {
 func TestPortsReachRun(t *testing.T) {
 	host := freeTCPPort(t)
 	e := newEnv(t)
-	e.profile(t, "ports:\n  - \"3000\"\n")
+	e.profile(t, "ports:\n  - \""+freeTCPPort(t)+":3000\"\n")
 	if c := e.main("--port", host+":4000", "true"); c != 7 {
 		t.Fatalf("exit = %d; stderr:\n%s", c, e.errb)
 	}
@@ -504,7 +505,7 @@ func TestEntrypointByName(t *testing.T) {
 	e := newEnv(t)
 	e.profile(t, twoEntrypoints)
 	e.d.chooseEntry = func([]menu.Item) (int, error) { t.Error("menu shown"); return 0, nil }
-	if c := e.main("--port", "3000", "--entrypoint", "two"); c != 7 {
+	if c := e.main("--port", freeTCPPort(t)+":3000", "--entrypoint", "two"); c != 7 {
 		t.Fatalf("exit = %d; stderr:\n%s", c, e.errb)
 	}
 	if got := strings.Join(e.lastArgs(t), " "); got != "echo 2" {
