@@ -65,8 +65,9 @@ func (o Origin) String() string {
 	return "unknown"
 }
 
-// MountEntry is one configured mount, before resolution. Origin is set by
-// Build (profile entries and command-line entries come in separate lists).
+// MountEntry is one configured mount, before resolution. Whether it came from the
+// profile or the command line is known only by which Input list holds it; the
+// resolved Mount records it as Origin.
 type MountEntry struct {
 	Path string
 	Mode Mode // empty means ro
