@@ -2,9 +2,9 @@
 // sandbox init process (`__init`).
 //
 // Wire format: the channel is a SOCK_SEQPACKET socketpair, and each message is
-// exactly one packet. Byte 0 is the message type. Only the signal message has
-// a payload: the signal number as 4 bytes in big-endian order, or the
-// sandbox port of an inbound connection as 2 bytes in big-endian order.
+// exactly one packet. Byte 0 is the message type. Two messages have a payload,
+// both in big-endian order: msgSignal carries the signal number (4 bytes) and
+// msgInbound carries the sandbox port of the inbound connection (2 bytes).
 //
 //	msgConn    sandbox to host: 1 byte, carries exactly one descriptor (SCM_RIGHTS)
 //	msgStarted sandbox to host: 1 byte, carries no descriptor

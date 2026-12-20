@@ -36,6 +36,8 @@ func TestDispatch(t *testing.T) {
 }
 
 func TestRunStubsReturn125(t *testing.T) {
+	t.Setenv("HOME", t.TempDir())
+	t.Chdir(t.TempDir())
 	for _, a := range [][]string{{"masen"}, {"masen", "__init"}, {"masen", "__connect"}} {
 		if c := run(a); c != 125 {
 			t.Errorf("run(%v) = %d, want 125", a, c)

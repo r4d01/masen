@@ -88,8 +88,9 @@ func Main(args []string) int {
 	if err != nil {
 		return fail("%v", err)
 	}
-	// Relay's only error is a failed Accept after setup; the program keeps
-	// running without published ports, so there is nobody to report it to.
+	// Relay's only error is a failed Accept after setup. The program keeps
+	// running, now without the proxy relay (outbound connections fail), and
+	// there is nobody to report the error to.
 	go func() { _ = Relay(l, sb.SendConn) }()
 
 	if err := sb.SendStarted(); err != nil {
