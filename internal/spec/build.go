@@ -30,7 +30,7 @@ const MasenDest = "/run/masen/masen"
 func Build(in Input) (Spec, error) {
 	f := in.fs
 	if f == nil {
-		f = rootFS{}
+		f = hostFS{}
 	}
 	home, ok := lookupEnv(in.Env, "HOME")
 	if !ok || !path.IsAbs(home) {

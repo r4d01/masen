@@ -40,7 +40,7 @@ func TestCheckCwd(t *testing.T) {
 }
 
 func TestCheckExecutable(t *testing.T) {
-	rw := []string{"/p", "/rw"}
+	rw := []string{"/rw"}
 	for _, p := range []string{"/p/bin/bwrap", "/rw/x", "/rw", "/p"} {
 		if err := checkExecutable("bwrap", p, "/p", rw); err == nil {
 			t.Errorf("%s accepted", p)
@@ -61,9 +61,11 @@ func TestRwPaths(t *testing.T) {
 		{Source: "/b", Mode: spec.ModeRW},
 		{Source: "/c", Mode: spec.ModeRW, SelfBind: true},
 		{Source: "/d", Mode: spec.ModeOverlay},
+		{Source: "/cwd", Mode: spec.ModeRW},
+		{Source: "/b", Mode: spec.ModeRW},
 	}}
 	got := strings.Join(rwPaths("/cwd", s), " ")
-	if got != "/cwd /b /c" {
+	if got != "/b /c" {
 		t.Errorf("rwPaths = %q", got)
 	}
 }
