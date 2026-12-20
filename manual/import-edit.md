@@ -1,0 +1,142 @@
+# Creating and editing a profile
+
+`masen --import` creates the current folder's profile from a template. `masen --edit` replaces it with your changes. Neither needs `bwrap`, and both take no other option.
+
+A profile is one file per folder, `~/.config/masen/project-<hash>.yaml`. A run only reads it; only these two commands write it.
+
+## Importing a template
+
+```sh
+cd ~/src/myproject
+masen --import ./agents.yaml.tmpl
+masen --import https://raw.githubusercontent.com/r4d01/masen/main/templates/starter.yaml.tmpl
+```
+
+The source is a file whose name ends in `.yaml.tmpl`, a local path or an `https://` URL. Import creates the profile and never changes one that exists: use `--edit` for that.
+
+**Risk.** A template can grant mounts, hosts and variables. Read it in the editor before you save it, and prefer a template you wrote or checked over a URL.
+
+- **Only templates.** The name must end in `.yaml.tmpl`, so a saved profile is never imported by mistake. A source with `://` must be an `https://` URL: `http://` and every other scheme are refused, and so is a redirect to anything but `https://`. A download is limited to 1 MiB and 30 seconds, and masen honours `HTTPS_PROXY` and `NO_PROXY`. A local file is limited to 1 MiB too.
+- **Refused as a run is refused.** The folders and files a run refuses are refused here, with the same messages and exit code 125, before anything is read. Nothing is read and no editor starts when the profile already exists, whatever it holds.
+- **Four variables.** `${masen.WorkingDirectory}` becomes the current folder's physical path and `${masen.ClaudeCodeEscapedWorkingDirectoryPath}` the name Claude Code gives that folder under `~/.claude/projects/` (the path with every character other than an ASCII letter or digit replaced by `-`). `${masen.UserID}` becomes your numeric user id. `${masen.WaylandDisplay}` becomes `$WAYLAND_DISPLAY`, or `wayland-0` when that is unset or empty; it is a socket name, as in `/run/user/${masen.UserID}/${masen.WaylandDisplay}`. Any other `${masen.` name is an error with the line number. A folder whose path contains a control character, or a character YAML can read differently (`"`, `'`, `\`, `#`, `:`, `,`, `[`, `]`, `{` or `}`), refuses `${masen.WorkingDirectory}`; the Claude name works in every folder. `${masen.WaylandDisplay}` is refused when `$WAYLAND_DISPLAY` contains a `/`, is `.` or `..`, or contains a control character or one of those characters.
+- **The first line.** The text starts with `# masen profile for <folder>`. Nothing else in the template changes.
+
+Variables are expanded everywhere in the text, comments included, and there is no escape: a comment that mentions `${masen.` must name a known variable.
+
+You edit the text before anything is saved. If you leave it as it was, masen asks:
+
+```
+Imported profile has not been modified. Do you want to use it anyway? [y/N]
+```
+
+`y` or `yes` (any case) goes on to the save. Anything else, including the end of input, creates nothing, prints the following and exits 0:
+
+```
+masen: no changes, /home/you/.config/masen/project-0123456789abcdef0123456789abcdef.yaml not saved
+```
+
+These messages end the command with exit code 125 and create nothing. The source is read once, after the profile is known not to exist and the project is known to lie outside the profile folder:
+
+```
+masen: --import takes a local file or an https:// URL, not http://example.com/x.yaml.tmpl
+masen: x.yaml is not a profile template: --import takes a .yaml.tmpl file
+masen: /home/you/.config/masen/project-0123456789abcdef0123456789abcdef.yaml already exists; edit it with masen --edit, or remove it to import again
+masen: /home/you/.config/masen/work: the current folder overlaps the profile folder /home/you/.config/masen. Fix: run masen from a folder that doesn't contain or lie inside /home/you/.config/masen
+masen: cannot read ./missing.yaml.tmpl: open ./missing.yaml.tmpl: no such file or directory; /home/you/.config/masen/project-0123456789abcdef0123456789abcdef.yaml not created
+masen: ./agents.yaml.tmpl: line 12: unknown variable ${masen.Foo}; known: ${masen.WorkingDirectory}, ${masen.ClaudeCodeEscapedWorkingDirectoryPath}, ${masen.UserID}, ${masen.WaylandDisplay}
+masen: ./vscode.yaml.tmpl: line 4: cannot expand ${masen.WaylandDisplay}: WAYLAND_DISPLAY is "/x/y", not a socket name; write the socket path into the template instead
+```
+
+Until the text is ready, Ctrl-C ends masen at once, because nothing exists yet that needs cleaning up. After that, signals are handled as for `--edit`.
+
+### Your own templates
+
+A template is a profile that uses `${masen.*}` variables where it names the folder. Save it as `NAME.yaml.tmpl` outside every project folder and import it in each folder:
+
+```yaml
+mounts:
+  ${masen.WorkingDirectory}/.env: hide
+```
+
+```sh
+cd ~/src/myproject
+masen --import ~/templates/hide-env.yaml.tmpl
+```
+
+## Editing a profile
+
+```sh
+cd ~/src/myproject
+masen --edit
+VISUAL="code --wait" masen --edit
+```
+
+`--edit` works on the current folder's profile and never creates one. Without one it exits 125:
+
+```
+masen: no profile for /home/you/src/myproject; create one with masen --import <file or URL>
+```
+
+An existing profile is opened even when its content is invalid, so you can fix it. The refusals of a run apply here too (same message, exit 125, no editor).
+
+**The editor.** masen uses `$VISUAL`, else `$EDITOR`, else `vi`; blank values are skipped. The value is split on white space and no shell is involved, so `VISUAL="code --wait"` works, while quotes and `$` mean nothing. An editor path that contains a space needs a wrapper script or a symlink. The path of the editing copy is added as the last argument. The editor runs on the host, outside the sandbox, with masen's terminal and environment. If it is not found:
+
+```
+masen: editor "hx" (from $EDITOR) not found: install it or set VISUAL or EDITOR
+```
+
+**The editing copy.** You never edit the profile itself. masen writes a copy (same file name, mode 0600) into a private 0700 folder under `$TMPDIR` (or `/tmp`, so one of them must be writable), and removes the folder when it exits.
+
+**After the editor.** If the editor exits with a non-zero status or is killed by a signal, nothing is saved and the exit code is 125:
+
+```
+masen: editor exited with status 1; /home/you/.config/masen/project-0123456789abcdef0123456789abcdef.yaml not changed
+```
+
+If you did not change the text, nothing is written and the exit code is 0 (the `no changes` line shown above).
+
+**Checks on save.** The text is saved as you typed it, valid or not, so it is never lost. Right after the save masen runs the checks the next run starts with: the profile format, `~user` paths, mount paths masen refuses, two entries for the same path once `~` and relative paths are expanded, `env` names masen sets itself, and the overlap of the project folder or an `rw` mount with the profile folder. The checks that depend on the host (missing paths, symlinks, sockets, devices, executables) are left to the run.
+
+If the text fails a check, masen prints the first error, ending in `; saved`, and exits 125. The profile holds your text, and the next run prints the same error without `; saved`:
+
+```
+masen: /home/you/.config/masen/project-0123456789abcdef0123456789abcdef.yaml: mounts: "~/x": unknown mount mode "bogus" (use hide, ro, overlay, rw or dev); saved
+```
+
+A text over 1 MiB is not saved. masen prints the size error and the path of the editing copy, which stays, and exits 125:
+
+```
+masen: /home/you/.config/masen/project-0123456789abcdef0123456789abcdef.yaml: the profile is larger than 1048576 bytes. Fix: shorten the profile to 1 MiB or less; not saved, your text is in /tmp/masen-edit-1234567890/project-0123456789abcdef0123456789abcdef.yaml
+```
+
+**Saving.** A text that passes the checks is saved with one line and exit code 0, and no warning or summary:
+
+```
+saved /home/you/.config/masen/project-0123456789abcdef0123456789abcdef.yaml
+```
+
+The profile is replaced and keeps its permissions. If the profile changed on the host while you were editing, masen does not overwrite it. It keeps your text and exits 125:
+
+```
+masen: /home/you/.config/masen/project-0123456789abcdef0123456789abcdef.yaml changed while you were editing; your text is in /tmp/masen-edit-1234567890/project-0123456789abcdef0123456789abcdef.yaml
+```
+
+Merge by hand, then remove that folder. This and a text over 1 MiB are the only cases where the editing folder stays (and after `kill -9`).
+
+**Conflict window.** The check for a change happens just before the new file is put in place. A change made by another program in that short moment can still be overwritten.
+
+If the profile is in place but masen could not open or sync its folder, the profile may be lost in a crash. masen prints the folder and the error, and exits 125; your text is not kept. If the text also fails a check, the usual `; saved` line follows it:
+
+```
+masen: /home/you/.config/masen: input/output error; /home/you/.config/masen/project-0123456789abcdef0123456789abcdef.yaml saved, but may not survive a crash
+```
+
+**Signals.** While the editor runs, Ctrl-C and Ctrl-\ belong to the editor. `SIGTERM` and `SIGHUP` are passed to the editor, and masen then aborts with `masen: received SIGTERM; <path> not changed`, exit 125. A save in progress is never interrupted.
+
+## Exit codes
+
+For both commands: 0 after a save, and 0 when there are no changes or you decline the unchanged template; 125 for everything else, including every refusal. See [exit-codes.md](exit-codes.md).
+
+## Inside the sandbox
+
+The profile folder is not in the sandbox unless you mount it, and then only `ro` or `overlay`. So `masen --edit` run inside the sandbox can't change your profiles: a save to a `ro` folder fails, and with `overlay` or no mount the profile stays in memory and is gone after the run. An import there fetches through masen's proxy and allowlist.
