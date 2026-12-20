@@ -264,7 +264,7 @@ func TestPrintDevColor(t *testing.T) {
 }
 
 // The note texts are literals, not the production constants, so the wording
-// the README quotes stays pinned.
+// that manual/mounts.md quotes stays pinned.
 const (
 	wantDevNote   = "dev: a mode does not limit a device; the program can read and write it as far as your permissions allow"
 	wantBlockNote = "a block device exposes the whole disk or partition"
