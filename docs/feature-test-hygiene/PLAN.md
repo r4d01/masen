@@ -35,7 +35,7 @@ Some tests still depend on the developer's machine. `TestRunStubsReturn125` can 
 - **Done when:** `make test` and `make build` pass on this host; `build` uses `CGO_ENABLED=0` and `-trimpath`.
 
 ### 03-comments
-- **Status:** to do
+- **Status:** done
 - **Goal:** fix the misleading comments in `control/wire.go`, `sandboxinit/sandboxinit.go`, `spec/check.go`, `spec/types.go` and `profile/import.go`.
 - **Touches:** those five files, comments only
 - **Depends on:** none
