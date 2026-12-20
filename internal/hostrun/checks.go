@@ -2,6 +2,7 @@ package hostrun
 
 import (
 	"path/filepath"
+	"slices"
 	"strings"
 
 	"github.com/r4d01/masen/internal/profile"
@@ -51,11 +52,12 @@ func checkExecutable(name, path, cwd string, rw []string) error {
 	return nil
 }
 
-// rwPaths returns the current folder and the source of every rw mount.
+// rwPaths returns the distinct sources of the rw mounts other than the
+// current folder, which the checks take as their own argument.
 func rwPaths(cwd string, s spec.Spec) []string {
-	out := []string{cwd}
+	var out []string
 	for _, m := range s.Mounts {
-		if m.Mode == spec.ModeRW {
+		if m.Mode == spec.ModeRW && m.Source != cwd && !slices.Contains(out, m.Source) {
 			out = append(out, m.Source)
 		}
 	}
