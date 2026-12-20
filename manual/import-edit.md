@@ -123,7 +123,7 @@ masen: /home/you/.config/masen/project-0123456789abcdef0123456789abcdef.yaml cha
 
 Merge by hand, then remove that folder. This and a text over 1 MiB are the only cases where the editing folder stays (and after `kill -9`).
 
-**Conflict window.** The check for a change happens just before the new file is put in place. A change made by another program in that short moment can still be overwritten.
+**Conflict window.** masen compares the profile with what you opened just before it writes the new text to a temporary file, syncs it and puts it in place. A change made by another program between that comparison and the moment the new file is in place is overwritten without a conflict.
 
 If the profile is in place but masen could not open or sync its folder, the profile may be lost in a crash. masen prints the folder and the error, and exits 125; your text is not kept. If the text also fails a check, the usual `; saved` line follows it:
 
