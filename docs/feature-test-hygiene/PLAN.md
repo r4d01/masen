@@ -19,7 +19,7 @@ Some tests still depend on the developer's machine. `TestRunStubsReturn125` can 
 ## Tasks
 
 ### 01-test-isolation
-- **Status:** to do
+- **Status:** done
 - **Goal:** tests no longer read the developer's profile or bind host port 3000; the fake runner closes `c.Files`.
 - **Touches:** cmd/masen/main_test.go, internal/hostrun/hostrun_test.go
 - **Depends on:** none
