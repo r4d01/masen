@@ -17,13 +17,20 @@ import (
 // Mounts keeps the order of the file. After validation, no mode is empty.
 type Mounts []spec.MountEntry
 
-// File holds the decoded YAML. The later spec.Prepare call checks the allow
-// entries, the ports and the env names.
+// Grants is what a sandbox gets from one source: the top level of the project
+// file or one profile. The later spec.Prepare call checks the allow entries,
+// the ports and the env names.
+type Grants struct {
+	Mounts Mounts   `yaml:"mounts"`
+	Ports  []string `yaml:"ports"`
+	Allow  []string `yaml:"allow"`
+	Env    []string `yaml:"env"`
+}
+
+// File holds the decoded YAML. Its Grants are the top level.
 type File struct {
-	Mounts      Mounts      `yaml:"mounts"`
-	Ports       []string    `yaml:"ports"`
-	Allow       []string    `yaml:"allow"`
-	Env         []string    `yaml:"env"`
+	Grants      `yaml:",inline"`
+	Profiles    Profiles    `yaml:"profiles"`
 	Entrypoints Entrypoints `yaml:"entrypoints"`
 }
 
@@ -60,9 +67,22 @@ func (m *Mounts) UnmarshalYAML(n *yaml.Node) error {
 	return nil
 }
 
-// validate checks each mount path and mode, and changes an empty mode to "ro".
+// validate checks the grants of the top level and of each profile.
 func (p *File) validate() error {
-	for i, m := range p.Mounts {
+	if err := p.Grants.validate(); err != nil {
+		return err
+	}
+	for i := range p.Profiles {
+		if err := p.Profiles[i].Grants.validate(); err != nil {
+			return fmt.Errorf("profile %q: %w", p.Profiles[i].Name, err)
+		}
+	}
+	return nil
+}
+
+// validate checks each mount path and mode, and changes an empty mode to "ro".
+func (g *Grants) validate() error {
+	for i, m := range g.Mounts {
 		if m.Path == "" || strings.ContainsRune(m.Path, 0) {
 			return fmt.Errorf("mounts: invalid path %q", m.Path)
 		}
@@ -70,7 +90,7 @@ func (p *File) validate() error {
 		if err != nil {
 			return fmt.Errorf("mounts: %q: %w", m.Path, err)
 		}
-		p.Mounts[i].Mode = mode
+		g.Mounts[i].Mode = mode
 	}
 	return nil
 }

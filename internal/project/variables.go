@@ -98,13 +98,14 @@ func expandProject(p *File, data []byte, v Variables) error {
 		return nil // nothing was decoded, so there are no variables
 	}
 	root := doc.Content[0]
-	mounts := mapValue(root, "mounts")
-	for i := range p.Mounts {
-		path, err := v.expand(p.Mounts[i].Path)
-		if err != nil {
-			return fmt.Errorf("line %d: %w", child(mounts, 2*i).Line, err)
+	if err := v.expandMounts(p.Mounts, mapValue(root, "mounts")); err != nil {
+		return err
+	}
+	profiles := mapValue(root, "profiles")
+	for i := range p.Profiles {
+		if err := v.expandMounts(p.Profiles[i].Mounts, mapValue(child(profiles, i), "mounts")); err != nil {
+			return err
 		}
-		p.Mounts[i].Path = path
 	}
 	eps := mapValue(root, "entrypoints")
 	for i := range p.Entrypoints {
@@ -116,6 +117,19 @@ func expandProject(p *File, data []byte, v Variables) error {
 			}
 			p.Entrypoints[i].Command[j] = w
 		}
+	}
+	return nil
+}
+
+// expandMounts expands the variables in the paths of mounts. node is the
+// mapping that the mounts came from.
+func (v Variables) expandMounts(mounts Mounts, node *yaml.Node) error {
+	for i := range mounts {
+		path, err := v.expand(mounts[i].Path)
+		if err != nil {
+			return fmt.Errorf("line %d: %w", child(node, 2*i).Line, err)
+		}
+		mounts[i].Path = path
 	}
 	return nil
 }
