@@ -247,8 +247,8 @@ func selfBinds(mounts []Mount) []Mount {
 }
 
 // missingHint tells how to fix a mount whose source is missing. The fix
-// depends on where the entry came from. Suggest a directory only when the
-// original path ends in a slash.
+// depends on where the entry came from. It suggests a directory only when
+// the path in the entry ends in a slash.
 func missingHint(e ResolvedMount) string {
 	create := "create it"
 	if strings.HasSuffix(e.Path, "/") {
