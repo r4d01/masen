@@ -154,13 +154,17 @@ func main(args []string, d deps) int {
 		}
 		return fail(err)
 	}
-	bwrapPath, err := d.lookupBwrap()
-	if err != nil {
-		return fail(err)
-	}
-	program, entrypoint, code := chooseProgram(opts, res, d)
-	if program == nil {
-		return code
+	var bwrapPath, entrypoint string
+	var program []string
+	if !opts.inspect {
+		if bwrapPath, err = d.lookupBwrap(); err != nil {
+			return fail(err)
+		}
+		var code int
+		program, entrypoint, code = chooseProgram(opts, res, d)
+		if program == nil {
+			return code
+		}
 	}
 	masen, err := d.executable()
 	if err != nil {
@@ -183,10 +187,16 @@ func main(args []string, d deps) int {
 	if err := profile.CheckOverlap(home, cwd, rw); err != nil {
 		return fail(err)
 	}
-	if err := checkExecutable("bwrap", bwrapPath, cwd, rw); err != nil {
+	if err := checkExecutable("masen", masen, cwd, rw); err != nil {
 		return fail(err)
 	}
-	if err := checkExecutable("masen", masen, cwd, rw); err != nil {
+	if opts.inspect {
+		color := summary.UseColor(d.stderrIsTerminal, d.getenv("NO_COLOR"))
+		summary.Print(d.stderr, summary.Info{ProfilePath: res.Path, ProfileFound: res.Found, ProjectDir: cwd, Spec: sp}, color)
+		summary.PrintPlan(d.stderr, entrypointItems(res.Profile.Entrypoints), sp.Ports, color)
+		return 0
+	}
+	if err := checkExecutable("bwrap", bwrapPath, cwd, rw); err != nil {
 		return fail(err)
 	}
 	if err := d.checkVersion(bwrapPath, bwrap.NeedsOverlay(sp)); err != nil {
@@ -204,7 +214,7 @@ func main(args []string, d deps) int {
 	}
 
 	color := summary.UseColor(d.stderrIsTerminal, d.getenv("NO_COLOR"))
-	summary.Print(d.stderr, summary.Info{ProfilePath: res.Path, ProfileFound: res.Found, Entrypoint: entrypoint, Spec: sp}, color)
+	summary.Print(d.stderr, summary.Info{ProfilePath: res.Path, ProfileFound: res.Found, Entrypoint: entrypoint, ProjectDir: cwd, Spec: sp}, color)
 
 	return d.run(runConfig{Bwrap: bwrapPath, Argv: argv, Files: files, Forward: fwd, Spec: sp, Color: color})
 }
@@ -223,6 +233,15 @@ func entrypointNames(eps []profile.Entrypoint) string {
 		names = append(names, summary.Escape(ep.Name))
 	}
 	return strings.Join(names, ", ")
+}
+
+// entrypointItems returns the names of the entrypoints.
+func entrypointItems(eps []profile.Entrypoint) []string {
+	names := make([]string, len(eps))
+	for i, ep := range eps {
+		names[i] = ep.Name
+	}
+	return names
 }
 
 // chooseProgram returns the command to run and the name of its entrypoint

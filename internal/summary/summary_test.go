@@ -71,7 +71,7 @@ func defaults() spec.Spec {
 }
 
 func TestPrintDefaults(t *testing.T) {
-	got := render(Info{ProfilePath: "/home/u/.config/masen/x.yaml", Spec: defaults()}, false)
+	got := render(Info{ProfilePath: "/home/u/.config/masen/x.yaml", ProjectDir: "/work", Spec: defaults()}, false)
 	want := Warning + `
 
 Profile: none for this folder, using the defaults; masen --import <file or URL> creates /home/u/.config/masen/x.yaml
@@ -89,6 +89,8 @@ Network:
   no hosts allowed
 Environment (names only):
   none
+
+Project rw  /work  no profile, defaults apply
 `
 	if got != want {
 		t.Fatalf("got:\n%s\nwant:\n%s", got, want)
@@ -364,5 +366,54 @@ func TestEntrypointLine(t *testing.T) {
 	}
 	if strings.Contains(render(Info{Spec: defaults()}, false), "Entrypoint:") {
 		t.Error("entrypoint line without an entrypoint")
+	}
+}
+
+func lastOf(out string) string {
+	lines := strings.Split(strings.TrimSuffix(out, "\n"), "\n")
+	return lines[len(lines)-1]
+}
+
+func TestLastLine(t *testing.T) {
+	sub := func(mode spec.Mode) spec.Spec {
+		s := defaults()
+		s.Mounts = append(s.Mounts, spec.Mount{Dest: "/work/sub", Source: "/work/sub", Mode: mode, Origin: spec.OriginProfile, Dir: true})
+		return s
+	}
+	for _, tc := range []struct {
+		name string
+		info Info
+		want string
+	}{
+		{"root, default", Info{ProjectDir: "/work", Spec: defaults()}, "Project rw  /work  no profile, defaults apply"},
+		{"subfolder mount", Info{ProjectDir: "/work/sub", ProfileFound: true, Spec: sub(spec.ModeRO)}, "Project ro  /work/sub  profile loaded"},
+		{"overlay", Info{ProjectDir: "/work/sub", ProfileFound: true, Spec: sub(spec.ModeOverlay)}, "Project overlay  /work/sub  profile loaded"},
+		{"entrypoint", Info{ProjectDir: "/work", ProfileFound: true, Entrypoint: "te\x1bst", Spec: defaults()}, `Project rw  /work  profile loaded  entrypoint te\x1bst`},
+		{"folder below the mount", Info{ProjectDir: "/work/deep/er", ProfileFound: true, Spec: defaults()}, "Project rw  /work/deep/er  profile loaded"},
+	} {
+		if got := lastOf(render(tc.info, false)); got != tc.want {
+			t.Errorf("%s: got %q, want %q", tc.name, got, tc.want)
+		}
+	}
+	if out := render(Info{ProjectDir: "/work", Spec: defaults()}, true); !strings.Contains(lastOf(out), "\x1b[") {
+		t.Errorf("colour missing in %q", lastOf(out))
+	}
+}
+
+func TestPrintPlan(t *testing.T) {
+	var b bytes.Buffer
+	ports := []spec.Port{{Addr: netip.MustParseAddr("127.0.0.1"), HostPort: 8080, SandboxPort: 3000}}
+	PrintPlan(&b, []string{"build", "te\x1bst"}, ports, false)
+	want := `Entrypoints: build, te\x1bst
+Planned port: 127.0.0.1:8080 -> sandbox 3000  default
+No ports opened. No program started.
+`
+	if b.String() != want {
+		t.Errorf("got:\n%s\nwant:\n%s", b.String(), want)
+	}
+	b.Reset()
+	PrintPlan(&b, nil, nil, false)
+	if !strings.HasPrefix(b.String(), "Entrypoints: none\nPlanned ports: none\n") {
+		t.Errorf("got %q", b.String())
 	}
 }

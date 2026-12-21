@@ -95,6 +95,7 @@ Answer `y` to keep it. The source can also be an `https://` URL. Then run it:
 masen                       # runs the only entrypoint; with several, shows a menu
 masen --entrypoint hello    # runs it by name
 masen --edit                # change this folder's profile
+masen --inspect             # show what a run gets, without a run
 ```
 
 `--edit` saves your text as you typed it and reports the first error the next run would give. Profiles are kept in `~/.config/masen/`, one per folder, outside the sandbox: the program cannot reach them unless you mount that folder.
