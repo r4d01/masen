@@ -44,9 +44,9 @@ An external review found a loss of data: `--edit` and `--import` delete an unrea
   - The README shows `masen --inspect --entrypoint hello` before `masen`, and says that `masen --inspect` lists all entrypoints. The manual quotes the new lines.
 
 ### 03-manual-fixes
-- **Status:** to do
+- **Status:** done
 - **Goal:** Correct the wrong text in the manual and the README, and rename the GitHub CLI entrypoint of the starter template.
-- **Touches:** README.md, manual/profiles.md, manual/import-edit.md, manual/recipes.md, manual/exit-codes.md, templates/starter.yaml.tmpl, internal/project/starter_template_test.go, e2e/import_test.go
+- **Touches:** README.md, manual/profiles.md, manual/import-edit.md, manual/recipes.md, manual/exit-codes.md, manual/mounts.md, manual/threat-model.md, templates/starter.yaml.tmpl, internal/project/starter_template_test.go, e2e/import_test.go
 - **Depends on:** 01-keep-draft, 02-inspect-scope
 - **Architecture:** Components (templates, README), Rules, Test commands
 - **Done when:**
