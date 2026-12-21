@@ -15,7 +15,7 @@ import (
 	"golang.org/x/sys/unix"
 	"golang.org/x/term"
 
-	"github.com/r4d01/masen/internal/profile"
+	"github.com/r4d01/masen/internal/project"
 	"github.com/r4d01/masen/internal/source"
 	"github.com/r4d01/masen/internal/summary"
 )
@@ -25,7 +25,7 @@ import (
 type session struct {
 	cfg  editConfig
 	env  editEnv
-	orig profile.Original
+	orig project.Original
 	sigs chan os.Signal
 
 	// imported is true when the text came from a template. Masen then asks
@@ -35,7 +35,7 @@ type session struct {
 
 // newSession catches the four signals until the caller calls the returned
 // stop. It never restores the signals and never ignores them.
-func newSession(cfg editConfig, env editEnv, orig profile.Original) (s *session, stop func()) {
+func newSession(cfg editConfig, env editEnv, orig project.Original) (s *session, stop func()) {
 	s = &session{cfg: cfg, env: env, orig: orig, sigs: make(chan os.Signal, 8)}
 	env.notify(s.sigs, syscall.SIGINT, syscall.SIGQUIT, syscall.SIGTERM, syscall.SIGHUP)
 	return s, func() { env.stopNotify(s.sigs) }
@@ -85,20 +85,20 @@ func yes(line string) bool {
 	return strings.EqualFold(a, "y") || strings.EqualFold(a, "yes")
 }
 
-// edit makes the editing copy of the profile, runs the editor on it one time
+// edit makes the editing copy of the project file, runs the editor on it one time
 // and saves the text as it is, valid or not. It returns the exit code of
 // masen.
 func (s *session) edit(initial []byte) int {
 	dir, err := os.MkdirTemp("", "masen-edit-")
 	if err != nil {
-		return failf(s.env.stderr, "cannot create the editing folder: %s", summary.Escape(err.Error()))
+		return failf(s.env.stderr, "cannot create the editing directory: %s", summary.Escape(err.Error()))
 	}
 	keep := false
 
 	// This defer is after the stop of the signals that the caller registered, so
-	// it runs first. The signals stay caught until the folder is gone. Nothing
+	// it runs first. The signals stay caught until the directory is gone. Nothing
 	// between MkdirTemp and here can return or panic. Keep it that way, or the
-	// folder stays on the disk.
+	// directory stays on the disk.
 	defer func() {
 		if !keep {
 			os.RemoveAll(dir)
@@ -120,14 +120,14 @@ func (s *session) edit(initial []byte) int {
 	if err != nil {
 		return failf(s.env.stderr, "%s; %s not changed", summary.Escape(err.Error()), summary.Escape(s.orig.Path))
 	}
-	if err := profile.CheckSize(data); err != nil {
+	if err := project.CheckSize(data); err != nil {
 		keep = true
 		return failf(s.env.stderr, "%s: %s; not saved, your text is in %s", summary.Escape(s.orig.Path), summary.Escape(err.Error()), summary.Escape(copyPath))
 	}
 	if bytes.Equal(data, initial) {
 		accept := false
 		if s.imported {
-			line, sig := s.askLine("Imported profile has not been modified. Do you want to use it anyway? [y/N] ")
+			line, sig := s.askLine("Imported project file has not been modified. Do you want to use it anyway? [y/N] ")
 			if sig != nil {
 				return s.abort(sig)
 			}
@@ -177,7 +177,7 @@ func (s *session) runEditor(copyPath string) int {
 	return 0
 }
 
-// save writes the text to the profile, valid or not. Then it reports the
+// save writes the text to the project file, valid or not. Then it reports the
 // first error that the next run reports, with exit code 125. A signal does
 // not stop it after it starts. kept is true when the editing copy must stay,
 // because it holds the only copy of the text of the user.
@@ -186,12 +186,12 @@ func (s *session) save(data []byte, copyPath string) (code int, kept bool) {
 		return s.abort(sig), false
 	}
 	err := s.env.save(s.cfg.Home, s.orig, data)
-	var conflict *profile.Conflict
-	var syncErr *profile.SyncError
+	var conflict *project.Conflict
+	var syncErr *project.SyncError
 	switch {
 	case err == nil:
 	case errors.As(err, &syncErr):
-		// The new profile is in place. Report the sync error, then the first check
+		// The new project file is in place. Report the sync error, then the first check
 		// error, if there is one, so that the user sees both.
 		code := failf(s.env.stderr, "%s; %s saved, but may not survive a crash", summary.Escape(syncErr.Error()), summary.Escape(s.orig.Path))
 		if err := s.checkText(data); err != nil {
@@ -212,11 +212,11 @@ func (s *session) save(data []byte, copyPath string) (code int, kept bool) {
 
 // checkText returns the first error in the text.
 func (s *session) checkText(data []byte) error {
-	p, err := profile.Parse(data, hostVariables(s.cfg.Cwd, s.env.getenv))
+	p, err := project.Parse(data, hostVariables(s.cfg.Cwd, s.env.getenv))
 	if err != nil {
 		return err
 	}
-	_, err = prepareProfile(p, s.cfg.Home, s.cfg.Cwd)
+	_, err = prepareProject(p, s.cfg.Home, s.cfg.Cwd)
 	return err
 }
 
@@ -231,7 +231,7 @@ type editEnv struct {
 	notify                func(chan<- os.Signal, ...os.Signal)
 	stopNotify            func(chan<- os.Signal)
 	readSource            func(src string) ([]byte, error)
-	save                  func(home string, orig profile.Original, data []byte) error
+	save                  func(home string, orig project.Original, data []byte) error
 }
 
 // defaultEditEnv is the environment of the real process.
@@ -243,7 +243,7 @@ func defaultEditEnv() editEnv {
 		notify:     signal.Notify,
 		stopNotify: signal.Stop,
 		readSource: source.Reader{}.Read,
-		save:       profile.Save,
+		save:       project.Save,
 	}
 }
 

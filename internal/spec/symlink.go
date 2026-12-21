@@ -105,10 +105,10 @@ func checkLinks(entry, dest string, links []link, roots []string) error {
 		for _, r := range roots {
 			switch {
 			case l.lit != "" && (inside(l.lit, r) || inside(l.phys, r)):
-				return fmt.Errorf("%s: %s is a symlink to %s inside the writable folder %s; "+
+				return fmt.Errorf("%s: %s is a symlink to %s inside the writable directory %s; "+
 					"remove the symlink or mount the target path directly", entry, l.lit, l.target, r)
 			case l.lit == "" && inside(l.phys, r):
-				return fmt.Errorf("%s: %s (reached through %s) is a symlink to %s inside the writable folder %s; "+
+				return fmt.Errorf("%s: %s (reached through %s) is a symlink to %s inside the writable directory %s; "+
 					"remove the symlink or mount the target path directly", entry, l.phys, dest, l.target, r)
 			}
 		}

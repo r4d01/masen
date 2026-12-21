@@ -73,7 +73,7 @@ func Args(s spec.Spec, cwd string, program []string) ([]string, []*os.File, erro
 }
 
 // builder collects the arguments, the data files that they name and the
-// folders that masen remounts read-only at the end.
+// directories that masen remounts read-only at the end.
 type builder struct {
 	home    string
 	argv    []string
@@ -154,7 +154,7 @@ func (b *builder) mount(m spec.Mount) error {
 func depth(p string) int { return strings.Count(path.Clean(p), "/") }
 
 // openOverlayFile opens a host file for an overlay mount in the same way as
-// masen opens profiles: it does not follow a symlink, it does not block on a
+// masen opens project files: it does not follow a symlink, it does not block on a
 // FIFO and it does not become the controlling terminal. It refuses, unread, a
 // source that is not a regular file when masen opens it (spec checked it
 // earlier). It makes the descriptor blocking again before it goes to

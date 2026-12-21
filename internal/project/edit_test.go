@@ -1,4 +1,4 @@
-package profile
+package project
 
 import (
 	"errors"
@@ -30,7 +30,7 @@ func TestParse(t *testing.T) {
 		t.Errorf("got %+v, %v", p, err)
 	}
 	_, err = Parse([]byte("# "+strings.Repeat("x", maxSize-1)), Variables{})
-	if err == nil || !strings.Contains(err.Error(), "larger than 1048576 bytes") || !strings.Contains(err.Error(), "shorten the profile to 1 MiB or less") {
+	if err == nil || !strings.Contains(err.Error(), "larger than 1048576 bytes") || !strings.Contains(err.Error(), "shorten the project file to 1 MiB or less") {
 		t.Errorf("over 1 MiB: %v", err)
 	}
 	if _, err := Parse([]byte("# "+strings.Repeat("x", maxSize-2)), Variables{}); err != nil {
@@ -96,20 +96,20 @@ func TestReadForEditFIFO(t *testing.T) {
 	case err := <-done:
 		wantRefusal(t, err, p, "not a regular file")
 	case <-time.After(5 * time.Second):
-		t.Fatal("ReadForEdit did not return: the profile was opened")
+		t.Fatal("ReadForEdit did not return: the project file was opened")
 	}
 }
 
 func TestReadForEditResults(t *testing.T) {
 	home, dir := setup(t)
-	// An invalid profile is returned with its bytes.
+	// An invalid project file is returned with its bytes.
 	p := filepath.Join(dir, FileName("/x"))
 	write(t, p, "mount: nonsense\n", 0o640)
 	o, err := ReadForEdit(home, "/x")
 	if err != nil || !o.Exists || o.Path != p || string(o.Data) != "mount: nonsense\n" || o.ino == 0 {
 		t.Errorf("got %+v, %v", o, err)
 	}
-	// A missing profile.
+	// A missing project file.
 	os.Remove(p)
 	o, err = ReadForEdit(home, "/x")
 	if err != nil || o.Exists || o.Data != nil || o.Path != p {
@@ -120,7 +120,7 @@ func TestReadForEditResults(t *testing.T) {
 	os.Chmod(bare, 0o755)
 	o, err = ReadForEdit(bare, "/x")
 	if err != nil || o.Exists {
-		t.Errorf("no folders: %+v, %v", o, err)
+		t.Errorf("no directories: %+v, %v", o, err)
 	}
 }
 
@@ -157,7 +157,7 @@ func perm(t *testing.T, p string) (os.FileMode, uint64) {
 	return os.FileMode(st.Mode & 0o777), uint64(st.Nlink)
 }
 
-func TestSaveNewCreatesFolders(t *testing.T) {
+func TestSaveNewCreatesDirs(t *testing.T) {
 	for _, umask := range []int{0o022, 0o002} {
 		setUmask(t, umask)
 		home := t.TempDir()
@@ -176,20 +176,20 @@ func TestSaveNewCreatesFolders(t *testing.T) {
 		}
 		p := filepath.Join(home, ".config", "masen", FileName("/x"))
 		if m, n := perm(t, p); m != 0o600 || n != 1 {
-			t.Errorf("umask %o: profile mode %o links %d", umask, m, n)
+			t.Errorf("umask %o: project file mode %o links %d", umask, m, n)
 		}
 		if got := listing(t, filepath.Dir(p)); len(got) != 1 || got[0] != FileName("/x") {
-			t.Errorf("folder: %v", got)
+			t.Errorf("directory: %v", got)
 		}
 		r, err := Load(home, "/x", Host{})
-		if err != nil || len(r.Profile.Allow) != 1 {
+		if err != nil || len(r.File.Allow) != 1 {
 			t.Errorf("Load after Save: %+v, %v", r, err)
 		}
 	}
 }
 
-func TestSaveKeepsExistingFolders(t *testing.T) {
-	home, dir := setup(t) // folders are 0755
+func TestSaveKeepsExistingDirs(t *testing.T) {
+	home, dir := setup(t) // directories are 0755
 	o, _ := ReadForEdit(home, "/x")
 	if err := Save(home, o, []byte("env: [X]\n")); err != nil {
 		t.Fatal(err)
@@ -298,7 +298,7 @@ func TestSaveConflicts(t *testing.T) {
 			t.Errorf("overwrote or left over: %q %v", b, listing(t, dir))
 		}
 	})
-	t.Run("created after the checks, no folders of ours to remove", func(t *testing.T) {
+	t.Run("created after the checks, no directories of ours to remove", func(t *testing.T) {
 		home := t.TempDir()
 		os.Chmod(home, 0o755)
 		o, _ := ReadForEdit(home, "/x")
@@ -307,8 +307,8 @@ func TestSaveConflicts(t *testing.T) {
 		if !errors.As(err, &c) {
 			t.Fatalf("got %v", err)
 		}
-		// This call created the folders, but a profile is now in them. Remove leaves
-		// the folders and the other file.
+		// This call created the directories, but a project file is now in them. Remove leaves
+		// the directories and the other file.
 		if b, _ := os.ReadFile(p); string(b) != "env: [B]\n" {
 			t.Errorf("other file touched: %q", b)
 		}
@@ -337,7 +337,7 @@ func TestSaveRefusals(t *testing.T) {
 			t.Errorf("created: %v", got)
 		}
 	})
-	t.Run("group-writable folder after creation", func(t *testing.T) {
+	t.Run("group-writable directory after creation", func(t *testing.T) {
 		home, dir := setup(t)
 		o, _ := ReadForEdit(home, "/x")
 		os.Chmod(dir, 0o775)
@@ -413,7 +413,7 @@ func TestSaveSymlinkAfterChecks(t *testing.T) {
 
 func TestSaveFailureLeavesNothing(t *testing.T) {
 	// The checks pass but the call cannot create the temporary file. The call
-	// removes the folders that it made.
+	// removes the directories that it made.
 	home := t.TempDir()
 	os.Chmod(home, 0o755)
 	o, _ := ReadForEdit(home, "/x")
@@ -426,7 +426,7 @@ func TestSaveFailureLeavesNothing(t *testing.T) {
 		t.Fatal("accepted")
 	}
 	os.Chmod(dir, 0o700)
-	// This call made both folders, so it removed both.
+	// This call made both directories, so it removed both.
 	if got := listing(t, filepath.Join(home, ".config")); len(got) != 0 {
 		t.Errorf("left over in ~/.config: %v", got)
 	}
@@ -439,7 +439,7 @@ func saveHook(home string, o Original, data []byte, afterChecks func()) error {
 	return save(home, o, data, os.Geteuid(), afterChecks, syncDir)
 }
 
-func TestSaveSyncErrorKeepsProfile(t *testing.T) {
+func TestSaveSyncErrorKeepsProject(t *testing.T) {
 	for _, existing := range []bool{true, false} {
 		home, dir := setup(t)
 		p := filepath.Join(dir, FileName("/x"))
@@ -454,7 +454,7 @@ func TestSaveSyncErrorKeepsProfile(t *testing.T) {
 			t.Fatalf("existing=%v: got %v", existing, err)
 		}
 		if b, _ := os.ReadFile(p); string(b) != "env: [C]\n" {
-			t.Errorf("existing=%v: profile %q", existing, b)
+			t.Errorf("existing=%v: project file %q", existing, b)
 		}
 		if got := listing(t, dir); len(got) != 1 {
 			t.Errorf("existing=%v left over: %v", existing, got)
@@ -462,7 +462,7 @@ func TestSaveSyncErrorKeepsProfile(t *testing.T) {
 	}
 }
 
-func TestSaveSyncErrorKeepsNewFolders(t *testing.T) {
+func TestSaveSyncErrorKeepsNewDirs(t *testing.T) {
 	home := t.TempDir()
 	os.Chmod(home, 0o755)
 	o, _ := ReadForEdit(home, "/x")
@@ -472,11 +472,11 @@ func TestSaveSyncErrorKeepsNewFolders(t *testing.T) {
 		t.Fatalf("got %v", err)
 	}
 	if _, err := os.Stat(filepath.Join(home, ".config", "masen", FileName("/x"))); err != nil {
-		t.Errorf("profile missing: %v", err)
+		t.Errorf("project file missing: %v", err)
 	}
 }
 
-func TestSaveFailureBeforePublishingKeepsProfile(t *testing.T) {
+func TestSaveFailureBeforePublishingKeepsProject(t *testing.T) {
 	if os.Geteuid() == 0 {
 		t.Skip("root ignores directory permissions")
 	}
@@ -491,6 +491,6 @@ func TestSaveFailureBeforePublishingKeepsProfile(t *testing.T) {
 		t.Fatalf("got %v", err)
 	}
 	if b, _ := os.ReadFile(p); string(b) != "env: [A]\n" || len(listing(t, dir)) != 1 {
-		t.Errorf("profile %q, files %v", b, listing(t, dir))
+		t.Errorf("project file %q, files %v", b, listing(t, dir))
 	}
 }

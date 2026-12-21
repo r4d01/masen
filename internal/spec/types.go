@@ -1,14 +1,14 @@
-// Package spec turns profile data, --mount entries, the current folder and
+// Package spec turns project file data, --mount entries, the working directory and
 // the host environment into an ordered, checked Spec. It is pure logic. It only
 // reads the host file system (Lstat, Readlink, EvalSymlinks, Glob) and imports
 // only the standard library.
 //
-// Prepare checks the profile values one time and keeps the parsed result. Build
+// PrepareSources checks the project file values one time and keeps the parsed result. Build
 // takes that result, the --mount and --port entries and the environment.
 //
 // The private /tmp and /run, the minimal /dev and the new /proc are fixed parts
-// of the sandbox. They do not appear in Spec.Mounts. The default home folder
-// appears as a "hide" folder mount at $HOME, so replacing it is the same as
+// of the sandbox. They do not appear in Spec.Mounts. The default home directory
+// appears as a "hide" directory mount at $HOME, so replacing it is the same as
 // replacing any other default.
 package spec
 
@@ -41,30 +41,48 @@ func ParseMode(s string) (Mode, error) {
 // host or in an overlay layer.
 func (m Mode) writable() bool { return m == ModeRW || m == ModeOverlay }
 
-// Origin tells where a mount comes from.
-type Origin int
+// Origin tells which source a grant comes from. The zero value is the default
+// of masen.
+type Origin struct {
+	kind    originKind
+	profile string // the name of the profile, for a profile origin
+}
 
-// The origins of a mount.
+type originKind int
+
 const (
-	OriginDefault Origin = iota
-	OriginProfile
-	OriginCLI
+	kindDefault originKind = iota
+	kindTopLevel
+	kindProfile
+	kindCLI
 )
 
+// The origins that need no name.
+var (
+	OriginDefault = Origin{}
+	OriginProject = Origin{kind: kindTopLevel} // the top level of the project file
+	OriginCLI     = Origin{kind: kindCLI}
+)
+
+// ProfileOrigin is the origin of the grants of the profile with this name.
+func ProfileOrigin(name string) Origin { return Origin{kind: kindProfile, profile: name} }
+
 func (o Origin) String() string {
-	switch o {
-	case OriginDefault:
+	switch o.kind {
+	case kindDefault:
 		return "default"
-	case OriginProfile:
-		return "profile"
-	case OriginCLI:
+	case kindTopLevel:
+		return "top level"
+	case kindProfile:
+		return "profile " + o.profile
+	case kindCLI:
 		return "command line"
 	}
 	return "unknown"
 }
 
 // MountEntry is one configured mount, before resolution. Only the Input list
-// that holds it shows if it came from the profile or from the command line. The
+// that holds it shows which source it came from. The
 // resolved Mount records this as Origin.
 type MountEntry struct {
 	Path string
@@ -73,7 +91,7 @@ type MountEntry struct {
 
 // Input is everything that Build needs.
 type Input struct {
-	Profile  Prepared     // the profile values, from Prepare
+	Prepared Prepared     // the project file values, from PrepareSources
 	CLI      []MountEntry // --mount entries
 	CLIPorts []string     // --port entries
 	Env      []string     // host environment, KEY=VALUE
@@ -89,7 +107,7 @@ type Mount struct {
 	Mode   Mode
 	Origin Origin
 
-	Dir       bool   // the source is a folder
+	Dir       bool   // the source is a directory
 	Symlink   string // if set, recreate Dest as a symlink to this target (default /bin and similar)
 	Socket    bool   // the source is a Unix socket
 	Device    bool   // the source is a device node (mode dev)
@@ -100,17 +118,26 @@ type Mount struct {
 	Generated bool   // masen generates the content (/etc/ssh/ssh_config); Source is the file of the host
 }
 
-// EnvVar is one variable of the sandbox's environment.
+// EnvName is an env name that a source lists.
+type EnvName struct {
+	Name   string
+	Origin Origin
+}
+
+// EnvVar is one variable of the sandbox's environment. Origin is the source
+// that lists the name; it is the default for a variable that masen sets or
+// passes on its own.
 type EnvVar struct {
 	Name, Value string
+	Origin      Origin
 }
 
 // Spec is the checked result of Build.
 type Spec struct {
 	Home   string
-	Mounts []Mount  // in order: parents before children
-	Ports  []Port   // profile entries in file order, then --port entries
-	Env    []EnvVar // sorted by name
-	Unset  []string // profile env names that are not set on the host
+	Mounts []Mount   // in order: parents before children
+	Ports  []Port    // project file entries in file order, then --port entries
+	Env    []EnvVar  // sorted by name
+	Unset  []EnvName // listed env names that are not set on the host
 	Allow  AllowList
 }

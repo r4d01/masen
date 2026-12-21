@@ -87,21 +87,21 @@ func TestDefaultHomeIsWritableTmpfs(t *testing.T) {
 
 func TestReplacedHome(t *testing.T) {
 	s := spec.Spec{Home: "/home/u", Mounts: []spec.Mount{
-		{Dest: "/home/u", Source: "/home/u", Mode: spec.ModeRO, Dir: true, Origin: spec.OriginProfile, Replaced: true},
+		{Dest: "/home/u", Source: "/home/u", Mode: spec.ModeRO, Dir: true, Origin: spec.OriginProject, Replaced: true},
 	}}
 	argv, _ := args(t, s)
 	if !has(argv, "--ro-bind", "/home/u", "/home/u") || has(argv, "--tmpfs", "/home/u") {
 		t.Fatalf("argv = %q", argv)
 	}
-	// A hidden home from the profile (not the default) is hidden and read-only.
-	s.Mounts[0] = spec.Mount{Dest: "/home/u", Mode: spec.ModeHide, Dir: true, Origin: spec.OriginProfile, Replaced: true}
+	// A hidden home from the project file (not the default) is hidden and read-only.
+	s.Mounts[0] = spec.Mount{Dest: "/home/u", Mode: spec.ModeHide, Dir: true, Origin: spec.OriginProject, Replaced: true}
 	argv, _ = args(t, s)
 	if !has(argv, "--remount-ro", "/home/u") {
 		t.Fatalf("argv = %q", argv)
 	}
 }
 
-func TestFolderModes(t *testing.T) {
+func TestDirModes(t *testing.T) {
 	s := spec.Spec{Mounts: []spec.Mount{
 		{Dest: "/a", Source: "/ha", Mode: spec.ModeRO, Dir: true},
 		{Dest: "/b", Source: "/hb", Mode: spec.ModeRW, Dir: true},
@@ -317,11 +317,11 @@ func TestDevBind(t *testing.T) {
 	}
 }
 
-func TestDevBelowFolderLeavesFolderUnchanged(t *testing.T) {
+func TestDevBelowDirLeavesDirUnchanged(t *testing.T) {
 	for _, mode := range []spec.Mode{spec.ModeHide, spec.ModeRO} {
-		folder := spec.Mount{Dest: "/a", Source: "/ha", Mode: mode, Dir: true}
-		without, _ := args(t, spec.Spec{Mounts: []spec.Mount{folder}})
-		with, _ := args(t, spec.Spec{Mounts: []spec.Mount{folder,
+		directory := spec.Mount{Dest: "/a", Source: "/ha", Mode: mode, Dir: true}
+		without, _ := args(t, spec.Spec{Mounts: []spec.Mount{directory}})
+		with, _ := args(t, spec.Spec{Mounts: []spec.Mount{directory,
 			{Dest: "/a/tty0", Source: "/dev/tty0", Mode: spec.ModeDev, Device: true}}})
 		if !has(with, "--dev-bind", "/dev/tty0", "/a/tty0") {
 			t.Errorf("%s: missing --dev-bind: %q", mode, with)
@@ -335,7 +335,7 @@ func TestDevBelowFolderLeavesFolderUnchanged(t *testing.T) {
 			rest = append(rest, with[i])
 		}
 		if !reflect.DeepEqual(rest, without) {
-			t.Errorf("%s: folder arguments changed:\n got %q\nwant %q", mode, rest, without)
+			t.Errorf("%s: directory arguments changed:\n got %q\nwant %q", mode, rest, without)
 		}
 		if mode == spec.ModeHide && !has(with, "--remount-ro", "/a") {
 			t.Errorf("hide: --remount-ro /a missing: %q", with)

@@ -59,21 +59,21 @@ func CheckEnvName(name string) error {
 	return nil
 }
 
-// checkReservedEnv refuses profile env names that masen sets itself.
-func checkReservedEnv(keys []string, home string) error {
+// checkReservedEnv refuses project file env names that masen sets itself.
+func checkReservedEnv(keys []EnvName, home string) error {
 	masen := map[string]bool{}
 	for _, v := range masenEnv(home) {
 		masen[v.Name] = true
 	}
 	for _, k := range keys {
-		if masen[k] {
-			return fmt.Errorf("env name %q is set by masen itself and can't be listed in the profile", k)
+		if masen[k.Name] {
+			return fmt.Errorf("env name %q is set by masen itself and can't be listed in the project file", k.Name)
 		}
 	}
 	return nil
 }
 
-func buildEnv(env, keys []string, home string) (vars []EnvVar, unset []string, err error) {
+func buildEnv(env []string, keys []EnvName, home string) (vars []EnvVar, unset []EnvName, err error) {
 	masen := masenEnv(home)
 	seen := map[string]bool{}
 	for _, v := range masen {
@@ -92,14 +92,23 @@ func buildEnv(env, keys []string, home string) (vars []EnvVar, unset []string, e
 		vars = append(vars, EnvVar{Name: k, Value: val})
 	}
 	for _, k := range keys {
-		if done[k] || seen[k] {
+		if done[k.Name] || seen[k.Name] {
 			continue
 		}
-		seen[k] = true
-		if val, ok := lookupEnv(env, k); ok {
-			vars = append(vars, EnvVar{Name: k, Value: val})
+		seen[k.Name] = true
+		if val, ok := lookupEnv(env, k.Name); ok {
+			vars = append(vars, EnvVar{Name: k.Name, Value: val})
 		} else {
 			unset = append(unset, k)
+		}
+	}
+	listed := map[string]Origin{}
+	for _, k := range keys {
+		listed[k.Name] = k.Origin
+	}
+	for i := range vars {
+		if o, ok := listed[vars[i].Name]; ok {
+			vars[i].Origin = o
 		}
 	}
 	sort.SliceStable(vars, func(i, j int) bool { return vars[i].Name < vars[j].Name })

@@ -76,7 +76,7 @@ func TestAllowMatch(t *testing.T) {
 }
 
 func TestParseAllowListRejectsBadEntry(t *testing.T) {
-	if _, err := parseAllowList([]string{"ok", "bad:0"}); err == nil {
+	if _, err := parseAllowList([]Source{{Allow: []string{"ok", "bad:0"}}}); err == nil {
 		t.Error("bad entry accepted")
 	}
 }

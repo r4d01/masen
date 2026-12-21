@@ -71,7 +71,7 @@ func TestParsePort(t *testing.T) {
 func TestPortsOrderAndDuplicates(t *testing.T) {
 	f := newFixture(t)
 	in := f.input()
-	in.Profile = mustPrepare(t, "/home/u", "/home/u/proj", nil, []string{"3000", "8080:3000"}, nil, nil)
+	in.Prepared = mustPrepare(t, "/home/u", "/home/u/proj", nil, []string{"3000", "8080:3000"}, nil, nil)
 	in.CLIPorts = []string{"0.0.0.0:9000:9000"}
 	s, err := Build(in)
 	if err != nil {
@@ -81,27 +81,27 @@ func TestPortsOrderAndDuplicates(t *testing.T) {
 	for _, p := range s.Ports {
 		got = append(got, p.Entry+"/"+p.Origin.String())
 	}
-	want := []string{"3000/profile", "8080:3000/profile", "0.0.0.0:9000:9000/command line"}
+	want := []string{"3000/top level", "8080:3000/top level", "0.0.0.0:9000:9000/command line"}
 	if !slices.Equal(got, want) {
 		t.Errorf("ports %v, want %v", got, want)
 	}
 
-	dup := `port "127.0.0.1:3000:3000" (profile) and "0.0.0.0:3000:3000" (command line) both use host port 3000; remove one or choose another host port`
+	dup := `port "127.0.0.1:3000:3000" (top level) and "0.0.0.0:3000:3000" (command line) both use host port 3000 with different values; remove one or choose another host port`
 	cases := []struct {
 		name         string
-		profile, cli []string
+		project, cli []string
 		want         string
 	}{
-		{"profile and cli", []string{"127.0.0.1:3000:3000"}, []string{"0.0.0.0:3000:3000"}, dup},
-		{"profile twice", []string{"3000", "3000:4000"}, nil, `port "3000" (profile) and "3000:4000" (profile) both use host port 3000; remove one or choose another host port`},
-		{"cli twice", nil, []string{"3000", "[::1]:3000:5000"}, `port "3000" (command line) and "[::1]:3000:5000" (command line) both use host port 3000; remove one or choose another host port`},
+		{"project file and cli", []string{"127.0.0.1:3000:3000"}, []string{"0.0.0.0:3000:3000"}, dup},
+		{"project file twice", []string{"3000", "3000:4000"}, nil, `port "3000" (top level) and "3000:4000" (top level) both use host port 3000 with different values; remove one or choose another host port`},
+		{"cli twice", nil, []string{"3000", "[::1]:3000:5000"}, `port "3000" (command line) and "[::1]:3000:5000" (command line) both use host port 3000 with different values; remove one or choose another host port`},
 		{"bad entry", []string{"abc"}, nil, `port "abc": "abc" is not a port number` + forms},
 	}
 	for _, c := range cases {
 		in := f.input()
-		p, err := Prepare(nil, c.profile, nil, nil, "/home/u", "/home/u/proj")
+		p, err := prepareTop(nil, c.project, nil, nil, "/home/u", "/home/u/proj")
 		if err == nil {
-			in.Profile, in.CLIPorts = p, c.cli
+			in.Prepared, in.CLIPorts = p, c.cli
 			_, err = Build(in)
 		}
 		if err == nil || err.Error() != c.want {
@@ -113,7 +113,7 @@ func TestPortsOrderAndDuplicates(t *testing.T) {
 		t.Error(err)
 	}
 	if err := preparePorts([]string{"127.0.0.1:3000:3000", "3000:4000"}); err == nil ||
-		err.Error() != `port "127.0.0.1:3000:3000" (profile) and "3000:4000" (profile) both use host port 3000; remove one or choose another host port` {
+		err.Error() != `port "127.0.0.1:3000:3000" (top level) and "3000:4000" (top level) both use host port 3000 with different values; remove one or choose another host port` {
 		t.Errorf("Prepare duplicate: %v", err)
 	}
 	for _, e := range []string{"::3000", "127.0.0.1]:8080:3000", "[[::1]:8080:3000", "127.0.0.1:3000", "[::1]:3000"} {
@@ -127,14 +127,29 @@ func TestPortsOrderAndDuplicates(t *testing.T) {
 }
 
 func preparePorts(ports []string) error {
-	_, err := Prepare(nil, ports, nil, nil, "/home/u", "/home/u/proj")
+	_, err := prepareTop(nil, ports, nil, nil, "/home/u", "/home/u/proj")
 	return err
 }
 
-// A profile entry 8080:3000 and the command line entry 3000 use different host ports.
-func TestPortsProfileAndFlagCombine(t *testing.T) {
-	ports, err := appendPorts([]Port{{Entry: "8080:3000", HostPort: 8080, SandboxPort: 3000, Origin: OriginProfile}}, []string{"3000"}, OriginCLI)
+// A project file entry 8080:3000 and the command line entry 3000 use different host ports.
+func TestPortsProjectAndFlagCombine(t *testing.T) {
+	ports, err := appendPorts([]Port{{Entry: "8080:3000", HostPort: 8080, SandboxPort: 3000, Origin: OriginProject}}, []string{"3000"}, OriginCLI)
 	if err != nil || len(ports) != 2 || ports[1].HostPort != 3000 {
 		t.Fatalf("ports = %+v, error = %v", ports, err)
+	}
+}
+
+// A --port that equals a project file entry merges with it.
+func TestPortsIdenticalFlagMerges(t *testing.T) {
+	f := newFixture(t)
+	in := f.input()
+	in.Prepared = mustPrepare(t, "/home/u", "/home/u/proj", nil, []string{"3000"}, nil, nil)
+	in.CLIPorts = []string{"127.0.0.1:3000:3000"}
+	s, err := Build(in)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(s.Ports) != 1 || s.Ports[0].Origin != OriginProject {
+		t.Errorf("ports %+v, want one port from the top level", s.Ports)
 	}
 }

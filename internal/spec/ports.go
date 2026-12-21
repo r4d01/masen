@@ -26,7 +26,7 @@ type Port struct {
 // programs on the host can connect.
 func (p Port) Loopback() bool { return p.Addr.Unmap().IsLoopback() }
 
-// ParsePort parses one profile or --port entry: PORT, HOSTPORT:PORT or
+// ParsePort parses one project file or --port entry: PORT, HOSTPORT:PORT or
 // ADDRESS:HOSTPORT:PORT. It does no I/O. The caller sets the Origin.
 func ParsePort(entry string) (Port, error) {
 	addrText, hostText, portText, ok := splitPort(entry)
@@ -129,7 +129,9 @@ func checkSandboxPort(entry string, port uint16) error {
 }
 
 // appendPorts parses the entries and adds them to out, which holds the ports
-// parsed before. It refuses an entry with the same host port as an earlier entry.
+// parsed before. An entry with the same host port and the same values as an
+// earlier entry merges with it; the earlier entry stays. With different values
+// it is an error that names the origin of both entries.
 func appendPorts(out []Port, entries []string, origin Origin) ([]Port, error) {
 	first := map[uint16]Port{}
 	for _, p := range out {
@@ -142,8 +144,11 @@ func appendPorts(out []Port, entries []string, origin Origin) ([]Port, error) {
 		}
 		p.Origin = origin
 		if prev, dup := first[p.HostPort]; dup {
-			return nil, fmt.Errorf("port %q (%s) and %q (%s) both use host port %d; remove one or choose another host port",
-				prev.Entry, prev.Origin, p.Entry, p.Origin, p.HostPort)
+			if prev.Addr != p.Addr || prev.SandboxPort != p.SandboxPort {
+				return nil, fmt.Errorf("port %q (%s) and %q (%s) both use host port %d with different values; remove one or choose another host port",
+					prev.Entry, prev.Origin, p.Entry, p.Origin, p.HostPort)
+			}
+			continue
 		}
 		first[p.HostPort] = p
 		out = append(out, p)

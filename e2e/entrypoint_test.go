@@ -17,13 +17,13 @@ import (
 
 func TestEntrypoint(t *testing.T) {
 	e := newEnv(t)
-	e.writeProfile(t, "entrypoints:\n  - name: hello\n    command: [sh, -c, 'echo hi $0', there]\n  - name: other\n    command: ['true']\n")
+	e.writeProject(t, "entrypoints:\n  - name: hello\n    command: [sh, -c, 'echo hi $0', there]\n  - name: other\n    command: ['true']\n")
 	r := run(t, e, "--entrypoint", "hello")
 	if r.Code != 0 || r.Stdout != "hi there\n" {
 		t.Fatalf("exit %d, stdout %q\nstderr: %s", r.Code, r.Stdout, r.Stderr)
 	}
 	r = run(t, e, "--entrypoint", "nope")
-	if r.Code != 125 || !strings.Contains(r.Stderr, `masen: no entrypoint "nope" in the profile; entrypoints: hello, other`) {
+	if r.Code != 125 || !strings.Contains(r.Stderr, `masen: no entrypoint "nope" in the project file; entrypoints: hello, other`) {
 		t.Errorf("unknown: exit %d\nstderr: %s", r.Code, r.Stderr)
 	}
 	r = run(t, e)
@@ -34,7 +34,7 @@ func TestEntrypoint(t *testing.T) {
 
 func TestSingleEntrypointRunsDirectly(t *testing.T) {
 	e := newEnv(t)
-	e.writeProfile(t, "entrypoints:\n  - name: only\n    command: [echo, single]\n")
+	e.writeProject(t, "entrypoints:\n  - name: only\n    command: [echo, single]\n")
 	r := run(t, e)
 	if r.Code != 0 || r.Stdout != "single\n" {
 		t.Fatalf("exit %d, stdout %q\nstderr: %s", r.Code, r.Stdout, r.Stderr)
@@ -59,7 +59,7 @@ func TestMenuSignalEndsMasenBySignal(t *testing.T) {
 		}
 		t.Run(name, func(t *testing.T) {
 			e := newEnv(t)
-			e.writeProfile(t, "entrypoints:\n  - name: one\n    command: ['true']\n  - name: two\n    command: ['true']\n")
+			e.writeProject(t, "entrypoints:\n  - name: one\n    command: ['true']\n  - name: two\n    command: ['true']\n")
 			master, slave := openPTY(t)
 			defer master.Close()
 			defer slave.Close()
@@ -75,7 +75,7 @@ func TestMenuSignalEndsMasenBySignal(t *testing.T) {
 			if tc.ignored {
 				cmd = exec.Command("sh", "-c", `trap '' "$1"; exec "$2"`, "sh", strings.TrimPrefix(sig.String(), "SIG"), masenBin)
 			}
-			cmd.Dir = e.Project
+			cmd.Dir = e.WorkDir
 			cmd.Env = []string{"HOME=" + e.Home, "PATH=" + os.Getenv("PATH"), "NO_COLOR=1"}
 			cmd.Stdin, cmd.Stdout, cmd.Stderr = slave, slave, slave
 			if err := cmd.Start(); err != nil {

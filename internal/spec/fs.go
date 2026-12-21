@@ -7,7 +7,7 @@ import (
 )
 
 // fsys is the host access that spec needs. Tests use a rooted version on
-// temporary folders.
+// temporary directories.
 type fsys interface {
 	Lstat(p string) (fs.FileInfo, error)
 	Readlink(p string) (string, error)

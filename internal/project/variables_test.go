@@ -1,4 +1,4 @@
-package profile
+package project
 
 import (
 	"path/filepath"
@@ -7,8 +7,6 @@ import (
 	"testing"
 
 	"go.yaml.in/yaml/v3"
-
-	"github.com/r4d01/masen/internal/spec"
 )
 
 func TestExpandVariables(t *testing.T) {
@@ -63,8 +61,8 @@ func TestVariableErrors(t *testing.T) {
 
 func TestWaylandDisplayErrors(t *testing.T) {
 	const pre = "line 2: cannot expand ${masen.WaylandDisplay}: WAYLAND_DISPLAY is "
-	const notName = ", not a socket name. Write the socket path in the profile instead"
-	const control = ", which has a control character. Write the socket path in the profile instead"
+	const notName = ", not a socket name. Write the socket path in the project file instead"
+	const control = ", which has a control character. Write the socket path in the project file instead"
 	tests := []struct{ name, display, want string }{
 		{"absolute path", "/x/y", pre + `"/x/y"` + notName},
 		{"relative path", "a/b", pre + `"a/b"` + notName},
@@ -119,7 +117,7 @@ func TestVariablesExpandedPathsAreResolved(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err := spec.Prepare(p.Mounts, nil, nil, nil, "/home/you", "/home/you/p"); err != nil {
+	if _, err := prepareTop(Grants{Mounts: p.Mounts}, "/home/you", "/home/you/p"); err != nil {
 		t.Error(err)
 	}
 }
@@ -139,17 +137,17 @@ func TestClaudeName(t *testing.T) {
 	}
 }
 
-// The same profile gives each folder its own paths. The error of a bad variable
-// names the profile file and the line.
-func TestLoadExpandsForTheFolder(t *testing.T) {
+// The same project file gives each directory its own paths. The error of a bad variable
+// names the project file and the line.
+func TestLoadExpandsForTheDir(t *testing.T) {
 	home, dir := setup(t)
 	const text = "mounts:\n  ${masen.WorkingDirectory}/x: ro\n  /run/user/${masen.UserID}/${masen.WaylandDisplay}: ro\n"
 	host := Host{UserID: 1234, WaylandDisplay: "wayland-1"}
-	for _, folder := range []string{"/work/a", "/work/b:c"} {
-		write(t, filepath.Join(dir, FileName(folder)), text, 0o600)
-		r, err := Load(home, folder, host)
-		if err != nil || r.Profile.Mounts[0].Path != folder+"/x" || r.Profile.Mounts[1].Path != "/run/user/1234/wayland-1" {
-			t.Errorf("%s: got %+v, %v", folder, r.Profile.Mounts, err)
+	for _, directory := range []string{"/work/a", "/work/b:c"} {
+		write(t, filepath.Join(dir, FileName(directory)), text, 0o600)
+		r, err := Load(home, directory, host)
+		if err != nil || r.File.Mounts[0].Path != directory+"/x" || r.File.Mounts[1].Path != "/run/user/1234/wayland-1" {
+			t.Errorf("%s: got %+v, %v", directory, r.File.Mounts, err)
 		}
 	}
 	bad := filepath.Join(dir, FileName("/work/bad"))

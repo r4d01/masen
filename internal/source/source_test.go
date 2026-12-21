@@ -7,7 +7,7 @@ import (
 
 func TestCheck(t *testing.T) {
 	const scheme = "--import takes a local file or an https:// URL, not "
-	const tmpl = " is not a profile template: --import takes a .yaml.tmpl file"
+	const tmpl = " is not a project file template: --import takes a .yaml.tmpl file"
 	tests := []struct {
 		src  string
 		want string // empty: accepted

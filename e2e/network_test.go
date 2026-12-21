@@ -75,19 +75,19 @@ func netDeadPort(t *testing.T) string {
 	return addr
 }
 
-// netProfile writes the profile "net" that allows the given entries.
-func netProfile(t *testing.T, e *testEnv, allow ...string) {
+// netProject writes the project file "net" that allows the given entries.
+func netProject(t *testing.T, e *testEnv, allow ...string) {
 	t.Helper()
 	var b strings.Builder
 	b.WriteString("allow:\n")
 	for _, a := range allow {
 		fmt.Fprintf(&b, "  - %q\n", a)
 	}
-	e.writeProfile(t, b.String())
+	e.writeProject(t, b.String())
 }
 
 // netRun runs script with sh -c in the sandbox. Then it checks that the temporary
-// HOME (with the project) is the same on the host.
+// HOME (with the working directory) is the same on the host.
 func netRun(t *testing.T, e *testEnv, extra []string, script string) result {
 	t.Helper()
 	before := listing(t, e.Home)
@@ -96,7 +96,7 @@ func netRun(t *testing.T, e *testEnv, extra []string, script string) result {
 	return r
 }
 
-// netRunNoCheck is netRun for a test that changes the project folder on
+// netRunNoCheck is netRun for a test that changes the working directory on
 // purpose. That test checks the host itself.
 func netRunNoCheck(t *testing.T, e *testEnv, extra []string, script string) result {
 	t.Helper()
@@ -132,7 +132,7 @@ func TestNetCurlHTTP(t *testing.T) {
 	netNeed(t, "curl")
 	e := newEnv(t)
 	srv := netNewServer(t, false)
-	netProfile(t, e, netAddr(srv.Server))
+	netProject(t, e, netAddr(srv.Server))
 	r := netRun(t, e, nil, netNoNoProxy+"curl -sS -m 20 http://"+netAddr(srv.Server)+"/x")
 	netCode(t, r, "masen-e2e-body")
 	if h := srv.seenHosts(); len(h) != 1 || h[0] != netAddr(srv.Server) {
@@ -143,7 +143,7 @@ func TestNetCurlHTTP(t *testing.T) {
 	}
 }
 
-// netWriteCert writes the certificate of the server as PEM to a new folder below
+// netWriteCert writes the certificate of the server as PEM to a new directory below
 // /tmp of the host. It returns the file.
 func netWriteCert(t *testing.T, s *httptest.Server) string {
 	t.Helper()
@@ -160,7 +160,7 @@ func TestNetCurlHTTPS(t *testing.T) {
 	e := newEnv(t)
 	srv := netNewServer(t, true)
 	ca := netWriteCert(t, srv.Server)
-	netProfile(t, e, netAddr(srv.Server))
+	netProject(t, e, netAddr(srv.Server))
 	r := netRun(t, e, []string{"--mount", ca + ":ro"},
 		netNoNoProxy+"curl -sS -m 20 --cacert "+ca+" https://"+netAddr(srv.Server)+"/x")
 	netCode(t, r, "masen-e2e-body")
@@ -171,7 +171,7 @@ func TestNetCurlHTTPS(t *testing.T) {
 
 func TestNetGitHTTPS(t *testing.T) {
 	netNeed(t, "git")
-	// Create a bare repository with one commit, outside the project.
+	// Create a bare repository with one commit, outside the working directory.
 	gitEnv := append(os.Environ(), "GIT_CONFIG_GLOBAL=/dev/null", "GIT_CONFIG_SYSTEM=/dev/null",
 		"GIT_AUTHOR_NAME=t", "GIT_AUTHOR_EMAIL=t@example.com",
 		"GIT_COMMITTER_NAME=t", "GIT_COMMITTER_EMAIL=t@example.com")
@@ -214,10 +214,10 @@ func TestNetGitHTTPS(t *testing.T) {
 	t.Cleanup(srv.Close)
 	ca := netWriteCert(t, srv)
 	e := newEnv(t)
-	netProfile(t, e, netAddr(srv))
-	// The clone is the one deliberate change, so the test does not compare the project.
-	// It compares the rest of the temporary HOME (the profile folder).
-	before := listing(t, e.Profile)
+	netProject(t, e, netAddr(srv))
+	// The clone is the one deliberate change, so the test does not compare the working directory.
+	// It compares the rest of the temporary HOME (the config directory).
+	before := listing(t, e.ConfigDir)
 	r := netRunNoCheck(t, e, []string{"--mount", ca + ":ro"},
 		netNoNoProxy+"git -c http.sslCAInfo="+ca+" clone -q https://"+netAddr(srv)+"/repo.git . && git rev-parse HEAD && cat hello.txt")
 	if r.Code != 0 {
@@ -226,8 +226,8 @@ func TestNetGitHTTPS(t *testing.T) {
 	if !strings.Contains(r.Stdout, want) || !strings.Contains(r.Stdout, "hello") {
 		t.Errorf("clone is missing the commit %s or file; stdout: %q", want, r.Stdout)
 	}
-	sameListing(t, e.Profile, before)
-	if _, err := os.Stat(filepath.Join(e.Project, "hello.txt")); err != nil {
+	sameListing(t, e.ConfigDir, before)
+	if _, err := os.Stat(filepath.Join(e.WorkDir, "hello.txt")); err != nil {
 		t.Errorf("cloned file is missing on the host: %v", err)
 	}
 }
@@ -266,7 +266,7 @@ func TestNetSSHProxyCommand(t *testing.T) {
 	addr := netBannerServer(t)
 	_, port, _ := net.SplitHostPort(addr)
 	e := newEnv(t)
-	netProfile(t, e, addr)
+	netProject(t, e, addr)
 
 	// On Debian and Ubuntu, the host file includes ssh_config.d files that root owns.
 	// In the sandbox, ssh refuses them ("Bad owner or permissions"), because root
@@ -300,7 +300,7 @@ func TestNetRefusals(t *testing.T) {
 	t.Run("host not on the list", func(t *testing.T) {
 		e := newEnv(t)
 		srv := netNewServer(t, false)
-		netProfile(t, e, netAddr(srv.Server))
+		netProject(t, e, netAddr(srv.Server))
 		r := netRun(t, e, nil, "curl "+status+"http://example.invalid/")
 		netCode(t, r, "403")
 		if !strings.Contains(netRefused(r.Stderr), "example.invalid:80") {
@@ -312,7 +312,7 @@ func TestNetRefusals(t *testing.T) {
 		e := newEnv(t)
 		allowed := netNewServer(t, false)
 		other := netNewServer(t, false)
-		netProfile(t, e, netAddr(allowed.Server))
+		netProject(t, e, netAddr(allowed.Server))
 		r := netRun(t, e, nil, netNoNoProxy+"curl "+status+"http://"+netAddr(other.Server)+"/")
 		netCode(t, r, "403")
 		if !strings.Contains(netRefused(r.Stderr), netAddr(other.Server)) {
@@ -327,7 +327,7 @@ func TestNetRefusals(t *testing.T) {
 		e := newEnv(t)
 		srv := netNewServer(t, false)
 		_, port, _ := net.SplitHostPort(netAddr(srv.Server))
-		netProfile(t, e, "localhost:"+port)
+		netProject(t, e, "localhost:"+port)
 		r := netRun(t, e, nil, netNoNoProxy+"curl "+status+"http://localhost:"+port+"/")
 		netCode(t, r, "403")
 		if !strings.Contains(netRefused(r.Stderr), "localhost:"+port) {
@@ -341,7 +341,7 @@ func TestNetRefusals(t *testing.T) {
 	t.Run("same server allowed as an IP literal works", func(t *testing.T) {
 		e := newEnv(t)
 		srv := netNewServer(t, false)
-		netProfile(t, e, netAddr(srv.Server))
+		netProject(t, e, netAddr(srv.Server))
 		r := netRun(t, e, nil, netNoNoProxy+"curl "+status+"http://"+netAddr(srv.Server)+"/")
 		netCode(t, r, "200")
 		if strings.Contains(r.Stderr, "Refused requests:") {
@@ -354,7 +354,7 @@ func TestNetRefusals(t *testing.T) {
 		srv := netNewServer(t, false)
 		_, port, _ := net.SplitHostPort(netAddr(srv.Server))
 		// Permission for 127.0.0.1 does not give permission for 127.0.0.2.
-		netProfile(t, e, netAddr(srv.Server))
+		netProject(t, e, netAddr(srv.Server))
 		r := netRun(t, e, nil, netNoNoProxy+"curl "+status+"http://127.0.0.2:"+port+"/")
 		netCode(t, r, "403")
 		if !strings.Contains(netRefused(r.Stderr), "127.0.0.2:"+port) {
@@ -368,7 +368,7 @@ func TestNetUpstreamFailure(t *testing.T) {
 	netNeed(t, "curl")
 	e := newEnv(t)
 	dead := netDeadPort(t)
-	netProfile(t, e, dead)
+	netProject(t, e, dead)
 	r := netRun(t, e, nil, netNoNoProxy+"curl -sS -m 30 -o /dev/null -w '%{http_code}' http://"+dead+"/")
 	netCode(t, r, "502")
 	// The summary lists the allowed addresses too, so look only after the
@@ -383,7 +383,7 @@ func TestNetNoDNSNoDirectConnections(t *testing.T) {
 	netNeed(t, "getent")
 	e := newEnv(t)
 	srv := netNewServer(t, false)
-	netProfile(t, e, netAddr(srv.Server))
+	netProject(t, e, netAddr(srv.Server))
 
 	r := netRun(t, e, nil, "getent hosts example.com")
 	if r.Code == 0 {
@@ -434,7 +434,7 @@ func TestNetAbstractSocketUnreachable(t *testing.T) {
 	}
 
 	e := newEnv(t)
-	netProfile(t, e, "example.invalid")
+	netProject(t, e, "example.invalid")
 	r := netRun(t, e, nil, "curl --noproxy '*' -sS -m 20 --abstract-unix-socket "+name+" http://localhost/; echo exit=$?")
 	if strings.Contains(r.Stdout, "abstract-ok") || strings.Contains(r.Stdout, "exit=0") {
 		t.Errorf("the host's abstract socket was reachable from the sandbox: %q", r.Stdout)

@@ -53,30 +53,30 @@ func (f *fixture) link(p, target string) {
 
 func (f *fixture) input() Input {
 	return Input{
-		Profile: mustPrepare(f.t, "/home/u", "/home/u/proj", nil, nil, nil, nil),
-		Env:     []string{"HOME=/home/u", "PATH=/usr/bin"},
-		Masen:   "/opt/masen",
-		fs:      rootFS{f.root},
+		Prepared: mustPrepare(f.t, "/home/u", "/home/u/proj", nil, nil, nil, nil),
+		Env:      []string{"HOME=/home/u", "PATH=/usr/bin"},
+		Masen:    "/opt/masen",
+		fs:       rootFS{f.root},
 	}
 }
 
 // mustPrepare runs Prepare and stops the test if there is an error.
 func mustPrepare(t *testing.T, home, cwd string, mounts []MountEntry, ports, allow, envKeys []string) Prepared {
 	t.Helper()
-	p, err := Prepare(mounts, ports, allow, envKeys, home, cwd)
+	p, err := prepareTop(mounts, ports, allow, envKeys, home, cwd)
 	if err != nil {
 		t.Fatal(err)
 	}
 	return p
 }
 
-func (f *fixture) build(profile, cli []MountEntry) (Spec, error) {
+func (f *fixture) build(project, cli []MountEntry) (Spec, error) {
 	in := f.input()
-	p, err := Prepare(profile, nil, nil, nil, "/home/u", "/home/u/proj")
+	p, err := prepareTop(project, nil, nil, nil, "/home/u", "/home/u/proj")
 	if err != nil {
 		return Spec{}, err
 	}
-	in.Profile, in.CLI = p, cli
+	in.Prepared, in.CLI = p, cli
 	s, err := Build(in)
 	if err == nil {
 		checkSelfBinds(f.t, s)
@@ -84,7 +84,7 @@ func (f *fixture) build(profile, cli []MountEntry) (Spec, error) {
 	return s, err
 }
 
-// checkSelfBinds checks the self-bind invariant. The nearest enclosing folder
+// checkSelfBinds checks the self-bind invariant. The nearest enclosing directory
 // mount of each self-bind, that is not a self-bind, is rw or overlay. The
 // self-bind has the mode of that mount. Its source is the source of the parent
 // plus the relative path.
@@ -209,7 +209,7 @@ func TestMountResolution(t *testing.T) {
 		t.Fatal(err)
 	}
 	d := mustFind(t, s, "/home/u/data")
-	if d.Mode != ModeRW || d.Origin != OriginProfile || !d.Dir || d.Source != "/home/u/data" {
+	if d.Mode != ModeRW || d.Origin != OriginProject || !d.Dir || d.Source != "/home/u/data" {
 		t.Errorf("%+v", d)
 	}
 	if n := mustFind(t, s, "/home/u/.npmrc"); n.Mode != ModeRO || n.Dir {
@@ -256,18 +256,35 @@ func TestDuplicates(t *testing.T) {
 	f.dirs("/home/u/x", "/home/u/proj/secrets")
 	cases := []struct {
 		name         string
-		profile, cli []MountEntry
+		project, cli []MountEntry
 	}{
-		{"profile ~ and absolute", []MountEntry{me("~/x", ModeRO), me("/home/u/x", ModeRW)}, nil},
-		{"profile relative spellings", []MountEntry{me("secrets", ModeRO), me("./secrets/", ModeHide)}, nil},
-		{"profile and cli", []MountEntry{me("~/x", ModeRO)}, []MountEntry{me("/home/u/x/", ModeRO)}},
-		{"cli and cli", nil, []MountEntry{me("~/x", ModeRO), me("~/x/.", ModeRO)}},
+		{"project file ~ and absolute", []MountEntry{me("~/x", ModeRO), me("/home/u/x", ModeRW)}, nil},
+		{"project file relative spellings", []MountEntry{me("secrets", ModeRO), me("./secrets/", ModeHide)}, nil},
+		{"project file and cli", []MountEntry{me("~/x", ModeRO)}, []MountEntry{me("/home/u/x/", ModeRW)}},
+		{"cli and cli", nil, []MountEntry{me("~/x", ModeRO), me("~/x/.", ModeRW)}},
 	}
 	for _, c := range cases {
-		_, err := f.build(c.profile, c.cli)
+		_, err := f.build(c.project, c.cli)
 		if err == nil || !strings.Contains(err.Error(), "both resolve to") {
 			t.Errorf("%s: %v", c.name, err)
 		}
+	}
+	// The same destination with the same mode merges into one mount.
+	s, err := f.build([]MountEntry{me("~/x", ModeRO)}, []MountEntry{me("/home/u/x/", ModeRO)})
+	if err != nil {
+		t.Fatal(err)
+	}
+	n := 0
+	for _, m := range s.Mounts {
+		if m.Dest == "/home/u/x" && m.Origin != OriginDefault {
+			n++
+			if m.Origin != OriginProject {
+				t.Errorf("merged mount origin = %v, want the first source", m.Origin)
+			}
+		}
+	}
+	if n != 1 {
+		t.Errorf("%d mounts for /home/u/x, want 1", n)
 	}
 	// Different paths are permitted, also when one is a symlink to the other.
 	f.link("/home/u/lx", "/home/u/x")
@@ -285,9 +302,9 @@ func TestRefusedPaths(t *testing.T) {
 		"/run/masen/../masen", "/etc/ssh/ssh_config", "/etc/ssh//ssh_config", "/etc/ssh/../ssh/ssh_config",
 		"~/../../tmp", "~/../../etc/ssh/ssh_config"}
 	for _, p := range refused {
-		for _, list := range []string{"profile", "cli"} {
+		for _, list := range []string{"top level", "cli"} {
 			var prof, cli []MountEntry
-			if list == "profile" {
+			if list == "top level" {
 				prof = []MountEntry{me(p, ModeRO)}
 			} else {
 				cli = []MountEntry{me(p, ModeRO)}
@@ -317,7 +334,7 @@ func TestSymlinkCheck(t *testing.T) {
 	f.link("/home/u/viacwd", "/home/u/proj")
 	f.files("/home/u/proj/plain")
 
-	// Planted symlinks in the current folder are refused, from each source.
+	// Planted symlinks in the working directory are refused, from each source.
 	for _, e := range []MountEntry{me(".git/hooks", ModeRO), me("secrets/key", ModeHide), me("/home/u/proj/secrets", ModeRO)} {
 		for _, cli := range []bool{false, true} {
 			var prof, c []MountEntry
@@ -335,7 +352,7 @@ func TestSymlinkCheck(t *testing.T) {
 	_, err = f.build([]MountEntry{me("secrets/key", ModeHide)}, nil)
 	wantErr(t, err, "/home/u/proj/secrets", "/home/u/other")
 
-	// The check also applies when the current folder is not rw.
+	// The check also applies when the working directory is not rw.
 	for _, m := range []Mode{ModeRO, ModeOverlay} {
 		_, err = f.build([]MountEntry{me(".", m), me(".git/hooks", ModeRO)}, nil)
 		wantErr(t, err, "symlink")
@@ -353,7 +370,7 @@ func TestSymlinkCheck(t *testing.T) {
 		t.Error(err)
 	}
 
-	// The check also finds a symlink that goes through another symlink into the current folder.
+	// The check also finds a symlink that goes through another symlink into the working directory.
 	f.link("/home/u/proj/inner", "/home/u/other")
 	_, err = f.build([]MountEntry{me("~/viacwd/inner/key", ModeRO)}, nil)
 	wantErr(t, err, "symlink")
@@ -411,7 +428,7 @@ func TestOrderAndDefaults(t *testing.T) {
 		}
 	}
 	if m := mustFind(t, s, "/etc/environment.d"); !m.Dir {
-		t.Error("environment.d should be a folder")
+		t.Error("environment.d should be a directory")
 	}
 	if m := mustFind(t, s, "/etc/ssh/ssh_config"); !m.Generated || m.Mode != ModeRO {
 		t.Errorf("%+v", m)
@@ -495,9 +512,9 @@ func TestReplacedDefaults(t *testing.T) {
 	if mustFind(t, s, "/home/u/x").Replaced {
 		t.Error("~/x marked replaced")
 	}
-	// When masen runs in $HOME, the current folder wins over the empty home.
+	// When masen runs in $HOME, the working directory wins over the empty home.
 	in := f.input()
-	in.Profile = mustPrepare(t, "/home/u", "/home/u", nil, nil, nil, nil)
+	in.Prepared = mustPrepare(t, "/home/u", "/home/u", nil, nil, nil, nil)
 	s, err := Build(in)
 	if err != nil {
 		t.Fatal(err)
@@ -531,7 +548,7 @@ func TestRenameProtection(t *testing.T) {
 		}
 		return true
 	}
-	// Inside the current folder (rw by default).
+	// Inside the working directory (rw by default).
 	s, err := f.build([]MountEntry{me("a/b/c", ModeHide)}, nil)
 	if err != nil {
 		t.Fatal(err)
@@ -567,7 +584,7 @@ func TestRenameProtection(t *testing.T) {
 			t.Errorf("%s: self-bind mode", m)
 		}
 	}
-	// ro and hide parents need no self-bind. A replaced read-only current folder also needs none.
+	// ro and hide parents need no self-bind. A replaced read-only working directory also needs none.
 	for _, m := range []Mode{ModeRO, ModeHide} {
 		s, _ = f.build([]MountEntry{me("/w/x", m), me("/w/x/y/z", ModeRO)}, nil)
 		if b := binds(s); len(b) != 0 {
@@ -592,7 +609,7 @@ func TestRenameProtection(t *testing.T) {
 		"rw, ro, hide":              {[]MountEntry{me("a", ModeRO), me("a/b", ModeRW), me("a/b/c/d/e", ModeHide)}, []string{"/home/u/proj/a/b/c", "/home/u/proj/a/b/c/d"}, ModeRW},
 		"rw, hide, ro (explicit)":   {[]MountEntry{me("a", ModeHide), me("a/b", ModeRO), me("a/b/c/d", ModeRO)}, nil, ""},
 		"ro, rw, hide":              {[]MountEntry{me("a", ModeRO), me("a/b", ModeRW), me("a/b/c/d", ModeHide)}, []string{"/home/u/proj/a/b/c"}, ModeRW},
-		"ro current folder":         {[]MountEntry{me(".", ModeRO), me("a/b/c", ModeHide)}, nil, ""},
+		"ro working directory":      {[]MountEntry{me(".", ModeRO), me("a/b/c", ModeHide)}, nil, ""},
 		"hide, ro explicit, nested": {[]MountEntry{me("a", ModeHide), me("a/b", ModeRO), me("a/b/c/d/e", ModeHide)}, nil, ""},
 	} {
 		s, err := f.build(c.entries, nil)
@@ -660,15 +677,15 @@ func TestBuildInputErrors(t *testing.T) {
 		t.Error("relative HOME accepted")
 	}
 	in = f.input()
-	in.Profile = mustPrepare(t, "/home/other", "/home/other/proj", nil, nil, nil, nil)
-	wantErr(t, func() error { _, e := Build(in); return e }(), "prepared for the home folder")
+	in.Prepared = mustPrepare(t, "/home/other", "/home/other/proj", nil, nil, nil, nil)
+	wantErr(t, func() error { _, e := Build(in); return e }(), "prepared for the home directory")
 	in = f.input()
 	in.Masen = ""
 	if _, err := Build(in); err == nil {
 		t.Error("missing masen path accepted")
 	}
 	in = f.input()
-	in.Profile = mustPrepare(t, "/home/u", "/home/u/proj", nil, nil, []string{"example.com", "[::1]:8080"}, []string{"UNSET_ONE"})
+	in.Prepared = mustPrepare(t, "/home/u", "/home/u/proj", nil, nil, []string{"example.com", "[::1]:8080"}, []string{"UNSET_ONE"})
 	s, err := Build(in)
 	if err != nil {
 		t.Fatal(err)
@@ -680,7 +697,7 @@ func TestBuildInputErrors(t *testing.T) {
 }
 
 func TestRealFS(t *testing.T) {
-	// Smoke test of the real file system path, with symlinks in a temporary folder.
+	// Smoke test of the real file system path, with symlinks in a temporary directory.
 	dir, _ := filepath.EvalSymlinks(t.TempDir())
 	cwd := filepath.Join(dir, "proj")
 	os.MkdirAll(cwd, 0o755)
@@ -688,7 +705,7 @@ func TestRealFS(t *testing.T) {
 	os.Symlink(filepath.Join(dir, "real"), filepath.Join(dir, "lnk"))
 	s, err := Build(Input{
 		Env: []string{"HOME=" + dir}, Masen: "/opt/masen",
-		Profile: mustPrepare(t, dir, cwd, []MountEntry{me("~/lnk", ModeRO)}, nil, nil, nil),
+		Prepared: mustPrepare(t, dir, cwd, []MountEntry{me("~/lnk", ModeRO)}, nil, nil, nil),
 	})
 	if err != nil {
 		t.Fatal(err)
@@ -728,9 +745,9 @@ func TestMissingPathMessagesAreQuoted(t *testing.T) {
 	if err == nil {
 		t.Fatal("accepted")
 	}
-	const profileMsg = `masen: mount "~/x": /home/u/x does not exist; create it, or fix the entry with masen --edit`
-	if got := "masen: " + err.Error(); got != profileMsg {
-		t.Errorf("error = %q, want %q", got, profileMsg)
+	const projectMsg = `masen: mount "~/x": /home/u/x does not exist; create it, or fix the entry with masen --edit`
+	if got := "masen: " + err.Error(); got != projectMsg {
+		t.Errorf("error = %q, want %q", got, projectMsg)
 	}
 	_, err = f.build(nil, []MountEntry{me("/home/u/x", ModeRO)})
 	if err == nil || err.Error() != `mount "/home/u/x": /home/u/x does not exist; create it, or fix or drop this --mount` {
@@ -738,14 +755,14 @@ func TestMissingPathMessagesAreQuoted(t *testing.T) {
 	}
 	_, err = f.build([]MountEntry{me("~/x/", ModeRO)}, nil)
 	if err == nil || !strings.Contains(err.Error(), "create the directory, or fix") {
-		t.Errorf("folder error = %v", err)
+		t.Errorf("directory error = %v", err)
 	}
 	page, rerr := os.ReadFile("../../manual/exit-codes.md")
 	if rerr != nil {
 		t.Fatal(rerr)
 	}
 	for _, want := range []string{
-		strings.ReplaceAll(profileMsg, "/home/u/", "/home/you/"),
+		strings.ReplaceAll(projectMsg, "/home/u/", "/home/you/"),
 		"...; create it, or fix or drop this --mount",
 		`masen: mount "missing files/": /home/you/project/missing files does not exist; create the directory, or fix or drop this --mount`,
 	} {

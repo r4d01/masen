@@ -1,4 +1,4 @@
-package profile
+package project
 
 import (
 	"fmt"
@@ -8,11 +8,12 @@ import (
 	"go.yaml.in/yaml/v3"
 )
 
-// Entrypoint is a named command that the profile can start in the sandbox.
+// Entrypoint is a named command that the project file can start in the sandbox.
 type Entrypoint struct {
 	Name        string
 	Command     []string // runs without a shell, as a program with its arguments
 	Description string   // optional
+	Use         []string // names of profiles, in order; optional
 }
 
 // Entrypoints keeps the order of the file. The names are unique.
@@ -85,8 +86,18 @@ func decodeEntrypoint(n *yaml.Node) (Entrypoint, error) {
 			if ep.Command[0] == "" {
 				return ep, fmt.Errorf("line %d: entrypoint command needs a program name as its first element", v.Content[0].Line)
 			}
+		case "use":
+			if v.Kind != yaml.SequenceNode {
+				return ep, fmt.Errorf("line %d: entrypoint use must be a list of profile names", v.Line)
+			}
+			for _, w := range v.Content {
+				if !isPlainString(w) {
+					return ep, fmt.Errorf("line %d: entrypoint use must be a list of profile names", w.Line)
+				}
+				ep.Use = append(ep.Use, w.Value)
+			}
 		default:
-			return ep, fmt.Errorf("line %d: field %q not allowed in an entrypoint (use name, command, description)", k.Line, k.Value)
+			return ep, fmt.Errorf("line %d: field %q not allowed in an entrypoint (use name, command, description, use)", k.Line, k.Value)
 		}
 	}
 	switch {

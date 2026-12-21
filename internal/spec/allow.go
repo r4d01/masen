@@ -15,6 +15,8 @@ type AllowEntry struct {
 	Host string // lower case, no final dot; an IP literal is in canonical form, without brackets
 	Port int    // 0 for the default ports
 	Raw  string // the entry as written
+
+	Origin Origin // the source that listed the entry
 }
 
 // AllowList is the parsed allowlist.
@@ -124,14 +126,24 @@ func (e AllowEntry) Matches(host string, port int) bool {
 	return port == e.Port
 }
 
-func parseAllowList(in []string) (AllowList, error) {
+// parseAllowList parses the allow entries of the sources in order. An entry
+// that two sources list stays once, with the origin of the first source.
+func parseAllowList(sources []Source) (AllowList, error) {
 	var l AllowList
-	for _, s := range in {
-		e, err := ParseAllow(s)
-		if err != nil {
-			return nil, err
+	seen := map[string]bool{}
+	for _, src := range sources {
+		for _, s := range src.Allow {
+			if seen[s] {
+				continue
+			}
+			seen[s] = true
+			e, err := ParseAllow(s)
+			if err != nil {
+				return nil, err
+			}
+			e.Origin = src.Origin
+			l = append(l, e)
 		}
-		l = append(l, e)
 	}
 	return l, nil
 }

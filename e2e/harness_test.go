@@ -20,7 +20,7 @@ import (
 
 	"golang.org/x/sys/unix"
 
-	"github.com/r4d01/masen/internal/profile"
+	"github.com/r4d01/masen/internal/project"
 )
 
 var (
@@ -62,11 +62,11 @@ func testMain(m *testing.M) int {
 	return m.Run()
 }
 
-// testEnv is a temporary HOME. It has a profile folder and a project folder.
+// testEnv is a temporary HOME. It has a config directory and a working directory.
 type testEnv struct {
-	Home    string
-	Project string
-	Profile string // profile folder
+	Home      string
+	WorkDir   string
+	ConfigDir string
 }
 
 func newEnv(t *testing.T) *testEnv {
@@ -77,9 +77,9 @@ func newEnv(t *testing.T) *testEnv {
 		t.Fatal(err)
 	}
 	e := &testEnv{Home: filepath.Join(base, "home")}
-	e.Project = filepath.Join(e.Home, "project")
-	e.Profile = filepath.Join(e.Home, ".config", "masen")
-	for _, d := range []string{e.Home, filepath.Join(e.Home, ".config"), e.Profile, e.Project} {
+	e.WorkDir = filepath.Join(e.Home, "project")
+	e.ConfigDir = filepath.Join(e.Home, ".config", "masen")
+	for _, d := range []string{e.Home, filepath.Join(e.Home, ".config"), e.ConfigDir, e.WorkDir} {
 		if err := os.MkdirAll(d, 0o700); err != nil {
 			t.Fatal(err)
 		}
@@ -87,15 +87,15 @@ func newEnv(t *testing.T) *testEnv {
 	return e
 }
 
-// profilePath is the profile of the current folder.
-func (e *testEnv) profilePath() string {
-	return filepath.Join(e.Profile, profile.FileName(e.Project))
+// projectPath is the project file of the working directory.
+func (e *testEnv) projectPath() string {
+	return filepath.Join(e.ConfigDir, project.FileName(e.WorkDir))
 }
 
-// writeProfile writes the profile of the project folder with mode 0600.
-func (e *testEnv) writeProfile(t *testing.T, yaml string) {
+// writeProject writes the project file of the working directory with mode 0600.
+func (e *testEnv) writeProject(t *testing.T, yaml string) {
 	t.Helper()
-	if err := os.WriteFile(e.profilePath(), []byte(yaml), 0o600); err != nil {
+	if err := os.WriteFile(e.projectPath(), []byte(yaml), 0o600); err != nil {
 		t.Fatal(err)
 	}
 }
@@ -107,13 +107,13 @@ type result struct {
 
 // runOpts changes one masen run.
 type runOpts struct {
-	PathPrefix string   // folders to put before the usual PATH
+	PathPrefix string   // directories to put before the usual PATH
 	Stdin      *os.File // replaces the default (no input)
 	Stdout     *os.File // replaces the default (captured)
 	Stderr     *os.File // replaces the default (captured)
 }
 
-// run runs masen in the project folder with a clean environment.
+// run runs masen in the working directory with a clean environment.
 func run(t *testing.T, e *testEnv, args ...string) result {
 	t.Helper()
 	return runOptsIn(t, e, runOpts{}, args...)
@@ -124,7 +124,7 @@ func runOptsIn(t *testing.T, e *testEnv, o runOpts, args ...string) result {
 	ctx, cancel := context.WithTimeout(context.Background(), runTimeout)
 	defer cancel()
 	cmd := exec.CommandContext(ctx, masenBin, args...)
-	cmd.Dir = e.Project
+	cmd.Dir = e.WorkDir
 	path := os.Getenv("PATH")
 	if o.PathPrefix != "" {
 		path = o.PathPrefix + ":" + path
@@ -187,7 +187,7 @@ func sameListing(t *testing.T, dir string, before []string) {
 	t.Helper()
 	after := listing(t, dir)
 	if strings.Join(before, "\n") != strings.Join(after, "\n") {
-		t.Errorf("host folder %s changed:\nbefore:\n%s\nafter:\n%s", dir, strings.Join(before, "\n"), strings.Join(after, "\n"))
+		t.Errorf("host directory %s changed:\nbefore:\n%s\nafter:\n%s", dir, strings.Join(before, "\n"), strings.Join(after, "\n"))
 	}
 }
 

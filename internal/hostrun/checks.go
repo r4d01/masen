@@ -1,25 +1,26 @@
 package hostrun
 
 import (
+	"fmt"
 	"path/filepath"
 	"slices"
 	"strings"
 
-	"github.com/r4d01/masen/internal/profile"
+	"github.com/r4d01/masen/internal/project"
 	"github.com/r4d01/masen/internal/spec"
 )
 
 var unsafeCwds = []string{"/", "/usr", "/etc", "/proc", "/dev", "/sys", "/run", "/tmp"}
 
-// checkCwd rejects a system folder, $HOME and its ancestors as the current
-// folder. cwd is the physical current folder.
+// checkCwd rejects a system directory, $HOME and its ancestors as the current
+// directory. cwd is the physical working directory.
 func checkCwd(cwd, home string) error {
 	refuse := func(why string) error {
-		return &profile.Refusal{Path: cwd, Problem: "the current folder " + why, Fix: "run masen from a project folder"}
+		return &project.Refusal{Path: cwd, Problem: "the working directory " + why, Fix: "run masen from a directory below your home"}
 	}
 	for _, u := range unsafeCwds {
 		if cwd == u {
-			return refuse("is a system folder")
+			return refuse("is a system directory")
 		}
 	}
 	if !filepath.IsAbs(home) {
@@ -31,7 +32,7 @@ func checkCwd(cwd, home string) error {
 	}
 	for _, h := range homes {
 		if within(cwd, h) {
-			return refuse("is your home folder or contains it")
+			return refuse("is your home directory or contains it")
 		}
 	}
 	return nil
@@ -42,10 +43,10 @@ func checkCwd(cwd, home string) error {
 func checkExecutable(name, path, cwd string, rw []string) error {
 	for _, w := range append([]string{cwd}, rw...) {
 		if within(w, path) {
-			return &profile.Refusal{
+			return &project.Refusal{
 				Path:    path,
 				Problem: name + " lies inside " + w + ", where the sandbox can replace it",
-				Fix:     "install " + name + " outside the project folder and every rw mount, for example in ~/.local/bin",
+				Fix:     "install " + name + " outside the working directory and every rw mount, for example in ~/.local/bin",
 			}
 		}
 	}
@@ -53,7 +54,7 @@ func checkExecutable(name, path, cwd string, rw []string) error {
 }
 
 // rwPaths returns the different sources of the rw mounts, except the current
-// folder. The checks get the current folder as their own argument.
+// directory. The checks get the working directory as their own argument.
 func rwPaths(cwd string, s spec.Spec) []string {
 	var out []string
 	for _, m := range s.Mounts {
@@ -73,14 +74,55 @@ func within(base, p string) bool {
 	return strings.HasPrefix(p, base+"/")
 }
 
-// prepareProfile checks a profile before a run and after a save. It returns
-// the prepared values. home is the home folder. cwd is the physical project
-// folder.
-// First, it reports the value errors of spec.Prepare. Then it checks that the
-// project and the rw mounts are outside the profile folder. This check
-// follows existing symlinks.
-func prepareProfile(p profile.Profile, home, cwd string) (spec.Prepared, error) {
-	prepared, err := spec.Prepare(p.Mounts, p.Ports, p.Allow, p.Env, home, cwd)
+// preparedFile holds the prepared grants of a project file: the top level, which
+// "masen PROGRAM" gets, and one result for each entrypoint, by its name.
+type preparedFile struct {
+	top         spec.Prepared
+	entrypoints map[string]spec.Prepared
+}
+
+// forEntrypoint returns the grants of a run. An empty name is a program from
+// the command line, which gets only the top level.
+func (pf preparedFile) forEntrypoint(name string) spec.Prepared {
+	if name == "" {
+		return pf.top
+	}
+	return pf.entrypoints[name]
+}
+
+// prepareProject checks a project file before a run and after a save. It prepares
+// the top level and every entrypoint, so a conflict in any entrypoint shows
+// on save. home is the home directory. cwd is the physical working directory.
+// An error of an entrypoint starts with its name.
+func prepareProject(f project.File, home, cwd string) (preparedFile, error) {
+	top := spec.Source{Origin: spec.OriginProject, Mounts: f.Mounts, Ports: f.Ports, Allow: f.Allow, Env: f.Env}
+	pf := preparedFile{entrypoints: map[string]spec.Prepared{}}
+	var err error
+	if pf.top, err = prepareSources([]spec.Source{top}, home, cwd); err != nil {
+		return preparedFile{}, err
+	}
+	for _, ep := range f.Entrypoints {
+		sources := []spec.Source{top}
+		for _, name := range ep.Use {
+			i := slices.IndexFunc(f.Profiles, func(p project.Profile) bool { return p.Name == name })
+			if i < 0 {
+				return preparedFile{}, fmt.Errorf("entrypoint %s: no profile %q", ep.Name, name)
+			}
+			g := f.Profiles[i].Grants
+			sources = append(sources, spec.Source{Origin: spec.ProfileOrigin(name), Mounts: g.Mounts, Ports: g.Ports, Allow: g.Allow, Env: g.Env})
+		}
+		if pf.entrypoints[ep.Name], err = prepareSources(sources, home, cwd); err != nil {
+			return preparedFile{}, fmt.Errorf("entrypoint %s: %w", ep.Name, err)
+		}
+	}
+	return pf, nil
+}
+
+// prepareSources merges the sources with spec.PrepareSources. Then it checks that
+// the rw mounts are outside the config directory. This check follows existing
+// symlinks.
+func prepareSources(sources []spec.Source, home, cwd string) (spec.Prepared, error) {
+	prepared, err := spec.PrepareSources(sources, home, cwd)
 	if err != nil {
 		return spec.Prepared{}, err
 	}
@@ -90,7 +132,7 @@ func prepareProfile(p profile.Profile, home, cwd string) (spec.Prepared, error) 
 			rw = append(rw, m.Dest)
 		}
 	}
-	if err := profile.CheckOverlap(home, cwd, rw); err != nil {
+	if err := project.CheckOverlap(home, cwd, rw); err != nil {
 		return spec.Prepared{}, err
 	}
 	return prepared, nil

@@ -12,10 +12,10 @@ import (
 
 // Info is what Print shows.
 type Info struct {
-	ProfilePath  string // the profile in use, or the path where a profile is expected
-	ProfileFound bool
+	ProjectPath  string // the project file in use, or the path where a project file is expected
+	ProjectFound bool
 	Entrypoint   string // the name of the entrypoint, empty for a program of the command line
-	ProjectDir   string // the physical current folder
+	WorkDir      string // the physical working directory
 	Spec         spec.Spec
 }
 
@@ -44,10 +44,10 @@ func Print(w io.Writer, info Info, color bool) {
 
 	p("%s", st.red(Warning))
 	p("")
-	if info.ProfileFound {
-		p("%s %s", st.bold("Profile:"), Escape(info.ProfilePath))
+	if info.ProjectFound {
+		p("%s %s", st.bold("Project file:"), Escape(info.ProjectPath))
 	} else {
-		p("%s none for this folder, using the defaults; masen --import <file or URL> creates %s", st.bold("Profile:"), Escape(info.ProfilePath))
+		p("%s none for this directory, using the defaults; masen --import <file or URL> creates %s", st.bold("Project file:"), Escape(info.ProjectPath))
 	}
 
 	if info.Entrypoint != "" {
@@ -87,7 +87,7 @@ func Print(w io.Writer, info Info, color bool) {
 		p("  %s  empty writable in-memory home, discarded after the run", Escape(s.Home))
 	}
 	for _, m := range cwd {
-		p("  %s  %s  current folder", Escape(m.Dest), st.yellow(string(m.Mode)))
+		p("  %s  %s  working directory", Escape(m.Dest), st.yellow(string(m.Mode)))
 	}
 	if len(system) > 0 {
 		var parts []string
@@ -98,7 +98,7 @@ func Print(w io.Writer, info Info, color bool) {
 			}
 			parts = append(parts, e)
 		}
-		p("  system folders (ro): %s", strings.Join(parts, ", "))
+		p("  system directories (ro): %s", strings.Join(parts, ", "))
 	}
 	if len(hidden) > 0 {
 		p("  hidden in /etc (%d): %s", len(hidden), strings.Join(hidden, ", "))
@@ -131,16 +131,16 @@ func Print(w io.Writer, info Info, color bool) {
 		p("  no hosts allowed")
 	}
 	for _, e := range s.Allow {
-		p("  %s", Escape(e.Raw))
+		p("  %s  %s", Escape(e.Raw), e.Origin)
 	}
 
 	p("%s", st.bold("Environment (names only):"))
 	var names []string
 	for _, v := range s.Env {
-		names = append(names, envName(st, v.Name, ""))
+		names = append(names, envName(st, v.Name, v.Origin, false))
 	}
 	for _, n := range s.Unset {
-		names = append(names, envName(st, n, " (unset)"))
+		names = append(names, envName(st, n.Name, n.Origin, true))
 	}
 	if len(names) == 0 {
 		p("  none")
@@ -152,9 +152,9 @@ func Print(w io.Writer, info Info, color bool) {
 	p("%s", lastLine(st, info))
 }
 
-// projectMode returns the mode of the mount that holds the project folder:
-// the mount at the folder, or else the deepest mount above it.
-func projectMode(s spec.Spec, dir string) spec.Mode {
+// workMode returns the mode of the mount that holds the working directory:
+// the mount at the directory, or else the deepest mount above it.
+func workMode(s spec.Spec, dir string) spec.Mode {
 	var mode spec.Mode
 	best := -1
 	for _, m := range s.Mounts {
@@ -168,48 +168,78 @@ func projectMode(s spec.Spec, dir string) spec.Mode {
 	return mode
 }
 
-// lastLine is the one line that ends the summary. The mode of the project
+// lastLine is the one line that ends the summary. The mode of the working directory
 // mount is first, so a long path cannot push it out of view.
 func lastLine(st style, info Info) string {
-	mode := string(projectMode(info.Spec, info.ProjectDir))
+	mode := string(workMode(info.Spec, info.WorkDir))
 	if mode == string(spec.ModeRW) || mode == string(spec.ModeOverlay) {
 		mode = st.yellow(mode)
 	}
-	status := "profile loaded"
-	if !info.ProfileFound {
-		status = "no profile, defaults apply"
+	status := "project file loaded"
+	if !info.ProjectFound {
+		status = "no project file, defaults apply"
 	}
-	line := fmt.Sprintf("Project %s  %s  %s", mode, Escape(info.ProjectDir), status)
+	line := fmt.Sprintf("Working directory %s  %s  %s", mode, Escape(info.WorkDir), status)
 	if info.Entrypoint != "" {
 		line += "  entrypoint " + Escape(info.Entrypoint)
 	}
 	return line
 }
 
-// PrintPlan writes what --inspect adds to the summary: all entrypoint
-// names. The summary already lists the ports. It says that masen opened and
-// started nothing.
-func PrintPlan(w io.Writer, entrypoints []string, color bool) {
-	st := style{color}
-	p := func(format string, a ...any) { fmt.Fprintf(w, format+"\n", a...) }
-	names := "none"
-	if len(entrypoints) > 0 {
-		esc := make([]string, len(entrypoints))
-		for i, n := range entrypoints {
-			esc[i] = Escape(n)
-		}
-		names = strings.Join(esc, ", ")
-	}
-	p("%s %s", st.bold("Entrypoints:"), names)
-	p("No ports opened. No program started.")
+// PlanEntry is an entrypoint with the names of the profiles that it uses.
+type PlanEntry struct {
+	Name string
+	Use  []string
 }
 
-func envName(st style, name, suffix string) string {
+// PrintPlan writes what --inspect adds to the summary: each entrypoint with
+// its profiles. The summary already lists the ports. It says that masen opened
+// and started nothing.
+func PrintPlan(w io.Writer, entrypoints []PlanEntry, color bool) {
+	st := style{color}
+	p := func(format string, a ...any) { fmt.Fprintf(w, format+"\n", a...) }
+	if len(entrypoints) == 0 {
+		p("%s none", st.bold("Entrypoints:"))
+	} else {
+		p("%s", st.bold("Entrypoints:"))
+	}
+	for _, ep := range entrypoints {
+		use := "top level only"
+		if len(ep.Use) > 0 {
+			esc := make([]string, len(ep.Use))
+			for i, n := range ep.Use {
+				esc[i] = Escape(n)
+			}
+			use = "uses " + strings.Join(esc, ", ")
+		}
+		p("  %s  %s", Escape(ep.Name), use)
+	}
+	PrintNothingRan(w)
+}
+
+// PrintNothingRan tells that --inspect opened no port and started no program.
+func PrintNothingRan(w io.Writer) {
+	fmt.Fprintln(w, "No ports opened. No program started.")
+}
+
+// envName shows an env name with its source. A variable that masen sets or
+// passes on its own has no source.
+func envName(st style, name string, origin spec.Origin, unset bool) string {
 	e := Escape(name)
 	if secretLooking(name) {
 		e = st.yellow(e)
 	}
-	return e + suffix
+	var notes []string
+	if origin != spec.OriginDefault {
+		notes = append(notes, origin.String())
+	}
+	if unset {
+		notes = append(notes, "unset")
+	}
+	if len(notes) == 0 {
+		return e
+	}
+	return e + " (" + strings.Join(notes, ", ") + ")"
 }
 
 func userLine(st style, m spec.Mount) string {

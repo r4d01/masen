@@ -14,7 +14,7 @@ import (
 	"testing"
 
 	"github.com/r4d01/masen/internal/menu"
-	"github.com/r4d01/masen/internal/profile"
+	"github.com/r4d01/masen/internal/project"
 	"github.com/r4d01/masen/internal/spec"
 )
 
@@ -71,7 +71,7 @@ func newEnv(t *testing.T) *env {
 			return 7
 		},
 		edit: func(c editConfig) int { e.edits = append(e.edits, c); return 9 },
-		importProfile: func(c editConfig, src string) int {
+		importProject: func(c editConfig, src string) int {
 			e.imports = append(e.imports, c)
 			e.importSrcs = append(e.importSrcs, src)
 			return 8
@@ -80,10 +80,10 @@ func newEnv(t *testing.T) *env {
 	return e
 }
 
-// profile writes the profile of the current folder.
-func (e *env) profile(t *testing.T, body string) {
+// project file writes the project file of the working directory.
+func (e *env) project(t *testing.T, body string) {
 	t.Helper()
-	p := filepath.Join(e.home, ".config", "masen", profile.FileName(e.proj))
+	p := filepath.Join(e.home, ".config", "masen", project.FileName(e.proj))
 	if err := os.WriteFile(p, []byte(body), 0o600); err != nil {
 		t.Fatal(err)
 	}
@@ -115,7 +115,7 @@ func TestHelp(t *testing.T) {
 			t.Errorf("%s exit = %d", a, c)
 		}
 		out := e.out.String()
-		if !strings.HasPrefix(out, "First run in a folder without a profile:") || !strings.Contains(out, "usage: masen") || e.errb.Len() != 0 {
+		if !strings.HasPrefix(out, "First run in a directory without a project file:") || !strings.Contains(out, "usage: masen") || e.errb.Len() != 0 {
 			t.Errorf("%s: stdout %q stderr %q", a, e.out, e.errb)
 		}
 	}
@@ -129,7 +129,7 @@ func TestUsageErrors(t *testing.T) {
 		{[]string{"--bogus", "x"}, "masen: unknown option --bogus. Try masen --help\n"},
 		{[]string{"--mount", ".:ro", "--bogus", "x"}, "masen: unknown option --bogus. Try masen --help\n"},
 		{[]string{"--mount", "bogus", "--bogus", "x"}, "masen: unknown option --bogus. Try masen --help\n"},
-		{[]string{}, "masen: no program or profile here. Try masen --mount .:ro ls, masen --import TEMPLATE, or masen --help\n"},
+		{[]string{}, "masen: no program or project file here. Try masen --mount .:ro ls, masen --import TEMPLATE, or masen --help\n"},
 		{[]string{"--mount", "", "x"}, "masen: --mount needs a path. Try masen --mount .:ro ls\n"},
 		{[]string{"--mount"}, "masen: --mount needs a path. Try masen --mount .:ro ls\n"},
 		{[]string{"--port", "", "x"}, "masen: --port needs a mapping such as --port 8080:3000. Try masen --help\n"},
@@ -160,10 +160,10 @@ func TestUsageMessagesAreInTheManual(t *testing.T) {
 	}
 	for _, want := range []string{
 		"masen: unknown option --bogus. Try masen --help",
-		"masen: no program or profile here. Try masen --mount .:ro ls, masen --import TEMPLATE, or masen --help",
+		"masen: no program or project file here. Try masen --mount .:ro ls, masen --import TEMPLATE, or masen --help",
 		"masen: --mount needs a path. Try masen --mount .:ro ls",
 		"masen: --port needs a mapping such as --port 8080:3000",
-		"masen: no program and no entrypoint in the profile. Try masen --edit to add entrypoints, or masen --help",
+		"masen: no program and no entrypoint in the project file. Try masen --edit to add entrypoints, or masen --help",
 		"masen: --edit takes no other option. Try masen --help",
 	} {
 		if !strings.Contains(string(page), want) {
@@ -198,13 +198,13 @@ func TestRunReceivesCheckedConfig(t *testing.T) {
 func TestRunRefusal(t *testing.T) {
 	e := newEnv(t)
 	e.d.physicalCwd = func() (string, error) { return e.home, nil }
-	e.wantErr(t, e.main("true"), e.home, "project folder")
+	e.wantErr(t, e.main("true"), e.home, "working directory")
 }
 
 func TestMainFailEscapesError(t *testing.T) {
 	e := newEnv(t)
 	e.d.physicalCwd = func() (string, error) { return "", errors.New("bad \x1b[31m") }
-	e.wantErr(t, e.main("true"), `masen: cannot find the current folder: bad \x1b[31m`+"\n")
+	e.wantErr(t, e.main("true"), `masen: cannot find the working directory: bad \x1b[31m`+"\n")
 	if strings.Contains(e.errb.String(), "\x1b") {
 		t.Errorf("raw escape in %q", e.errb.String())
 	}
@@ -218,7 +218,7 @@ func TestUnsafeCwd(t *testing.T) {
 		e := newEnv(t)
 		c := cwd(e)
 		e.d.physicalCwd = func() (string, error) { return c, nil }
-		t.Run(name, func(t *testing.T) { e.wantErr(t, e.main("true"), "project folder") })
+		t.Run(name, func(t *testing.T) { e.wantErr(t, e.main("true"), "working directory") })
 	}
 	// physicalCwd resolves a symlink to $HOME. HOME itself can be a symlink.
 	e := newEnv(t)
@@ -233,7 +233,7 @@ func TestUnsafeCwd(t *testing.T) {
 		return ""
 	}
 	e.d.physicalCwd = func() (string, error) { return e.home, nil }
-	e.wantErr(t, e.main("true"), "project folder")
+	e.wantErr(t, e.main("true"), "working directory")
 }
 
 func TestReplaceableExecutables(t *testing.T) {
@@ -241,15 +241,15 @@ func TestReplaceableExecutables(t *testing.T) {
 		for name, setup := range map[string]func(e *env, t *testing.T) []string{
 			"project": func(e *env, t *testing.T) []string { return nil },
 			"project with .: ro": func(e *env, t *testing.T) []string {
-				e.profile(t, "mounts:\n  .: ro\n")
+				e.project(t, "mounts:\n  .: ro\n")
 				return nil
 			},
 			"project with .: overlay": func(e *env, t *testing.T) []string {
-				e.profile(t, "mounts:\n  .: overlay\n")
+				e.project(t, "mounts:\n  .: overlay\n")
 				return nil
 			},
-			"profile rw mount": func(e *env, t *testing.T) []string {
-				e.profile(t, "mounts:\n  "+filepath.Join(e.home, "tools")+": rw\n")
+			"project file rw mount": func(e *env, t *testing.T) []string {
+				e.project(t, "mounts:\n  "+filepath.Join(e.home, "tools")+": rw\n")
 				return nil
 			},
 			"cli rw mount": func(e *env, t *testing.T) []string {
@@ -281,7 +281,7 @@ func TestReplaceableExecutables(t *testing.T) {
 	}
 }
 
-func TestFolderMountsRoAllowed(t *testing.T) {
+func TestDirMountsRoAllowed(t *testing.T) {
 	e := newEnv(t)
 	tools := filepath.Join(e.home, "tools")
 	if err := os.MkdirAll(tools, 0o700); err != nil {
@@ -296,16 +296,16 @@ func TestFolderMountsRoAllowed(t *testing.T) {
 	}
 }
 
-func TestProfileFolderOverlap(t *testing.T) {
+func TestProjectDirOverlap(t *testing.T) {
 	cfg := func(e *env) string { return filepath.Join(e.home, ".config") }
 	e := newEnv(t)
-	e.wantErr(t, e.main("--mount", cfg(e)+":rw", "true"), "profile folder")
+	e.wantErr(t, e.main("--mount", cfg(e)+":rw", "true"), "config directory")
 	e = newEnv(t)
-	e.profile(t, "mounts:\n  .: ro\n  "+cfg(e)+": rw\n")
-	e.wantErr(t, e.main("true"), "profile folder")
+	e.project(t, "mounts:\n  .: ro\n  "+cfg(e)+": rw\n")
+	e.wantErr(t, e.main("true"), "config directory")
 	e = newEnv(t)
-	e.profile(t, "mounts:\n  .: ro\n")
-	e.wantErr(t, e.main("--mount", cfg(e)+":rw", "true"), "profile folder")
+	e.project(t, "mounts:\n  .: ro\n")
+	e.wantErr(t, e.main("--mount", cfg(e)+":rw", "true"), "config directory")
 	// ro and overlay are permitted.
 	e = newEnv(t)
 	if c := e.main("--mount", cfg(e)+":ro", "true"); c != 7 {
@@ -321,7 +321,7 @@ func TestMergeAndDuplicates(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	e.profile(t, "mounts:\n  "+a+": ro\n")
+	e.project(t, "mounts:\n  "+a+": ro\n")
 	if c := e.main("--mount", b+":rw", "true"); c != 7 {
 		t.Fatalf("exit = %d; stderr:\n%s", c, e.errb)
 	}
@@ -329,11 +329,11 @@ func TestMergeAndDuplicates(t *testing.T) {
 	for _, m := range e.runs[0].Spec.Mounts {
 		origin[m.Dest] = m.Origin
 	}
-	if origin[a] != spec.OriginProfile || origin[b] != spec.OriginCLI {
+	if origin[a] != spec.OriginProject || origin[b] != spec.OriginCLI {
 		t.Errorf("origins: %v %v", origin[a], origin[b])
 	}
 	e = newEnv(t)
-	e.profile(t, "mounts:\n  "+a+": ro\n")
+	e.project(t, "mounts:\n  "+a+": ro\n")
 	e.wantErr(t, e.main("--mount", a+":rw", "true"), a)
 }
 
@@ -355,7 +355,7 @@ func TestOverlayNeeded(t *testing.T) {
 		t.Errorf("nested: exit %d, overlay %v\n%s", c, e.overlay, e.errb)
 	}
 	e = newEnv(t)
-	e.profile(t, "mounts:\n  .: overlay\n")
+	e.project(t, "mounts:\n  .: overlay\n")
 	if c := e.main("true"); c != 7 || !e.overlay[0] {
 		t.Errorf(".: overlay: exit %d, overlay %v\n%s", c, e.overlay, e.errb)
 	}
@@ -366,8 +366,8 @@ func TestOverlayNeeded(t *testing.T) {
 
 func TestBareIPv6Allow(t *testing.T) {
 	e := newEnv(t)
-	e.profile(t, "allow: ['::1']\n")
-	e.wantErr(t, e.main("true"), filepath.Join(e.home, ".config", "masen", profile.FileName(e.proj)), "brackets")
+	e.project(t, "allow: ['::1']\n")
+	e.wantErr(t, e.main("true"), filepath.Join(e.home, ".config", "masen", project.FileName(e.proj)), "brackets")
 }
 
 func TestColor(t *testing.T) {
@@ -450,22 +450,22 @@ func TestDispatch(t *testing.T) {
 	}
 }
 
-func TestRefusedFolders(t *testing.T) {
+func TestRefusedDirs(t *testing.T) {
 	for _, name := range []string{"edit", "import x"} {
 		e := newEnv(t)
 		e.d.getenv = func(k string) string {
 			if k == "HOME" {
-				return e.proj // the run rejects this folder as the current one
+				return e.proj // the run rejects this directory as the current one
 			}
 			return ""
 		}
-		e.wantErr(t, e.main(strings.Fields("--"+name)...), "masen: does not run in "+e.proj+"; work in a project folder below it\n")
+		e.wantErr(t, e.main(strings.Fields("--"+name)...), "masen: does not run in "+e.proj+"; work in a directory below it\n")
 		if len(e.edits)+len(e.imports) != 0 {
 			t.Errorf("%s: reached the command", name)
 		}
 		e = newEnv(t)
 		e.d.physicalCwd = func() (string, error) { return "/etc", nil }
-		e.wantErr(t, e.main(strings.Fields("--"+name)...), "masen: does not run in /etc; work in a project folder below it")
+		e.wantErr(t, e.main(strings.Fields("--"+name)...), "masen: does not run in /etc; work in a directory below it")
 		e = newEnv(t)
 		e.d.physicalCwd = func() (string, error) { return "/a\nb", nil }
 		e.d.getenv = func(string) string { return "/a\nb" }
@@ -479,7 +479,7 @@ func TestHelpListsCommands(t *testing.T) {
 		if c := e.main(args...); c != 0 || len(e.edits)+len(e.imports) != 0 {
 			t.Errorf("%q exit = %d", args, c)
 		}
-		for _, w := range []string{"       masen --edit\n", "       masen --import FILE.yaml.tmpl|https://URL.yaml.tmpl|FOLDER\n", "  --import SOURCE "} {
+		for _, w := range []string{"       masen --edit\n", "       masen --import FILE.yaml.tmpl|https://URL.yaml.tmpl|DIRECTORY\n", "  --import SOURCE "} {
 			if !strings.Contains(e.out.String(), w) || e.errb.Len() != 0 {
 				t.Errorf("stdout %q stderr %q", e.out, e.errb)
 			}
@@ -500,7 +500,7 @@ func freeTCPPort(t *testing.T) string {
 func TestPortsReachRun(t *testing.T) {
 	host := freeTCPPort(t)
 	e := newEnv(t)
-	e.profile(t, "ports:\n  - \""+freeTCPPort(t)+":3000\"\n")
+	e.project(t, "ports:\n  - \""+freeTCPPort(t)+":3000\"\n")
 	if c := e.main("--port", host+":4000", "true"); c != 7 {
 		t.Fatalf("exit = %d; stderr:\n%s", c, e.errb)
 	}
@@ -525,7 +525,7 @@ func TestPortInUseFailsBeforeSummary(t *testing.T) {
 	host := strconv.Itoa(l.Addr().(*net.TCPAddr).Port)
 	e := newEnv(t)
 	e.wantErr(t, e.main("--port", host+":3000", "true"), "address already in use")
-	if len(e.runs) != 0 || strings.Contains(e.errb.String(), "Profile:") {
+	if len(e.runs) != 0 || strings.Contains(e.errb.String(), "Project file:") {
 		t.Errorf("runs = %d; stderr:\n%s", len(e.runs), e.errb)
 	}
 }
@@ -549,7 +549,7 @@ func (e *env) lastArgs(t *testing.T) []string {
 
 func TestEntrypointByName(t *testing.T) {
 	e := newEnv(t)
-	e.profile(t, twoEntrypoints)
+	e.project(t, twoEntrypoints)
 	e.d.chooseEntry = func([]menu.Item) (int, error) { t.Error("menu shown"); return 0, nil }
 	if c := e.main("--port", freeTCPPort(t)+":3000", "--entrypoint", "two"); c != 7 {
 		t.Fatalf("exit = %d; stderr:\n%s", c, e.errb)
@@ -561,22 +561,22 @@ func TestEntrypointByName(t *testing.T) {
 
 func TestEntrypointUnknown(t *testing.T) {
 	e := newEnv(t)
-	e.profile(t, twoEntrypoints)
-	e.wantErr(t, e.main("--entrypoint", "no\x1b"), `masen: no entrypoint "no\x1b" in the profile; entrypoints: one, two`)
+	e.project(t, twoEntrypoints)
+	e.wantErr(t, e.main("--entrypoint", "no\x1b"), `masen: no entrypoint "no\x1b" in the project file; entrypoints: one, two`)
 }
 
-func TestEntrypointNoProfile(t *testing.T) {
+func TestEntrypointNoProject(t *testing.T) {
 	e := newEnv(t)
-	e.wantErr(t, e.main("--entrypoint", "x"), "masen: --entrypoint x needs a profile, and there is none for this folder; create one with masen --import <file or URL>")
+	e.wantErr(t, e.main("--entrypoint", "x"), "masen: --entrypoint x needs a project file, and there is none for this directory; create one with masen --import <file or URL>")
 }
 
 func TestEntrypointNoEntrypoints(t *testing.T) {
 	e := newEnv(t)
-	e.profile(t, "allow: [example.com]\n")
-	e.wantErr(t, e.main("--entrypoint", "x"), "masen: --entrypoint x: the profile has no entrypoints; add them with masen --edit")
+	e.project(t, "allow: [example.com]\n")
+	e.wantErr(t, e.main("--entrypoint", "x"), "masen: --entrypoint x: the project file has no entrypoints; add them with masen --edit")
 }
 
-// manyEntrypoints is a profile with 12 entrypoints, e01 to e12.
+// manyEntrypoints is a project file with 12 entrypoints, e01 to e12.
 func manyEntrypoints() string {
 	var b strings.Builder
 	b.WriteString("entrypoints:\n")
@@ -590,7 +590,7 @@ const firstTen = "e01, e02, e03, e04, e05, e06, e07, e08, e09, e10, and 2 more"
 
 func TestEntrypointListsTenNames(t *testing.T) {
 	e := newEnv(t)
-	e.profile(t, manyEntrypoints())
+	e.project(t, manyEntrypoints())
 	e.wantErr(t, e.main("--entrypoint", "x"), "entrypoints: "+firstTen)
 	if strings.Contains(e.errb.String(), "e11") {
 		t.Errorf("lists more than 10 names:\n%s", e.errb)
@@ -599,14 +599,14 @@ func TestEntrypointListsTenNames(t *testing.T) {
 
 func TestEntrypointNoTerminalListsTenNames(t *testing.T) {
 	e := newEnv(t)
-	e.profile(t, manyEntrypoints())
+	e.project(t, manyEntrypoints())
 	e.d.stdinIsTerminal, e.d.stderrIsTerminal = false, false
 	e.wantErr(t, e.main(), "entrypoints: "+firstTen)
 }
 
 func TestEntrypointSummaryShowsNameNotArguments(t *testing.T) {
 	e := newEnv(t)
-	e.profile(t, "entrypoints:\n  - name: one\n    command: [echo, SECRETARG]\n")
+	e.project(t, "entrypoints:\n  - name: one\n    command: [echo, SECRETARG]\n")
 	if c := e.main(); c != 7 {
 		t.Fatalf("exit = %d; stderr:\n%s", c, e.errb)
 	}
@@ -622,7 +622,7 @@ func TestEntrypointSummaryShowsNameNotArguments(t *testing.T) {
 
 func TestEntrypointSingleRunsDirectly(t *testing.T) {
 	e := newEnv(t)
-	e.profile(t, "entrypoints:\n  - name: one\n    command: [echo, '1']\n")
+	e.project(t, "entrypoints:\n  - name: one\n    command: [echo, '1']\n")
 	e.d.chooseEntry = func([]menu.Item) (int, error) { t.Error("menu shown"); return 0, nil }
 	if c := e.main(); c != 7 {
 		t.Fatalf("exit = %d; stderr:\n%s", c, e.errb)
@@ -634,15 +634,15 @@ func TestEntrypointSingleRunsDirectly(t *testing.T) {
 
 func TestEntrypointNone(t *testing.T) {
 	e := newEnv(t)
-	e.wantErr(t, e.main(), "masen: no program or profile here. Try masen --mount .:ro ls, masen --import TEMPLATE, or masen --help\n")
+	e.wantErr(t, e.main(), "masen: no program or project file here. Try masen --mount .:ro ls, masen --import TEMPLATE, or masen --help\n")
 	e = newEnv(t)
-	e.profile(t, "allow: [a.example]\n")
-	e.wantErr(t, e.main("--mount", "x"), "masen: no program and no entrypoint in the profile. Try masen --edit to add entrypoints, or masen --help\n")
+	e.project(t, "allow: [a.example]\n")
+	e.wantErr(t, e.main("--mount", "x"), "masen: no program and no entrypoint in the project file. Try masen --edit to add entrypoints, or masen --help\n")
 }
 
 func TestEntrypointMenu(t *testing.T) {
 	e := newEnv(t)
-	e.profile(t, twoEntrypoints)
+	e.project(t, twoEntrypoints)
 	e.d.stdinIsTerminal, e.d.stderrIsTerminal = true, true
 	var items []menu.Item
 	e.d.chooseEntry = func(i []menu.Item) (int, error) { items = i; return 1, nil }
@@ -659,7 +659,7 @@ func TestEntrypointMenu(t *testing.T) {
 
 func TestEntrypointMenuCancelled(t *testing.T) {
 	e := newEnv(t)
-	e.profile(t, twoEntrypoints)
+	e.project(t, twoEntrypoints)
 	e.d.stdinIsTerminal, e.d.stderrIsTerminal = true, true
 	e.d.chooseEntry = func([]menu.Item) (int, error) { return 0, menu.ErrCancelled }
 	e.wantErr(t, e.main(), "masen: no entrypoint chosen")
@@ -667,7 +667,7 @@ func TestEntrypointMenuCancelled(t *testing.T) {
 
 func TestEntrypointMenuInterrupted(t *testing.T) {
 	e := newEnv(t)
-	e.profile(t, twoEntrypoints)
+	e.project(t, twoEntrypoints)
 	e.d.stdinIsTerminal, e.d.stderrIsTerminal = true, true
 	e.d.chooseEntry = func([]menu.Item) (int, error) { return 0, menu.Interrupted{Signal: syscall.SIGHUP} }
 	var raised os.Signal
@@ -690,7 +690,7 @@ func TestEntrypointMenuNeedsTerminal(t *testing.T) {
 	const want = "masen: choosing an entrypoint needs a terminal; use --entrypoint NAME or give a program; entrypoints: one, two"
 	for _, term := range [][2]bool{{false, true}, {true, false}, {false, false}} {
 		e := newEnv(t)
-		e.profile(t, twoEntrypoints)
+		e.project(t, twoEntrypoints)
 		e.d.stdinIsTerminal, e.d.stderrIsTerminal = term[0], term[1]
 		e.d.chooseEntry = func([]menu.Item) (int, error) { t.Error("menu shown"); return 0, nil }
 		e.wantErr(t, e.main(), want)
@@ -699,7 +699,7 @@ func TestEntrypointMenuNeedsTerminal(t *testing.T) {
 
 func TestProgramIgnoresEntrypoints(t *testing.T) {
 	e := newEnv(t)
-	e.profile(t, twoEntrypoints)
+	e.project(t, twoEntrypoints)
 	e.d.chooseEntry = func([]menu.Item) (int, error) { t.Error("menu shown"); return 0, nil }
 	if c := e.main("echo", "--entrypoint", "two"); c != 7 {
 		t.Fatalf("exit = %d; stderr:\n%s", c, e.errb)
@@ -711,7 +711,7 @@ func TestProgramIgnoresEntrypoints(t *testing.T) {
 
 func TestEntrypointMenuDoesNotFit(t *testing.T) {
 	e := newEnv(t)
-	e.profile(t, twoEntrypoints)
+	e.project(t, twoEntrypoints)
 	e.d.stdinIsTerminal, e.d.stderrIsTerminal = true, true
 	e.d.chooseEntry = func([]menu.Item) (int, error) { return 0, menu.ErrDoesNotFit }
 	e.wantErr(t, e.main(), "masen: the entrypoint menu does not fit the terminal; use --entrypoint NAME or give a program\nEntrypoints: one, two\nTo see all names, run masen --inspect\n")
@@ -724,7 +724,7 @@ func TestEntrypointMenuRefusalListsTenNames(t *testing.T) {
 	for i := 1; i <= 24; i++ {
 		fmt.Fprintf(&b, "  - name: run%02d\n    command: [echo, hi]\n", i)
 	}
-	e.profile(t, b.String())
+	e.project(t, b.String())
 	e.d.stdinIsTerminal, e.d.stderrIsTerminal = true, true
 	e.d.chooseEntry = func([]menu.Item) (int, error) { return 0, menu.ErrDoesNotFit }
 	if got := e.main(); got != 125 {
@@ -743,22 +743,22 @@ func TestEntrypointMenuRefusalListsTenNames(t *testing.T) {
 	}
 }
 
-// A run with a broken profile prints the first error alone: one line and no
+// A run with a broken project file prints the first error alone: one line and no
 // hint.
-func TestBrokenProfilePrintsOneLine(t *testing.T) {
+func TestBrokenProjectPrintsOneLine(t *testing.T) {
 	e := newEnv(t)
-	e.profile(t, "bogus: 1\n")
-	e.wantErr(t, e.main("true"), "masen: "+filepath.Join(e.home, ".config", "masen", profile.FileName(e.proj))+": ")
+	e.project(t, "bogus: 1\n")
+	e.wantErr(t, e.main("true"), "masen: "+filepath.Join(e.home, ".config", "masen", project.FileName(e.proj))+": ")
 	if n := strings.Count(e.errb.String(), "\n"); n != 1 {
 		t.Errorf("stderr has %d lines:\n%s", n, e.errb)
 	}
 }
 
-// A relative entry and the absolute path of the same folder are duplicates at
+// A relative entry and the absolute path of the same directory are duplicates at
 // run, and also at save.
 func TestRelativeAndAbsoluteDuplicate(t *testing.T) {
 	e := newEnv(t)
-	e.profile(t, "mounts:\n  x: ro\n  "+filepath.Join(e.proj, "x")+": rw\n")
+	e.project(t, "mounts:\n  x: ro\n  "+filepath.Join(e.proj, "x")+": rw\n")
 	e.wantErr(t, e.main("true"), "both resolve to "+filepath.Join(e.proj, "x"))
 }
 
@@ -769,16 +769,16 @@ const twoErrors = "mounts:\n  x: ro\n  ./x: rw\nenv:\n  - HOME\n"
 
 const twoErrorsFirst = "set by masen itself"
 
-func TestRunReportsFirstProfileError(t *testing.T) {
+func TestRunReportsFirstProjectError(t *testing.T) {
 	e := newEnv(t)
-	e.profile(t, twoErrors)
+	e.project(t, twoErrors)
 	e.wantErr(t, e.main("true"), twoErrorsFirst)
 	if strings.Contains(e.errb.String(), "both resolve") {
 		t.Errorf("run reported the duplicate first:\n%s", e.errb)
 	}
 }
 
-// edit and import get the physical project folder, with the symlinks
+// edit and import get the physical working directory, with the symlinks
 // resolved.
 func TestEditGetsPhysicalCwd(t *testing.T) {
 	e := newEnv(t)
@@ -791,38 +791,38 @@ func TestEditGetsPhysicalCwd(t *testing.T) {
 	}
 }
 
-// A check error of a found profile names the profile file one time. Without a
-// profile file, or for a command line error, no profile path is named.
-func TestRunCheckErrorNamesProfile(t *testing.T) {
+// A check error of a found project file names the project file one time. Without a
+// project file, or for a command line error, no project file path is named.
+func TestRunCheckErrorNamesProject(t *testing.T) {
 	e := newEnv(t)
-	e.profile(t, "env:\n  - HOME\n")
-	path := filepath.Join(e.home, ".config", "masen", profile.FileName(e.proj))
+	e.project(t, "env:\n  - HOME\n")
+	path := filepath.Join(e.home, ".config", "masen", project.FileName(e.proj))
 	e.wantErr(t, e.main("true"))
-	want := "masen: " + path + ": env name \"HOME\" is set by masen itself and can't be listed in the profile\n"
+	want := "masen: " + path + ": env name \"HOME\" is set by masen itself and can't be listed in the project file\n"
 	if got := e.errb.String(); got != want {
 		t.Errorf("stderr = %q, want %q", got, want)
 	}
 
 	e = newEnv(t)
 	cfg := filepath.Join(e.home, ".config")
-	e.wantErr(t, e.main("--mount", cfg+":rw", "true"), "profile folder")
-	if strings.Contains(e.errb.String(), profile.FileName(e.proj)) {
-		t.Errorf("error names a profile that does not exist:\n%s", e.errb)
+	e.wantErr(t, e.main("--mount", cfg+":rw", "true"), "config directory")
+	if strings.Contains(e.errb.String(), project.FileName(e.proj)) {
+		t.Errorf("error names a project file that does not exist:\n%s", e.errb)
 	}
 
 	e = newEnv(t)
-	e.profile(t, "allow: [a.com]\n")
+	e.project(t, "allow: [a.com]\n")
 	e.wantErr(t, e.main("--port", "x", "true"))
-	if strings.Contains(e.errb.String(), profile.FileName(e.proj)) {
-		t.Errorf("command line error names the profile:\n%s", e.errb)
+	if strings.Contains(e.errb.String(), project.FileName(e.proj)) {
+		t.Errorf("command line error names the project file:\n%s", e.errb)
 	}
 }
 
 // manual/exit-codes.md and manual/import-edit.md quote the first-error
 // messages and the advice for exit 125.
-func TestProfileErrorMessagesAreQuoted(t *testing.T) {
+func TestProjectErrorMessagesAreQuoted(t *testing.T) {
 	quotes := map[string][]string{
-		"../../manual/import-edit.md": {`line 1: unknown profile field "bogus"; saved`},
+		"../../manual/import-edit.md": {`line 1: unknown project file field "bogus"; saved`},
 		"../../manual/exit-codes.md": {
 			"A script cannot use either the prefix or the exit code to identify the source of the failure with certainty.",
 		},
@@ -847,13 +847,13 @@ func TestInspectShowsPlanWithoutRunning(t *testing.T) {
 	for i := 1; i <= 24; i++ {
 		fmt.Fprintf(&body, "  - name: run%02d\n    command: [echo, secret-arg]\n", i)
 	}
-	e.profile(t, body.String())
+	e.project(t, body.String())
 	e.d.lookupBwrap = func() (string, error) { t.Error("bwrap looked up"); return "", errors.New("no") }
 	if c := e.main("--inspect", "--mount", "..:ro", "--port", "19090:4000"); c != 0 {
 		t.Fatalf("exit = %d; stderr:\n%s", c, e.errb)
 	}
 	out := e.errb.String()
-	for _, want := range []string{"run01, run02", "run23, run24", "127.0.0.1:18080 -> sandbox 3000", "127.0.0.1:19090 -> sandbox 4000", "command line", "Project rw  " + e.proj + "  profile loaded\n", "No ports opened. No program started."} {
+	for _, want := range []string{"  run01  top level only\n", "  run24  top level only\n", "127.0.0.1:18080 -> sandbox 3000", "127.0.0.1:19090 -> sandbox 4000", "command line", "Working directory rw  " + e.proj + "  project file loaded\n", "No ports opened. No program started."} {
 		if !strings.Contains(out, want) {
 			t.Errorf("stderr lacks %q:\n%s", want, out)
 		}
@@ -875,24 +875,24 @@ func TestInspectKeepsOccupiedPortAndMarker(t *testing.T) {
 	defer l.Close()
 	port := l.Addr().(*net.TCPAddr).Port
 	marker := filepath.Join(e.proj, "marker")
-	e.profile(t, fmt.Sprintf("ports: [\"%d:3000\"]\nentrypoints:\n  - name: only\n    command: [touch, %s]\n", port, marker))
+	e.project(t, fmt.Sprintf("ports: [\"%d:3000\"]\nentrypoints:\n  - name: only\n    command: [touch, %s]\n", port, marker))
 	if c := e.main("--inspect"); c != 0 {
 		t.Fatalf("exit = %d; stderr:\n%s", c, e.errb)
 	}
 	if _, err := os.Stat(marker); err == nil {
 		t.Error("marker created")
 	}
-	if !strings.Contains(e.errb.String(), "Entrypoints: only") {
+	if !strings.Contains(e.errb.String(), "  only  top level only\n") {
 		t.Errorf("stderr:\n%s", e.errb)
 	}
 }
 
-func TestInspectWithoutProfile(t *testing.T) {
+func TestInspectWithoutProject(t *testing.T) {
 	e := newEnv(t)
 	if c := e.main("--inspect"); c != 0 {
 		t.Fatalf("exit = %d; stderr:\n%s", c, e.errb)
 	}
-	for _, want := range []string{"Project rw  " + e.proj + "  no profile, defaults apply\n", "Entrypoints: none"} {
+	for _, want := range []string{"Working directory rw  " + e.proj + "  no project file, defaults apply\n", "Entrypoints: none"} {
 		if !strings.Contains(e.errb.String(), want) {
 			t.Errorf("stderr lacks %q:\n%s", want, e.errb)
 		}
@@ -905,22 +905,22 @@ func TestInspectRefusals(t *testing.T) {
 		want string
 	}{
 		{[]string{"--inspect", "true"}, "--inspect takes no program"},
-		{[]string{"--inspect", "--entrypoint", "x"}, "--inspect takes no --entrypoint"},
+		{[]string{"--inspect", "--entrypoint", "x"}, "--entrypoint x needs a project file"},
 		{[]string{"--inspect", "--edit"}, "--edit takes no other option"},
 	} {
 		e := newEnv(t)
 		e.wantErr(t, e.main(tc.args...), tc.want)
 	}
 	e := newEnv(t)
-	e.profile(t, "mounts:\n  \"/x-${masen.Bad}\": ro\n")
+	e.project(t, "mounts:\n  \"/x-${masen.Bad}\": ro\n")
 	e.wantErr(t, e.main("--inspect"), "Bad")
 }
 
 func TestRunEndsWithLastLine(t *testing.T) {
 	e := newEnv(t)
-	e.profile(t, "entrypoints:\n  - name: only\n    command: ['true']\n")
+	e.project(t, "entrypoints:\n  - name: only\n    command: ['true']\n")
 	e.main()
-	if !strings.HasSuffix(e.errb.String(), "Project rw  "+e.proj+"  profile loaded  entrypoint only\n") {
+	if !strings.HasSuffix(e.errb.String(), "Working directory rw  "+e.proj+"  project file loaded  entrypoint only\n") {
 		t.Errorf("stderr:\n%s", e.errb)
 	}
 }
@@ -930,9 +930,169 @@ func TestInspectMessagesAreInTheManual(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	for _, want := range []string{"masen: --inspect takes no program", "masen: --inspect takes no --entrypoint", "No ports opened. No program started."} {
+	for _, want := range []string{"masen: --inspect takes no program", "No ports opened. No program started."} {
 		if !strings.Contains(string(page), want) {
 			t.Errorf("manual/usage.md does not quote %q", want)
 		}
+	}
+}
+
+// profileFile has a top level, two profiles and three entrypoints. "web" uses
+// no profile, "dev" uses both, and "api" uses one.
+const profileFile = `
+allow: [top.example.com]
+env: [TOP_VAR]
+mounts:
+  top: ro
+profiles:
+  - name: creds
+    allow: [creds.example.com]
+    env: [CREDS_TOKEN]
+    mounts:
+      creds: ro
+  - name: build
+    mounts:
+      build: rw
+    ports: ["18081:3000"]
+entrypoints:
+  - name: web
+    command: [echo, web]
+  - name: dev
+    command: [echo, dev]
+    use: [creds, build]
+  - name: api
+    command: [echo, api]
+    use: [creds]
+`
+
+// profileProject writes profileFile with the directories that it mounts.
+func (e *env) profileProject(t *testing.T) {
+	t.Helper()
+	for _, d := range []string{"top", "creds", "build"} {
+		if err := os.Mkdir(filepath.Join(e.proj, d), 0o755); err != nil {
+			t.Fatal(err)
+		}
+	}
+	e.project(t, profileFile)
+}
+
+// mountDests lists the mounts that a project file gave, as "/dir/origin".
+func (e *env) mountDests(sp spec.Spec) []string {
+	var out []string
+	for _, m := range sp.Mounts {
+		if m.Origin != spec.OriginDefault {
+			out = append(out, strings.TrimPrefix(m.Dest, e.proj)+"/"+m.Origin.String())
+		}
+	}
+	return out
+}
+
+func TestEntrypointGetsItsProfiles(t *testing.T) {
+	e := newEnv(t)
+	e.profileProject(t)
+	if c := e.main("--entrypoint", "dev"); c != 7 {
+		t.Fatalf("exit = %d; stderr:\n%s", c, e.errb)
+	}
+	sp := e.runs[0].Spec
+	got := strings.Join(e.mountDests(sp), " ")
+	if !strings.Contains(got, "/top/top level") || !strings.Contains(got, "/creds/profile creds") || !strings.Contains(got, "/build/profile build") {
+		t.Errorf("mounts: %s", got)
+	}
+	if len(sp.Ports) != 1 || sp.Ports[0].Origin != spec.ProfileOrigin("build") {
+		t.Errorf("ports: %v", sp.Ports)
+	}
+	if len(sp.Allow) != 2 || len(sp.Unset) != 2 {
+		t.Errorf("allow %v, unset %v", sp.Allow, sp.Unset)
+	}
+}
+
+func TestProgramGetsOnlyTopLevel(t *testing.T) {
+	e := newEnv(t)
+	e.profileProject(t)
+	if c := e.main("true"); c != 7 {
+		t.Fatalf("exit = %d; stderr:\n%s", c, e.errb)
+	}
+	sp := e.runs[0].Spec
+	if got := strings.Join(e.mountDests(sp), " "); strings.Contains(got, "creds") || strings.Contains(got, "/build") || !strings.Contains(got, "/top/top level") {
+		t.Errorf("mounts: %s", got)
+	}
+	if len(sp.Ports) != 0 || len(sp.Allow) != 1 {
+		t.Errorf("ports %v, allow %v", sp.Ports, sp.Allow)
+	}
+}
+
+func TestEntrypointWithoutUseGetsOnlyTopLevel(t *testing.T) {
+	e := newEnv(t)
+	e.profileProject(t)
+	if c := e.main("--entrypoint", "web"); c != 7 {
+		t.Fatalf("exit = %d; stderr:\n%s", c, e.errb)
+	}
+	if got := strings.Join(e.mountDests(e.runs[0].Spec), " "); strings.Contains(got, "creds") {
+		t.Errorf("mounts: %s", got)
+	}
+}
+
+func TestInspectEntrypointPrintsRunSummary(t *testing.T) {
+	e := newEnv(t)
+	e.profileProject(t)
+	e.main("--entrypoint", "api")
+	runOut := e.errb.String()
+	e.errb.Reset()
+	runs := len(e.runs)
+	e.d.lookupBwrap = func() (string, error) { t.Error("bwrap looked up"); return "", errors.New("no") }
+	if c := e.main("--inspect", "--entrypoint", "api"); c != 0 {
+		t.Fatalf("exit = %d; stderr:\n%s", c, e.errb)
+	}
+	if e.errb.String() != runOut+"No ports opened. No program started.\n" {
+		t.Errorf("inspect:\n%s\nrun:\n%s", e.errb, runOut)
+	}
+	for _, want := range []string{"  creds.example.com  profile creds\n", "CREDS_TOKEN (profile creds, unset)", "TOP_VAR (top level, unset)", "profile creds\n"} {
+		if !strings.Contains(runOut, want) {
+			t.Errorf("stderr lacks %q:\n%s", want, runOut)
+		}
+	}
+	if len(e.runs) != runs {
+		t.Error("inspect ran")
+	}
+}
+
+func TestInspectListsUseOfEntrypoints(t *testing.T) {
+	e := newEnv(t)
+	e.profileProject(t)
+	if c := e.main("--inspect"); c != 0 {
+		t.Fatalf("exit = %d; stderr:\n%s", c, e.errb)
+	}
+	for _, want := range []string{"  web  top level only\n", "  dev  uses creds, build\n", "  api  uses creds\n"} {
+		if !strings.Contains(e.errb.String(), want) {
+			t.Errorf("stderr lacks %q:\n%s", want, e.errb)
+		}
+	}
+	if strings.Contains(e.errb.String(), "creds.example.com") {
+		t.Errorf("top-level summary shows a profile grant:\n%s", e.errb)
+	}
+}
+
+func TestInspectEntrypointUnknown(t *testing.T) {
+	e := newEnv(t)
+	e.profileProject(t)
+	e.wantErr(t, e.main("--inspect", "--entrypoint", "nope"), `no entrypoint "nope" in the project file`)
+}
+
+func TestEntrypointErrorPrefixIsInTheManual(t *testing.T) {
+	page, err := os.ReadFile("../../manual/profiles.md")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(string(page), "masen: entrypoint build: mount ") {
+		t.Error("manual/profiles.md does not quote the entrypoint error prefix")
+	}
+}
+
+func TestConflictInEntrypointRefusedBeforeRun(t *testing.T) {
+	e := newEnv(t)
+	e.project(t, "mounts:\n  /data: ro\nprofiles:\n  - name: wide\n    mounts:\n      /data: rw\nentrypoints:\n  - name: ok\n    command: ['true']\n  - name: bad\n    command: ['true']\n    use: [wide]\n")
+	e.wantErr(t, e.main("true"), "entrypoint bad: ")
+	if len(e.runs) != 0 {
+		t.Error("ran")
 	}
 }

@@ -1,4 +1,4 @@
-package profile
+package project
 
 import "fmt"
 
@@ -13,7 +13,7 @@ func (r *Refusal) Error() string {
 	return fmt.Sprintf("%s: %s. Fix: %s", r.Path, r.Problem, r.Fix)
 }
 
-// Conflict is the error that Save returns when the profile changed after
+// Conflict is the error that Save returns when the project file changed after
 // ReadForEdit.
 type Conflict struct {
 	Path string
@@ -23,8 +23,8 @@ func (c *Conflict) Error() string {
 	return fmt.Sprintf("%s changed since it was opened for editing", c.Path)
 }
 
-// SyncError is the error that Save returns when the new profile is in place, but
-// Save could not open or sync its folder. The profile can be lost after a crash.
+// SyncError is the error that Save returns when the new project file is in place, but
+// Save could not open or sync its directory. The project file can be lost after a crash.
 type SyncError struct {
 	Dir string
 	Err error

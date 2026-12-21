@@ -35,9 +35,9 @@ func refusedReason(dest string) string {
 	case dest == "/dev":
 		return "the sandbox has a minimal /dev (paths below /dev are allowed)"
 	case dest == "/tmp":
-		return "/tmp is a private in-memory folder in the sandbox; mounting it would expose the host's /tmp (paths below /tmp are allowed)"
+		return "/tmp is a private in-memory directory in the sandbox; mounting it would expose the host's /tmp (paths below /tmp are allowed)"
 	case dest == "/run":
-		return "/run is a private in-memory folder in the sandbox; mounting it would expose the host's /run and its sockets (paths below /run are allowed)"
+		return "/run is a private in-memory directory in the sandbox; mounting it would expose the host's /run and its sockets (paths below /run are allowed)"
 	case dest == "/run/masen" || strings.HasPrefix(dest, "/run/masen/"):
 		return "masen's own binary lives there"
 	case dest == "/etc/ssh/ssh_config":
@@ -74,10 +74,10 @@ type ResolvedMount struct {
 
 // resolveMounts parses the modes of the entries and expands each path against
 // home and cwd. It adds the result to prev, the mounts that were resolved
-// before. It refuses a path that masen cannot mount. It also refuses an entry
-// that resolves to the same path as an earlier entry. The error names the
-// origin of both entries of a duplicate. home and cwd must be clean absolute
-// paths.
+// before. It refuses a path that masen cannot mount. An entry that resolves to
+// the same path and has the same mode as an earlier entry merges with it; the
+// earlier entry stays. With a different mode it is an error that names the
+// origin of both entries. home and cwd must be clean absolute paths.
 func resolveMounts(prev []ResolvedMount, entries []MountEntry, origin Origin, home, cwd string) ([]ResolvedMount, error) {
 	out := slices.Clone(prev)
 	byDest := map[string]ResolvedMount{}
@@ -97,8 +97,11 @@ func resolveMounts(prev []ResolvedMount, entries []MountEntry, origin Origin, ho
 			return nil, fmt.Errorf("mount %q is refused (%s): %s", e.Path, dest, why)
 		}
 		if prev, dup := byDest[dest]; dup {
-			return nil, fmt.Errorf("mount %q (%s) and %q (%s) both resolve to %s",
-				prev.Path, prev.Origin, e.Path, origin, dest)
+			if prev.Mode != mode {
+				return nil, fmt.Errorf("mount %q (%s, %s) and %q (%s, %s) both resolve to %s with different modes; use one mode",
+					prev.Path, prev.Origin, prev.Mode, e.Path, origin, mode, dest)
+			}
+			continue
 		}
 		rm := ResolvedMount{MountEntry{e.Path, mode}, origin, dest}
 		byDest[dest] = rm

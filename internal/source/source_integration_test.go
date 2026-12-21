@@ -135,10 +135,10 @@ func TestReadFile(t *testing.T) {
 		t.Errorf("big file: %v", err)
 	}
 
-	folder := filepath.Join(dir, "d.yaml.tmpl")
-	os.Mkdir(folder, 0o700)
-	if _, err := (Reader{}).Read(folder); err == nil || !strings.Contains(err.Error(), "not a regular file") {
-		t.Errorf("folder: %v", err)
+	directory := filepath.Join(dir, "d.yaml.tmpl")
+	os.Mkdir(directory, 0o700)
+	if _, err := (Reader{}).Read(directory); err == nil || !strings.Contains(err.Error(), "not a regular file") {
+		t.Errorf("directory: %v", err)
 	}
 
 	if _, err := (Reader{}).Read(filepath.Join(dir, "missing.yaml.tmpl")); err == nil {
