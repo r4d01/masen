@@ -44,6 +44,12 @@ masen: /home/you/.config/masen/work: the current folder overlaps the profile fol
 masen: cannot read ./missing.yaml.tmpl: open ./missing.yaml.tmpl: no such file or directory; /home/you/.config/masen/project-0123456789abcdef0123456789abcdef.yaml not created
 ```
 
+This message is for a source that does not exist and is not a `.yaml.tmpl` name, for example a folder with a wrong name. It ends the command with exit code 125 and creates nothing:
+
+```
+masen: ~/src/no-such-folder does not exist; --import needs a .yaml.tmpl template file, an https:// URL or a folder that has a profile
+```
+
 These messages are for a folder source. They end the command with exit code 125 and create nothing:
 
 ```

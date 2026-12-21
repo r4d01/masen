@@ -194,7 +194,7 @@ func main(args []string, d deps) int {
 	if opts.inspect {
 		color := summary.UseColor(d.stderrIsTerminal, d.getenv("NO_COLOR"))
 		summary.Print(d.stderr, summary.Info{ProfilePath: res.Path, ProfileFound: res.Found, ProjectDir: cwd, Spec: sp}, color)
-		summary.PrintPlan(d.stderr, entrypointItems(res.Profile.Entrypoints), sp.Ports, color)
+		summary.PrintPlan(d.stderr, entrypointItems(res.Profile.Entrypoints), color)
 		return 0
 	}
 	if err := checkExecutable("bwrap", bwrapPath, cwd, rw); err != nil {

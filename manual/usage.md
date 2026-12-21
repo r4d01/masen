@@ -88,15 +88,14 @@ A profile applies only to the folder where you created it. In a subfolder, masen
 
 ## Inspect
 
-`masen --inspect` shows what a run in this folder gets. It loads and checks the profile, resolves the mounts and prints the full summary with the last line. Then it prints the names of all entrypoints and the planned ports:
+`masen --inspect` shows what a run in this folder gets. It loads and checks the profile, resolves the mounts and prints the full summary with the last line. Then it prints the names of all entrypoints:
 
 ```
 Entrypoints: build, test, review
-Planned port: 127.0.0.1:8080 -> sandbox 3000  profile
 No ports opened. No program started.
 ```
 
-It shows no entrypoint arguments and no environment values. The ports are planned: masen did not test if the host ports are free. `--inspect` shows no menu, opens no port and starts no program. Use `masen true` to test that the sandbox starts.
+It shows no entrypoint arguments and no environment values. The ports in the `Ports:` section are planned: masen did not test if the host ports are free. `--inspect` shows no menu, opens no port and starts no program. Use `masen true` to test that the sandbox starts.
 
 `--mount` and `--port` show what a run with the same options gets. Without a profile, `--inspect` shows the defaults. An error exits with 125, as in a run.
 

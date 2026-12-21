@@ -1,6 +1,7 @@
 package hostrun
 
 import (
+	"errors"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -26,6 +27,9 @@ func importProfile(cfg editConfig, src string) int {
 func importWith(cfg editConfig, src string, env editEnv) int {
 	folder := isFolder(src)
 	if !folder {
+		if missingFolder(src) {
+			return failf(env.stderr, "%s does not exist; --import needs a .yaml.tmpl template file, an https:// URL or a folder that has a profile", summary.Escape(src))
+		}
 		if err := source.Check(src); err != nil {
 			return failf(env.stderr, "%s", summary.Escape(err.Error()))
 		}
@@ -70,6 +74,17 @@ func isFolder(src string) bool {
 	}
 	info, err := os.Stat(src)
 	return err == nil && info.IsDir()
+}
+
+// missingFolder tells whether src is a local name that does not exist and
+// is not a template name. Such a name can be a folder that the user
+// mistyped.
+func missingFolder(src string) bool {
+	if strings.Contains(src, "://") || strings.HasSuffix(src, ".yaml.tmpl") {
+		return false
+	}
+	_, err := os.Stat(src)
+	return errors.Is(err, os.ErrNotExist)
 }
 
 // folderProfile returns the text of the profile of the folder dir. The file
