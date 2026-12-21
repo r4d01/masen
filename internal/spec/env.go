@@ -73,7 +73,7 @@ func checkReservedEnv(keys []EnvName, home string) error {
 	return nil
 }
 
-func buildEnv(env []string, keys []EnvName, home string) (vars []EnvVar, unset []EnvName, err error) {
+func buildEnv(env []string, keys []EnvName, home string) (vars []EnvVar, unset []EnvName) {
 	masen := masenEnv(home)
 	seen := map[string]bool{}
 	for _, v := range masen {
@@ -112,5 +112,5 @@ func buildEnv(env []string, keys []EnvName, home string) (vars []EnvVar, unset [
 		}
 	}
 	sort.SliceStable(vars, func(i, j int) bool { return vars[i].Name < vars[j].Name })
-	return vars, unset, nil
+	return vars, unset
 }

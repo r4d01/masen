@@ -19,10 +19,7 @@ func TestBuildEnv(t *testing.T) {
 		"TERM=xterm", "LANG=C", "LC_ALL=C", "LC_TIME=de", "PATH=/bin", "USER=u", "SHELL=/bin/sh",
 		"HOME=/home/u", "SECRET=x", "AWS_TOKEN=y", "HTTP_PROXY=evil", "MY_VAR=1", "MASEN=0",
 	}
-	vars, unset, err := buildEnv(host, envNames("MY_VAR", "NOT_SET", "NOT_SET", "TERM", "LC_MISSING"), "/home/u")
-	if err != nil {
-		t.Fatal(err)
-	}
+	vars, unset := buildEnv(host, envNames("MY_VAR", "NOT_SET", "NOT_SET", "TERM", "LC_MISSING"), "/home/u")
 	m := envMap(vars)
 	for _, n := range []string{"SECRET", "AWS_TOKEN"} {
 		if _, ok := m[n]; ok {
@@ -71,7 +68,7 @@ func TestReservedAndInvalidEnvNames(t *testing.T) {
 }
 
 func TestEnvLastAssignmentWins(t *testing.T) {
-	vars, _, _ := buildEnv([]string{"TERM=a", "TERM=b"}, nil, "/h")
+	vars, _ := buildEnv([]string{"TERM=a", "TERM=b"}, nil, "/h")
 	if envMap(vars)["TERM"].Value != "b" {
 		t.Error("expected last value")
 	}
@@ -98,7 +95,7 @@ func envNames(names ...string) []EnvName {
 
 func TestEnvOriginOfListedNames(t *testing.T) {
 	keys := []EnvName{{"MY_VAR", ProfileOrigin("p")}, {"TERM", OriginProject}, {"NOT_SET", ProfileOrigin("p")}}
-	vars, unset, _ := buildEnv([]string{"MY_VAR=1", "TERM=x"}, keys, "/h")
+	vars, unset := buildEnv([]string{"MY_VAR=1", "TERM=x"}, keys, "/h")
 	m := envMap(vars)
 	if m["MY_VAR"].Origin != ProfileOrigin("p") || m["TERM"].Origin != OriginProject || m["HOME"].Origin != OriginDefault {
 		t.Errorf("origins: %v", vars)

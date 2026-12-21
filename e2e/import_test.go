@@ -160,6 +160,24 @@ func TestImportStarter(t *testing.T) {
 		}
 	}
 
+	// Each entrypoint shows its own login or socket and not those of the other two.
+	own := map[string]string{
+		"claude":    ".claude/.credentials.json",
+		"vscode":    fakeSocket,
+		"gh-status": ".config/gh",
+	}
+	for name := range own {
+		d = run(t, e, "--inspect", "--entrypoint", name)
+		if d.Code != 0 {
+			t.Fatalf("inspect %s: exit %d, stderr %q", name, d.Code, d.Stderr)
+		}
+		for owner, text := range own {
+			if has := strings.Contains(d.Stderr, text); has != (owner == name) {
+				t.Errorf("summary of %s: shows %q = %v, want %v:\n%s", name, text, has, owner == name, d.Stderr)
+			}
+		}
+	}
+
 	r = importRun(t, e, e.WorkDir, env, "y\n", "--import", starter)
 	if r.Code != 125 || !strings.Contains(r.Stderr, "already exists") {
 		t.Errorf("second import: exit %d, stderr %q", r.Code, r.Stderr)
