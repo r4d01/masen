@@ -62,7 +62,11 @@ A configured path that does not exist is an error:
 masen: mount "~/x": /home/you/x does not exist; create it, or fix the entry with masen --edit
 ```
 
-For `--mount` the ending is `; create it, or fix or drop this --mount`. A path written with a trailing `/` also gets `(mkdir -p DIR)`; files and sockets never do.
+For `--mount` the ending is `; create it, or fix or drop this --mount`. A path written with a trailing `/` ends in `; create the directory, or fix ...` instead of `create it`; files and sockets never get that text. Example:
+
+```
+masen: mount "missing files/": /home/you/project/missing files does not exist; create the directory, or fix or drop this --mount
+```
 
 ## Default paths
 
