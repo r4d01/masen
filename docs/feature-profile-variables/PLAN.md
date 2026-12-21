@@ -21,7 +21,7 @@ A profile keeps its `${masen.*}` variables, so it works in another folder after 
 ## Tasks
 
 ### 01-mount-entry
-- **Status:** to do
+- **Status:** done
 - **Goal:** Decode mounts directly into `spec.MountEntry` and remove `profile.Mount` and `specMounts` (E1). The example tests also resolve the mounts for a project folder (E3).
 - **Touches:** internal/profile/profile.go, internal/hostrun/hostrun.go, internal/hostrun/checks.go, tests next to them, internal/profile/*_template_test.go, internal/profile/manual_examples_test.go
 - **Depends on:** none
