@@ -2,6 +2,20 @@
 
 ## Unreleased
 
+- If the editor leaves the draft of `--edit` or `--import` unreadable, your
+  text is no longer lost. masen keeps the draft and prints the cause and the
+  path of the draft.
+- If the project file has entrypoints, `masen --inspect` now starts with
+  `Preview for masen PROGRAM (top level only).` After the list of the
+  entrypoints, it shows the command that previews an entrypoint.
+- An error that lists only the first ten entrypoint names now tells you to
+  use `masen --inspect` to see all names.
+- The entrypoint `gh` of the starter template is now `gh-status`. It runs
+  `gh auth status`.
+- Manual fixes: the pages now say that two mounts with the same path and the
+  same mode merge, and that `masen true` checks only the top level. The
+  README says to keep the `masen` and `bwrap` executables outside the
+  working directory and all writable mounts.
 - Profiles: a project file can hold a `profiles` list. Each profile has a
   name, and its own mounts, env names, allowed hosts and ports. An entrypoint
   gets the top-level grants and the profiles in its `use` list.
@@ -23,8 +37,7 @@
   the "project file" holds its configuration. masen uses "directory", not
   "folder", in all messages and pages.
 - If the entrypoint menu cannot show a full name, masen does not show the menu.
-  It lists up to ten names and tells you to use `masen --inspect` to see all
-  of them. If only the footer does not fit, the menu uses a shorter footer.
+  It lists up to ten names. If only the footer does not fit, the menu uses a shorter footer.
 - `masen --help` starts with two examples for a directory without a project file. A
   usage error now prints one short line with a correction, not the full help.
 - If the path for `--import` does not exist, the message names all the
