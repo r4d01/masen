@@ -11,16 +11,18 @@ import (
 	"github.com/r4d01/masen/internal/summary"
 )
 
-// importProfile runs masen --import and returns masen's exit code.
+// importProfile runs masen --import and returns the exit code of masen.
 func importProfile(cfg editConfig, src string) int {
 	return importWith(cfg, src, defaultEditEnv())
 }
 
-// importWith checks the source, checks the current folder, reads the template
-// and adds the first line, in that order, before the signals are caught: until
-// the text is ready nothing exists that needs cleaning up. Then it hands the
-// text to the editing session shared with --edit. A source that is a folder
-// gives the text of its profile, read with the checks of a run.
+// importWith does these steps in this order, before it catches the signals:
+// it checks the source, checks the current folder, reads the template and
+// adds the first line. Until the text is ready, nothing exists that needs
+// cleaning up. Then it gives the text to the editing session that --edit also
+// uses.
+// If the source is a folder, the text is the text of its profile. It reads
+// the profile with the checks of a run.
 func importWith(cfg editConfig, src string, env editEnv) int {
 	folder := isFolder(src)
 	if !folder {
@@ -60,7 +62,7 @@ func importWith(cfg editConfig, src string, env editEnv) int {
 	return s.edit(text)
 }
 
-// isFolder tells whether src is a folder. A source with "://" is a URL, and a
+// isFolder tells whether src is a folder. A source with "://" is a URL. A
 // name that ends in .yaml.tmpl is always a template.
 func isFolder(src string) bool {
 	if strings.Contains(src, "://") || strings.HasSuffix(src, ".yaml.tmpl") {

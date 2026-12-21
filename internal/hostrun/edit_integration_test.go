@@ -23,7 +23,8 @@ const (
 )
 
 // editFixture is a temporary HOME and TMPDIR plus an editor script. No test
-// here is parallel: HOME, TMPDIR, VISUAL and EDITOR are the process's own.
+// here is parallel, because HOME, TMPDIR, VISUAL and EDITOR belong to the
+// process.
 type editFixture struct {
 	t                    *testing.T
 	home, proj, tmp, rec string
@@ -31,16 +32,16 @@ type editFixture struct {
 	sigch                chan<- os.Signal
 	sigReady             chan struct{}
 
-	// Filled by the injected stopNotify: how often it was called, and the
+	// The injected stopNotify fills these fields: the number of calls, and the
 	// masen-edit- entries in TMPDIR at its last call.
 	stopCalls  int
 	leftAtStop []string
 
-	// importSrc, when set, makes exec run --import with it. readSource is
-	// what reads the source; the default fails the test.
+	// When importSrc is set, exec runs --import with it. readSource reads the
+	// source. The default fails the test.
 	importSrc  string
 	readSource func(string) ([]byte, error)
-	// save replaces profile.Save when set.
+	// When save is set, it replaces profile.Save.
 	save func(string, profile.Original, []byte) error
 }
 
@@ -51,7 +52,7 @@ func (f *editFixture) exec(env editEnv) int {
 	return editWith(editConfig{Home: f.home, Cwd: f.proj}, env)
 }
 
-// envFor builds the editEnv with the fixture's stand-ins.
+// envFor builds the editEnv with the stand-ins of the fixture.
 func (f *editFixture) envFor(stdin, stdout, stderr *os.File, notify func(chan<- os.Signal, ...os.Signal)) editEnv {
 	save := profile.Save
 	if f.save != nil {
@@ -105,8 +106,9 @@ func (f *editFixture) existing(text string) {
 	}
 }
 
-// editor writes a script that records its arguments, sets f to the copy's
-// path (its last argument) and then runs body. It returns the script's path.
+// editor writes a script that records its arguments, sets f to the path of
+// the copy (its last argument) and then runs body. It returns the path of the
+// script.
 func (f *editFixture) editor(body string) string {
 	f.t.Helper()
 	p := filepath.Join(filepath.Dir(f.rec), "editor.sh")
@@ -147,8 +149,8 @@ func (f *editFixture) profileText() (string, bool) {
 	return string(b), true
 }
 
-// run calls editWith for profile p. stdin and stderr are files; the injected
-// notify records the channel so tests can send signals into it.
+// run calls editWith for profile p. stdin and stderr are files. The injected
+// notify records the channel, so that tests can send signals into it.
 func (f *editFixture) run(stdin, stderr *os.File) int {
 	f.sigReady = make(chan struct{})
 	return f.exec(f.envFor(stdin, nil, stderr,
@@ -158,7 +160,8 @@ func (f *editFixture) run(stdin, stderr *os.File) int {
 		}))
 }
 
-// editStopNotify records what is in TMPDIR when signals stop being caught.
+// editStopNotify records what is in TMPDIR when the signals are not caught
+// again.
 func (f *editFixture) editStopNotify(chan<- os.Signal) {
 	f.stopCalls++
 	f.leftAtStop = nil
@@ -191,8 +194,8 @@ func lookPathOrFail(name string) (string, error) {
 	return exec.LookPath(name)
 }
 
-// simple runs an edit with answers as stdin (empty: end of input) and returns
-// the exit code and everything written to stderr.
+// simple runs an edit with answers as stdin (empty: end of input). It returns
+// the exit code and everything that was written to stderr.
 func (f *editFixture) simple(answers string) (int, string) {
 	f.t.Helper()
 	dir := f.t.TempDir()
@@ -310,8 +313,8 @@ func TestEditEditorKilledBySignal(t *testing.T) {
 	wantIn(t, msg, "masen: editor exited with status 137; ")
 }
 
-// An invalid text is saved as it is; masen reports the first error and exits
-// 125, without asking anything.
+// An invalid text is saved as it is. Masen reports the first error and exits
+// with 125, and it asks no question.
 func TestEditInvalidTextIsSaved(t *testing.T) {
 	f := newProfileFixture(t)
 	f.use(f.editor(`printf '%s' "$BAD" > "$f"`))
@@ -358,7 +361,7 @@ func TestEditSpecCheckRefusesText(t *testing.T) {
 	}
 }
 
-// Text over 1 MiB is not saved; the kept copy holds it.
+// A text of more than 1 MiB is not saved. The kept copy holds it.
 func TestEditOversizeNotSaved(t *testing.T) {
 	f := newProfileFixture(t)
 	f.use(f.editor(`head -c 1100000 /dev/zero | tr '\0' '#' > "$f"`))
@@ -427,7 +430,7 @@ printf '%s' 'allow:
 	}
 }
 
-// waitFor polls until cond holds or the deadline passes.
+// waitFor polls until cond is true or the deadline passes.
 func waitFor(t *testing.T, what string, cond func() bool) {
 	t.Helper()
 	deadline := time.Now().Add(10 * time.Second)
@@ -502,9 +505,9 @@ printf '%s' 'allow:
 	}
 }
 
-// signalAtPrompt runs editWith with pipes as stdin and stderr, sends sig once
-// prompt is printed, and returns the exit code and everything printed. Stdin
-// stays open until editWith has returned.
+// signalAtPrompt runs editWith with pipes as stdin and stderr, sends sig one
+// time after the prompt is printed, and returns the exit code and everything
+// that was printed. Stdin stays open until editWith returns.
 func (f *editFixture) signalAtPrompt(prompt string, sig os.Signal) (int, string) {
 	f.t.Helper()
 	inR, inW, _ := os.Pipe()
@@ -539,8 +542,8 @@ func (f *editFixture) signalAtPrompt(prompt string, sig os.Signal) (int, string)
 	}
 }
 
-// editWantStopOrder checks that stopNotify ran once, after the editing folder
-// was removed (or while it was kept, for the conflict).
+// editWantStopOrder checks that stopNotify ran one time, after the editing
+// folder was removed (or while the folder was kept, for the conflict).
 func (f *editFixture) editWantStopOrder(keptFolder bool) {
 	f.t.Helper()
 	if f.stopCalls != 1 {
@@ -551,7 +554,7 @@ func (f *editFixture) editWantStopOrder(keptFolder bool) {
 	}
 }
 
-// Signals stay caught until the editing folder is removed.
+// The signals stay caught until the editing folder is removed.
 func TestEditSignalsCaughtUntilFolderRemoved(t *testing.T) {
 	cases := []struct {
 		name   string
@@ -662,7 +665,7 @@ func TestEditUnchangedSavesNothing(t *testing.T) {
 }
 
 // A relative entry and the absolute path of the same folder are duplicates at
-// save, as they are at the next run.
+// save, and also at the next run.
 func TestEditRelativeAndAbsoluteDuplicate(t *testing.T) {
 	f := newProfileFixture(t)
 	f.use(f.editor(`printf '%s' 'mounts:
@@ -708,8 +711,8 @@ func TestEditReportsFirstProfileError(t *testing.T) {
 	}
 }
 
-// failAfterSaving saves for real, then reports that the folder could not be
-// synced.
+// failAfterSaving saves for real, then reports that it could not sync the
+// folder.
 func (f *editFixture) failAfterSaving() {
 	f.save = func(home string, orig profile.Original, data []byte) error {
 		if err := profile.Save(home, orig, data); err != nil {
@@ -759,8 +762,8 @@ func TestEditSyncErrorAndInvalidText(t *testing.T) {
 	}
 }
 
-// manual/import-edit.md quotes the message for a profile that is in place after
-// a failed folder sync.
+// manual/import-edit.md quotes the message for a profile that is in place
+// after a failed folder sync.
 func TestManualQuotesSyncError(t *testing.T) {
 	b, err := os.ReadFile("../../manual/import-edit.md")
 	if err != nil {

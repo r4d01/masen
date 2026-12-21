@@ -95,8 +95,8 @@ func TestRunWithMissingBwrap(t *testing.T) {
 	}
 }
 
-// A control-listener failure after the terminal relay started must stop the
-// relay: afterwards nothing may read the host's input any more.
+// A failure of the control listener after the start of the terminal relay
+// must stop the relay. Afterward, nothing can read the input of the host.
 func TestRunWithListenFailureStopsRelay(t *testing.T) {
 	master, slave, err := term.OpenPTY()
 	if err != nil {
@@ -111,8 +111,8 @@ func TestRunWithListenFailureStopsRelay(t *testing.T) {
 		f.Close()
 		return nil, errors.New("listen failed")
 	}
-	// The first run starts the runtime's own signal goroutine, which stays;
-	// count around the second.
+	// The first run starts the own signal goroutine of the runtime, and this
+	// goroutine stays. Count around the second run.
 	runWith(runConfig{}, env)
 	before := runtime.NumGoroutine()
 	if c := runWith(runConfig{}, env); c != 125 {
@@ -121,9 +121,9 @@ func TestRunWithListenFailureStopsRelay(t *testing.T) {
 	if !strings.Contains(readAll(t, errf), "listen failed") {
 		t.Errorf("stderr lacks the listener error")
 	}
-	// relay.Stop joins the relay's goroutines (input and output copiers,
-	// window-size loop) before runWith returns, so the count is settled
-	// here. Without the stop they would still be running.
+	// relay.Stop joins the goroutines of the relay (input and output copiers,
+	// window-size loop) before runWith returns, so the count is final here.
+	// Without the stop, they would still run.
 	if after := runtime.NumGoroutine(); after > before {
 		t.Errorf("relay goroutines left running: %d before, %d after", before, after)
 	}

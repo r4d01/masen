@@ -22,8 +22,8 @@ import (
 
 const fakeEnv = "MASEN_FAKE_BWRAP"
 
-// TestMain lets the test binary act as bubblewrap: run re-executes it as
-// cfg.Bwrap, with the mode in MASEN_FAKE_BWRAP.
+// TestMain lets the test binary act as bubblewrap. run runs the binary again
+// as cfg.Bwrap, with the mode in MASEN_FAKE_BWRAP.
 func TestMain(m *testing.M) {
 	if mode := os.Getenv(fakeEnv); mode != "" {
 		os.Exit(fakeBwrap(mode))
@@ -145,8 +145,8 @@ func TestSignalForwarded(t *testing.T) {
 		if len(want) != 0 {
 			t.Errorf("not subscribed to %v", want)
 		}
-		// The channel is buffered and the control socket queues the message,
-		// so sending before bwrap starts is safe.
+		// The channel is buffered and the control socket keeps the message in a
+		// queue, so it is safe to send before bwrap starts.
 		c <- syscall.SIGTERM
 	}
 	done := make(chan int, 1)
@@ -177,7 +177,7 @@ func TestRefusalPrintedAfterRun(t *testing.T) {
 }
 
 // fakeMain runs main with the real run and this test binary as bwrap. The
-// marker file records that run was reached.
+// marker file records that the test reached run.
 func fakeMain(t *testing.T, args ...string) (code int, stderr string, started bool) {
 	t.Helper()
 	base, err := filepath.EvalSymlinks(t.TempDir())

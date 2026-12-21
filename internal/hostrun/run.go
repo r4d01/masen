@@ -20,23 +20,23 @@ import (
 	"github.com/r4d01/masen/internal/term"
 )
 
-// doneWait is how long run waits for the control channel to close after
-// bubblewrap has exited. A grandchild that kept the sandbox end open could
-// otherwise hold masen back.
+// doneWait is the time that run waits for the control channel to close after
+// bubblewrap exits. Without it, a grandchild that kept the sandbox end open
+// could hold masen back.
 const doneWait = 2 * time.Second
 
-// runConfig is everything the run entry point needs. run owns Files and must
-// close them.
+// runConfig is everything that the run entry point needs. run owns Files and
+// must close them.
 type runConfig struct {
 	Bwrap   string // resolved path of bwrap
 	Argv    []string
 	Files   []*os.File         // data descriptors for bwrap, in order
-	Forward *forward.Forwarder // the open exposed ports, or nil; run closes it. forward.Listen(nil) returns a live, empty forwarder
+	Forward *forward.Forwarder // the open exposed ports, or nil; run closes it. forward.Listen(nil) returns an active, empty forwarder
 	Spec    spec.Spec
 	Color   bool
 }
 
-// runEnv holds what run takes from the process, so tests can replace it.
+// runEnv holds what run takes from the process, so that tests can replace it.
 type runEnv struct {
 	stdin, stdout, stderr *os.File
 	resolver              proxy.Resolver
@@ -45,7 +45,7 @@ type runEnv struct {
 	listen                func(*os.File) (*control.Listener, error)
 }
 
-// run starts the sandbox and returns masen's exit code.
+// run starts the sandbox and returns the exit code of masen.
 func run(cfg runConfig) int {
 	return runWith(cfg, runEnv{
 		stdin: os.Stdin, stdout: os.Stdout, stderr: os.Stderr,
@@ -64,7 +64,7 @@ func closeFiles(files []*os.File) {
 
 func runWith(cfg runConfig, env runEnv) int {
 	if cfg.Forward != nil {
-		defer cfg.Forward.Close() // safe to repeat
+		defer cfg.Forward.Close() // it is safe to repeat
 	}
 	fail := func(err error) int {
 		return failf(env.stderr, "%s", summary.Escape(err.Error()))
@@ -75,16 +75,16 @@ func runWith(cfg runConfig, env runEnv) int {
 		closeFiles(cfg.Files)
 		return fail(err)
 	}
-	// The child's descriptors are closed once, right after the start or on
-	// any earlier return.
+	// Close the descriptors of the child once: right after the start, or on any
+	// earlier return.
 	closeChild := sync.OnceFunc(func() {
 		sbx.Close()
 		closeFiles(cfg.Files)
 	})
 	defer closeChild()
-	// Subscribe before raw mode starts, so a signal can't kill masen with
-	// the terminal still raw, and before bwrap starts, so it can't kill
-	// masen between the start and the forwarding.
+	// Subscribe before raw mode starts, so that a signal cannot kill masen while
+	// the terminal is still raw. Subscribe also before bwrap starts, so that a
+	// signal cannot kill masen between the start and the forwarding.
 	sigs := make(chan os.Signal, 8)
 	env.notify(sigs, syscall.SIGINT, syscall.SIGTERM, syscall.SIGHUP, syscall.SIGQUIT)
 	defer env.stopNotify(sigs)
@@ -94,8 +94,8 @@ func runWith(cfg runConfig, env runEnv) int {
 		host.Close()
 		return fail(err)
 	}
-	defer relay.Stop()         // also restores the terminal; safe to repeat
-	l, err := env.listen(host) // l owns host from here on
+	defer relay.Stop()         // also restores the terminal; it is safe to repeat
+	l, err := env.listen(host) // l owns host from here
 	if err != nil {
 		return fail(err)
 	}
@@ -161,8 +161,8 @@ forward:
 		dropped = cfg.Forward.Dropped()
 	}
 	p.Close()
-	// Serve ends with net.ErrClosed when the channel closed first (the
-	// sandbox ended) and with http.ErrServerClosed after our Close.
+	// Serve ends with net.ErrClosed when the channel closed first (the sandbox
+	// ended). It ends with http.ErrServerClosed after our Close.
 	if err := <-serveErr; err != nil && !errors.Is(err, http.ErrServerClosed) && !errors.Is(err, net.ErrClosed) {
 		fmt.Fprintf(env.stderr, "masen: proxy: %s\n", summary.Escape(err.Error()))
 	}
@@ -185,7 +185,8 @@ func describe(state *os.ProcessState) string {
 	return fmt.Sprintf("status %d", state.ExitCode())
 }
 
-// toSummary maps the proxy's refusals to the summary's, field by field.
+// toSummary maps the refusals of the proxy to the refusals of the summary,
+// field by field.
 func toSummary(list []proxy.Refusal, others, refusedConns, dropped int) summary.Refusals {
 	out := make([]summary.Refusal, len(list))
 	for i, r := range list {
