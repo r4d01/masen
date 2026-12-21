@@ -3,15 +3,16 @@
 ## Overview
 masen is one static Go binary that runs a program inside a bubblewrap (`bwrap`) sandbox. The binary has three roles:
 
-1. **Host side** (`masen [--mount PATH[:mode]]... [--port ENTRY]... [--entrypoint NAME | <binary> [args...]]`): loads and checks the profile (or uses the defaults), chooses what to run, resolves mounts and ports, and prints the warning and summary to stderr. Then it opens the host ports, starts the proxy and the port forwarder in-process, relays the terminal through a pseudo-terminal, runs `bwrap` and forwards signals. It exits with the program's exit code. `--inspect` stops after the summary and prints all entrypoint names and the planned ports. `--import` copies a source text without expansion, makes `# masen profile for <folder>` its first line and opens the editor. `--edit` opens the profile. Both save the text as it is; if it fails the checks, they print the first error and exit 125. Only text over 1 MiB is not saved.
+1. **Host side** (`masen [--mount PATH[:mode]]... [--port ENTRY]... [--entrypoint NAME | <binary> [args...]]`): loads and checks the project file (or uses the defaults), chooses what to run, builds the spec from the merged grants of that choice, and prints the warning and summary to stderr. Then it opens the host ports, starts the proxy and the port forwarder in-process, relays the terminal through a pseudo-terminal, runs `bwrap` and forwards signals. It exits with the program's exit code. `--inspect` stops after the summary of the top level and lists each entrypoint with its `use` list; `--inspect --entrypoint NAME` prints exactly the summary that a run of NAME prints. `--import` copies a source text without expansion, makes `# masen project file for <directory>` its first line and opens the editor. `--edit` opens the project file. Both save the text as it is; if it fails the checks, they print the first error and exit 125. Only text over 1 MiB is not saved.
 2. **Sandbox init** (`/run/masen/masen __init`): the sandbox's first process. It takes the pseudo-terminal as controlling terminal, runs the relay on `127.0.0.1:3128` that hands every connection to the host proxy, and connects inbound port connections to the program's loopback port.
 3. **SSH connect helper** (`/run/masen/masen __connect HOST PORT`): the `ProxyCommand` of the generated in-memory `/etc/ssh/ssh_config`; it opens a `CONNECT` tunnel through the relay.
 
 The sandbox has its own user, PID, IPC, UTS, cgroup and network namespaces.
 - **Network:** loopback only, no DNS. The only way out is a control socket passed in as a file descriptor (no file on the host). The host proxy allows only allowlisted names and ports and refuses internal addresses. The only way in is an exposed port.
-- **Filesystem:** the current folder `rw`; `/usr`, `/etc` and the `/bin`, `/sbin`, `/lib*` links `ro` with a short list of sensitive `/etc` files hidden; private `/tmp`, `/run`, `/dev`, `/proc`; an empty in-memory home; plus the profile's and `--mount`'s entries.
-- **Configuration:** at most one profile per folder, `~/.config/masen/project-<hash>.yaml` (SHA-256 of the physical path, truncated to 128 bits). Not visible inside unless mounted `ro` or `overlay`.
-- **Variables:** a profile keeps its `${masen.*}` variables. Each load expands them again: a run, `--inspect` and the check after a save. masen expands only mount paths and entrypoint commands, after the YAML decode. It never expands host environment variables.
+- **Filesystem:** the working directory `rw`; `/usr`, `/etc` and the `/bin`, `/sbin`, `/lib*` links `ro` with a short list of sensitive `/etc` files hidden; private `/tmp`, `/run`, `/dev`, `/proc`; an empty in-memory home; plus the merged grants' and `--mount`'s entries.
+- **Configuration:** at most one project file per working directory, `~/.config/masen/project-<hash>.yaml` (SHA-256 of the physical path, truncated to 128 bits). Not visible inside unless mounted `ro` or `overlay`.
+- **Grants:** the top-level `mounts`, `env`, `allow` and `ports` always apply. An entrypoint adds the profiles in its `use` list, in that order; `masen PROGRAM` gets only the top level. Identical entries from two sources merge. The same mount destination with a different mode, or the same host port with a different value, is an error that names both sources (`top level`, `profile NAME`, `command line`).
+- **Variables:** a project file keeps its `${masen.*}` variables. Each load expands them again: a run, `--inspect` and the check after a save. masen expands only mount paths and entrypoint commands, after the YAML decode. It never expands host environment variables.
 
 masen writes no state, cache, log or socket file on the host; only an `--import` save creates a file.
 
@@ -23,7 +24,7 @@ Every error masen reports, in any role, starts with a `masen:` line on stderr. m
 | Language | Go, `go 1.24.0` floor in `go.mod` (Debian 13's Go); CI builds with current stable Go; releases need Go 1.27.5 or newer (1.27.4 has standard-library vulnerabilities) |
 | Build | `CGO_ENABLED=0`, `-trimpath`, static `linux/amd64` and `linux/arm64` |
 | Sandbox | bubblewrap on `PATH`, non-setuid; 0.11.0+ and Linux 5.11+ for `overlay` |
-| Profiles | YAML via `go.yaml.in/yaml/v3` with `KnownFields(true)` |
+| Project files | YAML via `go.yaml.in/yaml/v3` with `KnownFields(true)` |
 | CLI | standard `flag` with `ContinueOnError` |
 | Terminal, syscalls | `golang.org/x/term`, `golang.org/x/sys/unix` |
 | Proxy, downloads | standard `net/http`, `httputil.ReverseProxy`; pure-Go resolver on the host |
@@ -34,27 +35,27 @@ Third-party modules are limited to `go.yaml.in/yaml/v3`, `golang.org/x/term` and
 ## Components
 - `cmd/masen`: the only `main` package; dispatches to the three roles.
 - `internal/hostrun`: host-side CLI: flags, refusals, choosing what to run, orchestration of a run and of `--inspect`, and the `--import`/`--edit` editing session.
-- `internal/profile`: locates, checks (owner, mode, links, size), strictly decodes (YAML shape, order, duplicates, line numbers) and saves profiles. It expands the variables in the decoded values, so an error keeps its line number. Mounts decode directly into `spec.MountEntry`, the only mount type before resolution. Value rules come from `spec`.
-- `internal/spec`: pure logic turning profile data, `--mount`, `--port` and the current folder into a checked sandbox spec; the only owner of mount, port, allow and env value rules. One preparation step checks the profile's values once and keeps the parsed result; save, run and `--inspect` use it. A run adds `--mount` and `--port` to the prepared values. Only checks that need the host's files (existence, symlinks, device types, writable sources, executables) wait for a run or `--inspect`.
+- `internal/project`: locates, checks (owner, mode, links, size), strictly decodes (YAML shape, order, duplicates, line numbers) and saves project files. `File` is the whole file and `Profile` one item of `profiles`; both embed `Grants`. The decode refuses a duplicate profile name and a `use` name without a profile. It expands the variables in the decoded values, so an error keeps its line number. Mounts decode directly into `spec.MountEntry`, the only mount type before resolution. Value rules come from `spec`.
+- `internal/spec`: pure logic turning grant sources, `--mount`, `--port` and the working directory into a checked sandbox spec; the only owner of mount, port, allow and env value rules and of the merge. `Prepare` takes the labelled sources of one run in order, merges them, refuses conflicts and keeps the parsed result. `hostrun` makes the sources and prepares the top level and each entrypoint; save, run and `--inspect` use this step. A run adds `--mount` and `--port` to the prepared values. Only checks that need the host's files (existence, symlinks, device types, writable sources, executables) wait for a run or `--inspect`.
 - `internal/bwrap`: turns a spec into bubblewrap's arguments.
-- `internal/summary`: the warning, the per-run summary and the refusals list after the run.
+- `internal/summary`: the warning, the summary of one run (each grant with its source) and the refusals list after the run.
 - `internal/control`: the channel between host and `__init`, with descriptor passing and a 256-connection cap.
 - `internal/proxy`: host-side filtering HTTP/1.1 proxy (plain HTTP and `CONNECT`).
 - `internal/forward`: opens exposed host ports and hands each connection into the sandbox.
 - `internal/pipe`: joins two connections with half-close.
 - `internal/term`: pseudo-terminal relay on the host side.
 - `internal/menu`: the entrypoint menu: draws the rows on stderr, reads keys from stdin in raw mode (escape sequences decoded across reads), clears itself and returns the choice or a cancel. Signals are taken before raw mode; on a signal it clears, restores the terminal and leaves no reader on stdin.
-- `internal/source`: reads an import source from a file or an `https://` URL. For a folder, `hostrun` reads that folder's profile through `profile`, with the same file checks as a run, and refuses a folder without a profile.
+- `internal/source`: reads an import source from a file or an `https://` URL. For a directory, `hostrun` reads that directory's project file through `project`, with the same file checks as a run, and refuses a directory without a project file.
 - `internal/sandboxinit`: the `__init` role.
 - `internal/connect`: the `__connect` role.
 - `templates/starter.yaml.tmpl`: the complete, advanced starter (Claude, VS Code, Git, GitHub CLI); tests load it with its variables expanded and check the result, not prose or comment order.
-- `README.md`: a short quick start with one minimal, credential-free template. The user manual lives in `manual/`, one page per topic (usage, install, profiles, mounts, ports, network, entrypoints, import and edit, exit codes and errors, threat model, recipes), apart from the agent files in `docs/`; tests parse their examples.
+- `README.md`: a short quick start with one minimal, credential-free template. The user manual lives in `manual/`, one page per topic (usage, install, project files and profiles, mounts, ports, network, entrypoints, import and edit, exit codes and errors, threat model, recipes), apart from the agent files in `docs/`; tests parse their examples.
 - `Makefile`: `build` uses the static release flags; `test` runs unit tests without `-race`.
 
 ## Rules
-- Profiles are per folder: `~/.config/masen/project-<hash>.yaml`. `masen --import <.yaml.tmpl path, https URL or folder with a masen profile>` creates them, and `masen --edit` changes them.
+- One project file per working directory: `~/.config/masen/project-<hash>.yaml`. `masen --import <.yaml.tmpl path, https URL or directory with a project file>` creates it, and `masen --edit` changes it.
 - No backward compatibility (no release yet): no code, message, test or README note exists only to say that something was removed.
-- Never mount masen's own config folder `rw`.
+- Never mount masen's own config directory `rw`.
 - Error messages are quoted in the README or on their topic's `manual/` page, and tests check them. Change both together.
 - Code, comments and tests never refer to `docs/VISION.md`, `docs/ARCHITECTURE.md`, `docs/IDEAS.md` or `docs/feature-*/`, and no test reads them. Comments state the rule themselves. Tests may read the README.
 
@@ -69,18 +70,18 @@ Third-party modules are limited to `go.yaml.in/yaml/v3`, `golang.org/x/term` and
 | Race (CI only) | `CGO_ENABLED=1 go test -race -tags integration ./...` |
 | Cross-build | `CGO_ENABLED=0 GOOS=linux GOARCH=amd64 go build -trimpath -o /dev/null ./cmd/masen && CGO_ENABLED=0 GOOS=linux GOARCH=arm64 go build -trimpath -o /dev/null ./cmd/masen` |
 
-`-race` runs only in CI, because ThreadSanitizer does not start on the arm64 development machine. `TestRefOwnership` skips without root; `overlay` tests skip on older bubblewrap. Tests use a temporary home and project and never bind a fixed host port. Asynchronous state is waited for, never sampled: wait for a condition with a deadline, read a copier's output only after it has finished, and check a negative only after a synchronisation point. Concurrent packages run their integration tests locally with `-count=20`.
+`-race` runs only in CI, because ThreadSanitizer does not start on the arm64 development machine. `TestRefOwnership` skips without root; `overlay` tests skip on older bubblewrap. Tests use a temporary home and working directory and never bind a fixed host port. Asynchronous state is waited for, never sampled: wait for a condition with a deadline, read a copier's output only after it has finished, and check a negative only after a synchronisation point. Concurrent packages run their integration tests locally with `-count=20`.
 
 ## Decisions
 - **One binary, bind-mounted at `/run/masen/masen` with hidden `__init` and `__connect` roles, reaching the proxy through a `socketpair` descriptor (not a socket file or pasta):** no dependency besides bubblewrap, no file written on the host, and no network stack in the sandbox.
 - **Pseudo-terminal relay on top of `--new-session`:** `--new-session` alone breaks `/dev/tty`, password prompts and job control; the relay keeps `TIOCSTI` inside the sandbox.
 - **Generated in-memory `ssh_config` with `ProxyCommand`, host `Include` lines dropped:** covers ssh, scp, rsync and git over SSH alike without touching host files.
 - **Allowlist checked before any name resolution, exact names only:** unlisted names never reach DNS; wildcards would widen access silently.
-- **`spec` is the shared core, everything else connects through `hostrun`:** `spec` imports no masen package; `profile`, `bwrap`, `summary`, `proxy` and `forward` may import it, `menu` only `summary` for escaping; so each is tested alone and every rule has one implementation.
+- **`spec` is the shared core, everything else connects through `hostrun`:** `spec` imports no masen package; `project`, `bwrap`, `summary`, `proxy` and `forward` may import it, `menu` only `summary` for escaping; so each is tested alone and every rule has one implementation.
 - **Keep the `go 1.24.0` floor:** govulncheck fails only when masen calls a vulnerable symbol; then the module or Go is bumped, even past the floor. Module-only findings (e.g. GO-2026-5024 in x/sys v0.41.0) are accepted.
 - **No messages during a run; refusals listed after it, escaped and capped at 100:** live output would garble agent TUIs.
-- **The editor runs without a shell on a private 0600 copy:** the profile changes only on save, written by `rename` or `link`; a profile changed meanwhile is a conflict. A conflict, an oversized text or a failed write keeps the copy and prints its path.
-- **GUI programs through a mounted Wayland socket, with no code of their own:** the starter mounts `/run/user/${masen.UserID}/${masen.WaylandDisplay}` `ro`; `${masen.WaylandDisplay}` is never empty and never a path, so it can't widen the mount; X11, D-Bus and portals are not passed.
-- **Text that fails the checks is saved as it is; runs refuse it until `masen --edit` fixes it:** typed text is never lost, and `--edit` opens any profile that passes the file checks (owner, mode, links, size). Save and run report the first error with exit 125; host lookups wait for the run, so a profile can be written before its tools are installed.
-- **One preparation step for save, run and `--inspect`:** the profile load (file checks, strict decode, variables) and the value checks of `spec` run once, in one order. So the three paths cannot disagree, and a new rule has one place.
-- **Variables expanded in decoded values, not in the raw text:** an expanded value cannot change how YAML reads the file, so folder paths need no character rule and comments need none. Only mount paths and entrypoint commands hold paths, so only they are expanded. A profile copied to another folder keeps working. `allow`, `ports`, `env`, entrypoint names and descriptions stay as written.
+- **The editor runs without a shell on a private 0600 copy:** the project file changes only on save, written by `rename` or `link`, and never over a project file that changed meanwhile. That case, an oversized text or a failed write keeps the copy and prints its path.
+- **Text that fails the checks is saved as it is; runs refuse it until `masen --edit` fixes it:** typed text is never lost, and `--edit` opens any project file that passes the file checks (owner, mode, links, size). Save and run report the first error with exit 125; host lookups wait for the run, so a project file can be written before its tools are installed.
+- **One preparation step for save, run and `--inspect`:** the project file load (file checks, strict decode, variables) and the value checks and merge of `spec` run once, in one order, for the top level and every entrypoint. So the three paths cannot disagree, a conflict shows on save and not at run time, and a new rule has one place.
+- **Variables expanded in decoded values, not in the raw text:** an expanded value cannot change how YAML reads the file, so directory paths need no character rule and comments need none. Only mount paths and entrypoint commands hold paths, so only they are expanded. A project file copied to another directory keeps working. `allow`, `ports`, `env`, entrypoint names and descriptions stay as written.
+- **Package `project` with types `File` and `Profile`:** "profile" now means one item of `profiles`, and `project.File` names the project file without a stutter.
