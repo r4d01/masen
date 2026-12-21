@@ -10,7 +10,6 @@ masen uses the dev-team plugin. This file tells you how to work with its agents.
 | `docs/ARCHITECTURE.md` | architect | Tech stack, components, project rules, test commands |
 | `docs/IDEAS.md` | planner | Ideas for later features |
 | `docs/feature-<name>/PLAN.md` | planner | The tasks of one feature |
-| `docs/FEEDBACK.md` | none | Review findings for the product-manager and the planner |
 
 - Change a document only through its owner.
 - Read `docs/ARCHITECTURE.md` before you change code. Obey its rules and run its test commands.
