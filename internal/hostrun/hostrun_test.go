@@ -695,7 +695,7 @@ func TestEntrypointMenuRefusalListsTenNames(t *testing.T) {
 	if !strings.Contains(string(page), strings.TrimSuffix(want, "\n")) {
 		t.Errorf("manual/entrypoints.md does not quote %q", want)
 	}
-
+}
 
 // A run with a broken profile prints the first error alone: one line and no
 // hint.
