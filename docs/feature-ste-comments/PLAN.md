@@ -18,8 +18,8 @@ CLAUDE.md requires ASD-STE100 for code comments, but the existing comments came 
 - **Check that only comments changed:** with comments removed, the Go tokens of each changed file are the same as on `main`. For example, compare the output of a short `go/scanner` script in the scratchpad that prints all tokens except `COMMENT`.
 
 ## Out of scope
-- Comments in `templates/*.yaml.tmpl`, the `Makefile` and `.github/`.
-- Changes to code, messages or the manual. Note what you find in the task's memory file.
+- Comments in the `Makefile` and `.github/`.
+- Changes to code, messages or the manual. If a comment shows a real bug, do not change the code: list the bug in your final report.
 
 ## Tasks
 
@@ -62,3 +62,11 @@ CLAUDE.md requires ASD-STE100 for code comments, but the existing comments came 
 - **Depends on:** none
 - **Architecture:** Rules, Test commands
 - **Done when:** Same as 01-hostrun, for these packages. The integration tests of the concurrent packages also pass with `-count=20`.
+
+### 06-templates
+- **Status:** to do
+- **Goal:** Rewrite the comments in `templates/*.yaml.tmpl`.
+- **Touches:** templates/
+- **Depends on:** none
+- **Architecture:** Components (templates), Test commands
+- **Done when:** Every comment follows the checklist. Only comment lines change, and each template decodes to the same values. The template tests and all other tests pass.
