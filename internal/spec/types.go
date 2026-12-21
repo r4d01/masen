@@ -3,7 +3,7 @@
 // reads the host file system (Lstat, Readlink, EvalSymlinks, Glob) and imports
 // only the standard library.
 //
-// Prepare checks the project file values one time and keeps the parsed result. Build
+// PrepareSources checks the project file values one time and keeps the parsed result. Build
 // takes that result, the --mount and --port entries and the environment.
 //
 // The private /tmp and /run, the minimal /dev and the new /proc are fixed parts
@@ -91,7 +91,7 @@ type MountEntry struct {
 
 // Input is everything that Build needs.
 type Input struct {
-	Prepared Prepared     // the project file values, from Prepare
+	Prepared Prepared     // the project file values, from PrepareSources
 	CLI      []MountEntry // --mount entries
 	CLIPorts []string     // --port entries
 	Env      []string     // host environment, KEY=VALUE
@@ -118,17 +118,26 @@ type Mount struct {
 	Generated bool   // masen generates the content (/etc/ssh/ssh_config); Source is the file of the host
 }
 
-// EnvVar is one variable of the sandbox's environment.
+// EnvName is an env name that a source lists.
+type EnvName struct {
+	Name   string
+	Origin Origin
+}
+
+// EnvVar is one variable of the sandbox's environment. Origin is the source
+// that lists the name; it is the default for a variable that masen sets or
+// passes on its own.
 type EnvVar struct {
 	Name, Value string
+	Origin      Origin
 }
 
 // Spec is the checked result of Build.
 type Spec struct {
 	Home   string
-	Mounts []Mount  // in order: parents before children
-	Ports  []Port   // project file entries in file order, then --port entries
-	Env    []EnvVar // sorted by name
-	Unset  []string // project file env names that are not set on the host
+	Mounts []Mount   // in order: parents before children
+	Ports  []Port    // project file entries in file order, then --port entries
+	Env    []EnvVar  // sorted by name
+	Unset  []EnvName // listed env names that are not set on the host
 	Allow  AllowList
 }

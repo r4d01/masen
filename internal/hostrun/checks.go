@@ -1,6 +1,7 @@
 package hostrun
 
 import (
+	"fmt"
 	"path/filepath"
 	"slices"
 	"strings"
@@ -73,15 +74,55 @@ func within(base, p string) bool {
 	return strings.HasPrefix(p, base+"/")
 }
 
-// prepareProject checks a project file before a run and after a save. It returns
-// the prepared values. home is the home directory. cwd is the physical project
-// directory.
-// First, it reports the value errors of spec.Prepare. Then it checks that the
-// project and the rw mounts are outside the config directory. This check
-// follows existing symlinks.
-func prepareProject(p project.File, home, cwd string) (spec.Prepared, error) {
-	top := spec.Source{Origin: spec.OriginProject, Mounts: p.Mounts, Ports: p.Ports, Allow: p.Allow, Env: p.Env}
-	prepared, err := spec.PrepareSources([]spec.Source{top}, home, cwd)
+// preparedFile holds the prepared grants of a project file: the top level, which
+// "masen PROGRAM" gets, and one result for each entrypoint, by its name.
+type preparedFile struct {
+	top         spec.Prepared
+	entrypoints map[string]spec.Prepared
+}
+
+// forEntrypoint returns the grants of a run. An empty name is a program from
+// the command line, which gets only the top level.
+func (pf preparedFile) forEntrypoint(name string) spec.Prepared {
+	if name == "" {
+		return pf.top
+	}
+	return pf.entrypoints[name]
+}
+
+// prepareProject checks a project file before a run and after a save. It prepares
+// the top level and every entrypoint, so a conflict in any entrypoint shows
+// on save. home is the home directory. cwd is the physical working directory.
+// An error of an entrypoint starts with its name.
+func prepareProject(f project.File, home, cwd string) (preparedFile, error) {
+	top := spec.Source{Origin: spec.OriginProject, Mounts: f.Mounts, Ports: f.Ports, Allow: f.Allow, Env: f.Env}
+	pf := preparedFile{entrypoints: map[string]spec.Prepared{}}
+	var err error
+	if pf.top, err = prepareSources([]spec.Source{top}, home, cwd); err != nil {
+		return preparedFile{}, err
+	}
+	for _, ep := range f.Entrypoints {
+		sources := []spec.Source{top}
+		for _, name := range ep.Use {
+			i := slices.IndexFunc(f.Profiles, func(p project.Profile) bool { return p.Name == name })
+			if i < 0 {
+				return preparedFile{}, fmt.Errorf("entrypoint %s: no profile %q", ep.Name, name)
+			}
+			g := f.Profiles[i].Grants
+			sources = append(sources, spec.Source{Origin: spec.ProfileOrigin(name), Mounts: g.Mounts, Ports: g.Ports, Allow: g.Allow, Env: g.Env})
+		}
+		if pf.entrypoints[ep.Name], err = prepareSources(sources, home, cwd); err != nil {
+			return preparedFile{}, fmt.Errorf("entrypoint %s: %w", ep.Name, err)
+		}
+	}
+	return pf, nil
+}
+
+// prepareSources merges the sources with spec.PrepareSources. Then it checks that
+// the rw mounts are outside the config directory. This check follows existing
+// symlinks.
+func prepareSources(sources []spec.Source, home, cwd string) (spec.Prepared, error) {
+	prepared, err := spec.PrepareSources(sources, home, cwd)
 	if err != nil {
 		return spec.Prepared{}, err
 	}

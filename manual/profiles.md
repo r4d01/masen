@@ -100,7 +100,17 @@ line 8: entrypoint "build" uses profile "gti", which is not in profiles
 
 Other errors are `profiles must be a list`, `a profile must be a mapping`, `profile needs a name`, `profile name must be letters, digits, '.', '_' or '-'`, `profile field "name" is given twice` and `field "x" not allowed in a profile`. A wrong `use` list gives `entrypoint use must be a list of profile names`.
 
-The decode only reads the profiles. A run does not use them yet. Every entrypoint shares every mount, env grant and allowed host of the top level.
+### What a run gets
+
+The top level always applies. An entrypoint adds the profiles of its `use` list, in that order. A program that you give on the command line (`masen PROGRAM`) gets only the top level. There is no default profile.
+
+If two sources give the same entry, the entries merge and the first source keeps it. Two mounts for the same path with different modes, or two ports with the same host port and different values, are an error that names both sources. The summary shows the source of each mount, port, allowed host and `env` name: `top level`, `profile NAME` or `command line`.
+
+masen prepares the top level and every entrypoint when you run it, and when `--edit` or `--import` saves. So a conflict in any entrypoint is an error at once. The error of an entrypoint starts with its name:
+
+```
+masen: entrypoint build: mount "x" (top level, ro) and "x" (profile git, rw) both resolve to /home/you/src/myproject/x with different modes; use one mode
+```
 
 ## Required permissions
 

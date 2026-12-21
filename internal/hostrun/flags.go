@@ -23,7 +23,7 @@ Put masen options before the program. No project file is required.
 
 usage: masen [--mount PATH[:MODE]]... [--port ENTRY]...
              [PROGRAM [ARGS...] | --entrypoint NAME]
-       masen --inspect [--mount PATH[:MODE]]... [--port ENTRY]...
+       masen --inspect [--mount PATH[:MODE]]... [--port ENTRY]... [--entrypoint NAME]
        masen --edit
        masen --import FILE.yaml.tmpl|https://URL.yaml.tmpl|DIRECTORY
 
@@ -36,8 +36,9 @@ options:
                        PORT, HOSTPORT:PORT or ADDRESS:HOSTPORT:PORT, for example
                        8080:3000 or [::1]:8080:3000
   --entrypoint NAME    run the entrypoint NAME of the project file instead of a program
-  --inspect            show what a run gets and all entrypoint names, then
-                       stop: no menu, no port opened, no program started
+  --inspect            show what a run gets, then stop: no menu, no port opened,
+                       no program started. With --entrypoint, show what that
+                       entrypoint gets. Without it, list all entrypoints
   --edit               edit the project file of the working directory in $VISUAL or
                        $EDITOR
   --import SOURCE      create the project file of the working directory from a
@@ -224,8 +225,6 @@ func parseFlags(args []string) (options, error) {
 	switch {
 	case inspect && len(o.program) > 0:
 		return o, errors.New("--inspect takes no program")
-	case inspect && ep.n > 0:
-		return o, errors.New("--inspect takes no --entrypoint")
 	}
 	o.ports = ports
 	for _, m := range mounts {

@@ -108,9 +108,9 @@ func TestPrintProject(t *testing.T) {
 		spec.Mount{Dest: "/run/docker.sock", Source: "/run/docker.sock", Mode: spec.ModeRW, Origin: spec.OriginCLI, Socket: true},
 		spec.Mount{Dest: "/work", Source: "/work", Mode: spec.ModeRO, Origin: spec.OriginProject, Replaced: true, Dir: true},
 	)
-	s.Allow = spec.AllowList{{Host: "github.com", Port: 443, Raw: "github.com:443"}}
-	s.Env = []spec.EnvVar{{Name: "PATH"}, {Name: "GITHUB_TOKEN"}}
-	s.Unset = []string{"MY_SECRET"}
+	s.Allow = spec.AllowList{{Host: "github.com", Port: 443, Raw: "github.com:443", Origin: spec.OriginProject}}
+	s.Env = []spec.EnvVar{{Name: "PATH"}, {Name: "GITHUB_TOKEN", Origin: spec.OriginProject}}
+	s.Unset = []spec.EnvName{{Name: "MY_SECRET", Origin: spec.ProfileOrigin("ai")}}
 	got := render(Info{ProjectPath: "/p.yaml", ProjectFound: true, Spec: s}, false)
 	for _, w := range []string{
 		"Project file: /p.yaml\n",
@@ -118,8 +118,8 @@ func TestPrintProject(t *testing.T) {
 		"  /data  overlay  top level -> /mnt/data\n",
 		"  /run/docker.sock  rw  command line  socket\n",
 		"  /work  ro  top level  replaces default\n",
-		"  github.com:443\n",
-		"  PATH, GITHUB_TOKEN, MY_SECRET (unset)\n",
+		"  github.com:443  top level\n",
+		"  PATH, GITHUB_TOKEN (top level), MY_SECRET (profile ai, unset)\n",
 	} {
 		if !strings.Contains(got, w) {
 			t.Errorf("missing %q in:\n%s", w, got)
@@ -402,8 +402,10 @@ func TestLastLine(t *testing.T) {
 
 func TestPrintPlan(t *testing.T) {
 	var b bytes.Buffer
-	PrintPlan(&b, []string{"build", "te\x1bst"}, false)
-	want := `Entrypoints: build, te\x1bst
+	PrintPlan(&b, []PlanEntry{{Name: "build"}, {Name: "te\x1bst", Use: []string{"a", "b"}}}, false)
+	want := `Entrypoints:
+  build  top level only
+  te\x1bst  uses a, b
 No ports opened. No program started.
 `
 	if b.String() != want {
@@ -420,9 +422,11 @@ func TestPrintProfileSource(t *testing.T) {
 	s := defaults()
 	s.Mounts = append(s.Mounts, spec.Mount{Dest: "/creds", Source: "/creds", Mode: spec.ModeRO, Origin: spec.ProfileOrigin("claude")})
 	s.Ports = []spec.Port{{Addr: netip.MustParseAddr("127.0.0.1"), HostPort: 3000, SandboxPort: 3000, Origin: spec.ProfileOrigin("web")}}
+	s.Allow = spec.AllowList{{Raw: "api.example.com", Origin: spec.ProfileOrigin("web")}}
+	s.Env = []spec.EnvVar{{Name: "API_URL", Origin: spec.ProfileOrigin("web")}}
 	var b strings.Builder
 	Print(&b, Info{ProjectFound: true, Spec: s}, false)
-	for _, want := range []string{"  /creds  ro  profile claude\n", "  127.0.0.1:3000 -> sandbox 3000  profile web\n"} {
+	for _, want := range []string{"  api.example.com  profile web\n", "  API_URL (profile web)\n", "  /creds  ro  profile claude\n", "  127.0.0.1:3000 -> sandbox 3000  profile web\n"} {
 		if !strings.Contains(b.String(), want) {
 			t.Errorf("missing %q in:\n%s", want, b.String())
 		}

@@ -19,10 +19,11 @@ entrypoints:
 - `name` (required): letters, digits, `.`, `_` and `-`; unique in the list.
 - `command` (required): a non-empty list of strings. The first one, the program, is not empty and no string contains a NUL character; later arguments may be empty. The command runs without a shell, like `masen PROGRAM ARGS...`: `$(...)`, `~` and globs are not expanded.
 - `description` (optional): a string.
+- `use` (optional): a list of profile names. See [profiles.md](profiles.md).
 
 **Risk.** There is no `env:` map for a command. To set a fixed variable, put it in the command, as in `env DISABLE_AUTOUPDATER=1 claude`. The project file then holds that value as plain text, and the summary does not print it, but anyone who can read the project file can. Keep secrets out of commands. Pass a secret through the `env` section of the project file, which holds names only.
 
-**Risk.** Every entrypoint of a directory shares every mount, every `env` grant and every allowed host of that directory's project file. Naming a command `build` does not limit what it can reach.
+**Risk.** An entrypoint gets the top level of the project file and the profiles in its `use` list. Naming a command `build` does not limit what it can reach. Put a grant in the top level only if every program of the directory needs it, because `masen PROGRAM` also gets it. Put the other grants in profiles.
 
 A wrong entry is a project file error that names its line, for example `line 4: entrypoint name "a" is listed twice`. It is checked on every run and when `--edit` or `--import` saves.
 
@@ -33,7 +34,7 @@ cd ~/src/myproject
 masen --entrypoint hello
 ```
 
-`masen --inspect` shows the names of all entrypoints. See [usage.md](usage.md).
+`masen --inspect` shows each entrypoint with its profiles. `masen --inspect --entrypoint NAME` shows what a run of that entrypoint gets. See [usage.md](usage.md).
 
 `--entrypoint NAME` takes no program and no `--edit` or `--import`, and can be given once. `--mount` and `--port` combine with it. As with every option, it goes before anything else: after a program, `--entrypoint` belongs to that program (`masen ls --entrypoint x` runs `ls`).
 

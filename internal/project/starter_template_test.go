@@ -43,7 +43,7 @@ func importStarter(t *testing.T, directory string) string {
 	return string(text)
 }
 
-// parseAndCheck decodes text with Parse and runs spec.Prepare for the working
+// parseAndCheck decodes text with Parse and runs spec.PrepareSources for the working
 // directory.
 func parseAndCheck(t *testing.T, text, directory string) File {
 	t.Helper()
@@ -51,8 +51,8 @@ func parseAndCheck(t *testing.T, text, directory string) File {
 	if err != nil {
 		t.Fatalf("Parse: %v\n%s", err, text)
 	}
-	if _, err := spec.Prepare(p.Mounts, p.Ports, p.Allow, p.Env, testHome, directory); err != nil {
-		t.Fatalf("spec.Prepare: %v", err)
+	if _, err := prepareTop(p.Grants, testHome, directory); err != nil {
+		t.Fatalf("spec.PrepareSources: %v", err)
 	}
 	return p
 }
@@ -181,7 +181,7 @@ func TestMountsRefusedForWorkDir(t *testing.T) {
 		if err != nil {
 			t.Fatalf("Parse %q: %v", text, err)
 		}
-		if _, err := spec.Prepare(p.Mounts, nil, nil, nil, testHome, "/home/you/src/myproject"); err == nil {
+		if _, err := prepareTop(Grants{Mounts: p.Mounts}, testHome, "/home/you/src/myproject"); err == nil {
 			t.Errorf("%q was accepted", text)
 		}
 	}

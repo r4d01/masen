@@ -6,14 +6,14 @@ import (
 )
 
 // Prepared holds the project file values after all checks that need no host file.
-// Prepare makes it and Build takes it, so each value is parsed one time.
+// PrepareSources makes it and Build takes it, so each value is parsed one time.
 type Prepared struct {
 	Home    string // clean, absolute
 	Cwd     string // clean, absolute, physical working directory
 	Allow   AllowList
 	Ports   []Port
 	Mounts  []ResolvedMount
-	EnvKeys []string
+	EnvKeys []EnvName
 }
 
 // Source is the grants of one origin: the top level, or one profile.
@@ -23,12 +23,6 @@ type Source struct {
 	Ports  []string
 	Allow  []string
 	Env    []string
-}
-
-// Prepare prepares the top level only. It is PrepareSources with one source.
-func Prepare(mounts []MountEntry, ports, allow, envKeys []string, home, cwd string) (Prepared, error) {
-	top := Source{Origin: OriginProject, Mounts: mounts, Ports: ports, Allow: allow, Env: envKeys}
-	return PrepareSources([]Source{top}, home, cwd)
 }
 
 // PrepareSources checks the grants of the sources, merges them in the order
@@ -55,20 +49,13 @@ func PrepareSources(sources []Source, home, cwd string) (Prepared, error) {
 		return Prepared{}, fmt.Errorf("the working directory %q is not an absolute path", cwd)
 	}
 	home, cwd = path.Clean(home), path.Clean(cwd)
-	var allowEntries, envKeys []string
-	for _, src := range sources {
-		allowEntries = append(allowEntries, src.Allow...)
-		envKeys = append(envKeys, src.Env...)
-	}
-	allowEntries, envKeys = unique(allowEntries), unique(envKeys)
-	allowList, err := parseAllowList(allowEntries)
+	allowList, err := parseAllowList(sources)
 	if err != nil {
 		return Prepared{}, err
 	}
-	for _, k := range envKeys {
-		if err := CheckEnvName(k); err != nil {
-			return Prepared{}, err
-		}
+	envKeys, err := collectEnvNames(sources)
+	if err != nil {
+		return Prepared{}, err
 	}
 	var ports []Port
 	for _, src := range sources {
@@ -88,16 +75,22 @@ func PrepareSources(sources []Source, home, cwd string) (Prepared, error) {
 	return Prepared{Home: home, Cwd: cwd, Allow: allowList, Ports: ports, Mounts: mounts, EnvKeys: envKeys}, nil
 }
 
-// unique returns the entries without the repeats, in the order of their first
-// appearance.
-func unique(entries []string) []string {
+// collectEnvNames checks the env names of the sources in order. A name that two
+// sources list stays once, with the origin of the first source.
+func collectEnvNames(sources []Source) ([]EnvName, error) {
+	var names []EnvName
 	seen := map[string]bool{}
-	var out []string
-	for _, e := range entries {
-		if !seen[e] {
-			seen[e] = true
-			out = append(out, e)
+	for _, src := range sources {
+		for _, n := range src.Env {
+			if seen[n] {
+				continue
+			}
+			seen[n] = true
+			if err := CheckEnvName(n); err != nil {
+				return nil, err
+			}
+			names = append(names, EnvName{Name: n, Origin: src.Origin})
 		}
 	}
-	return out
+	return names, nil
 }

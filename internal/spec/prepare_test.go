@@ -24,7 +24,7 @@ func TestPrepare(t *testing.T) {
 	}
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
-			_, err := Prepare(nil, nil, tc.allow, tc.env, tc.home, "/home/u/proj")
+			_, err := prepareTop(nil, nil, tc.allow, tc.env, tc.home, "/home/u/proj")
 			if tc.want == "" {
 				if err != nil {
 					t.Fatalf("unexpected error: %v", err)
@@ -91,22 +91,22 @@ func TestPrepareOrder(t *testing.T) {
 	// The first error in this order wins: allow, env names, ports, env names of
 	// masen, mounts.
 	m := []MountEntry{{"/proc/1", ""}}
-	_, err := Prepare(m, []string{"abc"}, []string{"bad host:"}, []string{"HOME"}, "/home/u", "/home/u/proj")
+	_, err := prepareTop(m, []string{"abc"}, []string{"bad host:"}, []string{"HOME"}, "/home/u", "/home/u/proj")
 	if err == nil || !strings.Contains(err.Error(), "allow entry") {
 		t.Errorf("allow first: %v", err)
 	}
-	_, err = Prepare(m, []string{"abc"}, nil, []string{"HOME"}, "/home/u", "/home/u/proj")
+	_, err = prepareTop(m, []string{"abc"}, nil, []string{"HOME"}, "/home/u", "/home/u/proj")
 	if err == nil || !strings.Contains(err.Error(), "port \"abc\"") {
 		t.Errorf("ports before env: %v", err)
 	}
-	_, err = Prepare(m, nil, nil, []string{"HOME"}, "/home/u", "/home/u/proj")
+	_, err = prepareTop(m, nil, nil, []string{"HOME"}, "/home/u", "/home/u/proj")
 	if err == nil || !strings.Contains(err.Error(), "set by masen") {
 		t.Errorf("env before mounts: %v", err)
 	}
 }
 
 func TestPrepareKeepsParsedValues(t *testing.T) {
-	p, err := Prepare([]MountEntry{{"x", ""}}, []string{"3000"}, []string{"example.com"}, []string{"K"}, "/home/u/", "/home/u/proj")
+	p, err := prepareTop([]MountEntry{{"x", ""}}, []string{"3000"}, []string{"example.com"}, []string{"K"}, "/home/u/", "/home/u/proj")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -114,7 +114,7 @@ func TestPrepareKeepsParsedValues(t *testing.T) {
 		len(p.Mounts) != 1 || p.Mounts[0].Dest != "/home/u/proj/x" || p.Mounts[0].Mode != ModeRO {
 		t.Errorf("%+v", p)
 	}
-	if _, err := Prepare(nil, nil, nil, nil, "/home/u", "proj"); err == nil {
+	if _, err := prepareTop(nil, nil, nil, nil, "/home/u", "proj"); err == nil {
 		t.Error("relative cwd accepted")
 	}
 }
@@ -152,11 +152,19 @@ func TestPrepareSourcesMerge(t *testing.T) {
 	if want := []string{"3000/top level", "4000/profile claude"}; !slices.Equal(ports, want) {
 		t.Errorf("ports %v, want %v", ports, want)
 	}
-	if len(p.Allow) != 2 {
-		t.Errorf("allow %v, want 2 entries", p.Allow)
+	var allow []string
+	for _, e := range p.Allow {
+		allow = append(allow, e.Raw+"/"+e.Origin.String())
 	}
-	if want := []string{"TOKEN", "OTHER"}; !slices.Equal(p.EnvKeys, want) {
-		t.Errorf("env %v, want %v", p.EnvKeys, want)
+	if want := []string{"github.com:443/top level", "example.com/profile claude"}; !slices.Equal(allow, want) {
+		t.Errorf("allow %v, want %v", allow, want)
+	}
+	var env []string
+	for _, k := range p.EnvKeys {
+		env = append(env, k.Name+"/"+k.Origin.String())
+	}
+	if want := []string{"TOKEN/top level", "OTHER/profile claude"}; !slices.Equal(env, want) {
+		t.Errorf("env %v, want %v", env, want)
 	}
 }
 
@@ -195,4 +203,10 @@ func TestPrepareSourcesConflicts(t *testing.T) {
 	if err == nil || !strings.Contains(err.Error(), "(profile a) and") || !strings.Contains(err.Error(), "(profile b)") {
 		t.Errorf("two profiles: %v", err)
 	}
+}
+
+// prepareTop prepares the top level only, as one source.
+func prepareTop(mounts []MountEntry, ports, allow, envKeys []string, home, cwd string) (Prepared, error) {
+	top := Source{Origin: OriginProject, Mounts: mounts, Ports: ports, Allow: allow, Env: envKeys}
+	return PrepareSources([]Source{top}, home, cwd)
 }

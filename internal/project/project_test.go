@@ -333,17 +333,23 @@ func TestDecodeErrors(t *testing.T) {
 	}
 }
 
-// parseAndPrepare decodes text with Parse and runs spec.Prepare on the result.
+// prepareTop prepares the grants as the top level only.
+func prepareTop(g Grants, home, cwd string) (spec.Prepared, error) {
+	top := spec.Source{Origin: spec.OriginProject, Mounts: g.Mounts, Ports: g.Ports, Allow: g.Allow, Env: g.Env}
+	return spec.PrepareSources([]spec.Source{top}, home, cwd)
+}
+
+// parseAndPrepare decodes text with Parse and runs spec.PrepareSources on the result.
 func parseAndPrepare(text string, vars Variables) error {
 	p, err := Parse([]byte(text), vars)
 	if err != nil {
 		return err
 	}
-	_, err = spec.Prepare(p.Mounts, p.Ports, p.Allow, p.Env, "/home/u", "/home/u/proj")
+	_, err = prepareTop(p.Grants, "/home/u", "/home/u/proj")
 	return err
 }
 
-// spec.Prepare checks the allow and env values. Load does not check them.
+// spec.PrepareSources checks the allow and env values. Load does not check them.
 func TestValueErrors(t *testing.T) {
 	cases := map[string]string{
 		"bad allow":      "allow: ['a b']\n",

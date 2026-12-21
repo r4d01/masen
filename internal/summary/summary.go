@@ -131,16 +131,16 @@ func Print(w io.Writer, info Info, color bool) {
 		p("  no hosts allowed")
 	}
 	for _, e := range s.Allow {
-		p("  %s", Escape(e.Raw))
+		p("  %s  %s", Escape(e.Raw), e.Origin)
 	}
 
 	p("%s", st.bold("Environment (names only):"))
 	var names []string
 	for _, v := range s.Env {
-		names = append(names, envName(st, v.Name, ""))
+		names = append(names, envName(st, v.Name, v.Origin, false))
 	}
 	for _, n := range s.Unset {
-		names = append(names, envName(st, n, " (unset)"))
+		names = append(names, envName(st, n.Name, n.Origin, true))
 	}
 	if len(names) == 0 {
 		p("  none")
@@ -186,30 +186,55 @@ func lastLine(st style, info Info) string {
 	return line
 }
 
-// PrintPlan writes what --inspect adds to the summary: all entrypoint
-// names. The summary already lists the ports. It says that masen opened and
-// started nothing.
-func PrintPlan(w io.Writer, entrypoints []string, color bool) {
+// PlanEntry is an entrypoint with the names of the profiles that it uses.
+type PlanEntry struct {
+	Name string
+	Use  []string
+}
+
+// PrintPlan writes what --inspect adds to the summary: each entrypoint with
+// its profiles. The summary already lists the ports. It says that masen opened
+// and started nothing.
+func PrintPlan(w io.Writer, entrypoints []PlanEntry, color bool) {
 	st := style{color}
 	p := func(format string, a ...any) { fmt.Fprintf(w, format+"\n", a...) }
-	names := "none"
-	if len(entrypoints) > 0 {
-		esc := make([]string, len(entrypoints))
-		for i, n := range entrypoints {
-			esc[i] = Escape(n)
-		}
-		names = strings.Join(esc, ", ")
+	if len(entrypoints) == 0 {
+		p("%s none", st.bold("Entrypoints:"))
+	} else {
+		p("%s", st.bold("Entrypoints:"))
 	}
-	p("%s %s", st.bold("Entrypoints:"), names)
+	for _, ep := range entrypoints {
+		use := "top level only"
+		if len(ep.Use) > 0 {
+			esc := make([]string, len(ep.Use))
+			for i, n := range ep.Use {
+				esc[i] = Escape(n)
+			}
+			use = "uses " + strings.Join(esc, ", ")
+		}
+		p("  %s  %s", Escape(ep.Name), use)
+	}
 	p("No ports opened. No program started.")
 }
 
-func envName(st style, name, suffix string) string {
+// envName shows an env name with its source. A variable that masen sets or
+// passes on its own has no source.
+func envName(st style, name string, origin spec.Origin, unset bool) string {
 	e := Escape(name)
 	if secretLooking(name) {
 		e = st.yellow(e)
 	}
-	return e + suffix
+	var notes []string
+	if origin != spec.OriginDefault {
+		notes = append(notes, origin.String())
+	}
+	if unset {
+		notes = append(notes, "unset")
+	}
+	if len(notes) == 0 {
+		return e
+	}
+	return e + " (" + strings.Join(notes, ", ") + ")"
 }
 
 func userLine(st style, m spec.Mount) string {

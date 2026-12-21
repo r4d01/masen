@@ -161,6 +161,8 @@ func main(args []string, d deps) int {
 		if bwrapPath, err = d.lookupBwrap(); err != nil {
 			return fail(err)
 		}
+	}
+	if !opts.inspect || opts.entrypoint != "" {
 		var code int
 		program, entrypoint, code = chooseProgram(opts, res, d)
 		if program == nil {
@@ -173,7 +175,7 @@ func main(args []string, d deps) int {
 	}
 
 	in := spec.Input{
-		Prepared: prepared,
+		Prepared: prepared.forEntrypoint(entrypoint),
 		CLI:      opts.mounts,
 		CLIPorts: opts.ports,
 		Env:      d.environ(),
@@ -193,8 +195,10 @@ func main(args []string, d deps) int {
 	}
 	if opts.inspect {
 		color := summary.UseColor(d.stderrIsTerminal, d.getenv("NO_COLOR"))
-		summary.Print(d.stderr, summary.Info{ProjectPath: res.Path, ProjectFound: res.Found, WorkDir: cwd, Spec: sp}, color)
-		summary.PrintPlan(d.stderr, entrypointItems(res.File.Entrypoints), color)
+		summary.Print(d.stderr, summary.Info{ProjectPath: res.Path, ProjectFound: res.Found, Entrypoint: entrypoint, WorkDir: cwd, Spec: sp}, color)
+		if entrypoint == "" {
+			summary.PrintPlan(d.stderr, planEntries(res.File.Entrypoints), color)
+		}
 		return 0
 	}
 	if err := checkExecutable("bwrap", bwrapPath, cwd, rw); err != nil {
@@ -236,13 +240,13 @@ func entrypointNames(eps []project.Entrypoint) string {
 	return strings.Join(names, ", ")
 }
 
-// entrypointItems returns the names of the entrypoints.
-func entrypointItems(eps []project.Entrypoint) []string {
-	names := make([]string, len(eps))
+// planEntries returns the name and the profiles of each entrypoint.
+func planEntries(eps []project.Entrypoint) []summary.PlanEntry {
+	out := make([]summary.PlanEntry, len(eps))
 	for i, ep := range eps {
-		names[i] = ep.Name
+		out[i] = summary.PlanEntry{Name: ep.Name, Use: ep.Use}
 	}
-	return names
+	return out
 }
 
 // chooseProgram returns the command to run and the name of its entrypoint

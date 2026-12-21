@@ -3,7 +3,7 @@
 ```
 masen [--mount PATH[:MODE]]... [--port ENTRY]... PROGRAM [ARGS...]
 masen [--mount PATH[:MODE]]... [--port ENTRY]... [--entrypoint NAME]
-masen --inspect [--mount PATH[:MODE]]... [--port ENTRY]...
+masen --inspect [--mount PATH[:MODE]]... [--port ENTRY]... [--entrypoint NAME]
 masen --edit
 masen --import FILE.yaml.tmpl|https://URL.yaml.tmpl|DIRECTORY
 ```
@@ -13,7 +13,7 @@ masen --import FILE.yaml.tmpl|https://URL.yaml.tmpl|DIRECTORY
 | `--mount PATH[:MODE]` | Add a mount for this run only; repeatable. `MODE` is `hide`, `ro` (the default), `overlay`, `rw` or `dev`. The value is split at its last colon, so `/data/a:b:ro` mounts `/data/a:b` read-only. See [mounts.md](mounts.md). |
 | `--port ENTRY` | Expose a TCP port that the program listens on in the sandbox, for this run only; repeatable. See [ports.md](ports.md). |
 | `--entrypoint NAME` | Run the entrypoint `NAME` of the project file. See [entrypoints.md](entrypoints.md). |
-| `--inspect` | Show what a run gets, without a run. Takes no program and no `--entrypoint`. See "Inspect" below. |
+| `--inspect` | Show what a run gets, without a run. Takes no program. See "Inspect" below. |
 | `--edit` | Edit the working directory's project file. Takes no other option. See [import-edit.md](import-edit.md). |
 | `--import SOURCE` | Create the working directory's project file from a template or from the project file of another directory. Takes no other option. See [import-edit.md](import-edit.md). |
 | `-h`, `--help` | Show the examples and all options on stdout, exit 0. |
@@ -61,15 +61,15 @@ Mounts:
 Ports:
   127.0.0.1:3000 -> sandbox 3000  command line
 Network:
-  proxy.golang.org
-  github.com
-  github.com:22
-  [::1]:8080
+  proxy.golang.org  top level
+  github.com  top level
+  github.com:22  profile git
+  [::1]:8080  top level
 Environment (names only):
-  GOFLAGS, HOME, HTTPS_PROXY, ..., GITHUB_TOKEN (unset)
+  HOME, HTTPS_PROXY, ..., GOFLAGS (top level), GITHUB_TOKEN (profile git, unset)
 ```
 
-- Each mount and port line ends with its source: `top level`, `profile NAME` or `command line`.
+- Each mount, port and allowed host ends with its source, and each `env` name has its source in brackets: `top level`, `profile NAME` or `command line`.
 - `Project file:` is the project file's path. Without a project file it reads `Project file: none for this directory, using the defaults; masen --import <file or URL> creates <path>`.
 - `Entrypoint: NAME` appears when the program is an entrypoint (named, the only one or chosen from the menu). It shows the name only, never the arguments. A program given on the command line has no such line.
 - `rw` mounts and sockets are highlighted. So are host addresses that are not loopback for exposed ports (marked `open to the network`), and environment names that look secret (`*TOKEN*`, `*SECRET*`, `*PASSWORD*`, `*KEY*`, `*CREDENTIAL*`).
@@ -89,12 +89,16 @@ A project file applies only to the directory where you created it. In a subdirec
 
 ## Inspect
 
-`masen --inspect` shows what a run in this directory gets. It loads and checks the project file, resolves the mounts and prints the full summary with the last line. Then it prints the names of all entrypoints:
+`masen --inspect` shows what a run of `masen PROGRAM` gets in this directory: the top level only. It loads and checks the project file, resolves the mounts and prints the full summary with the last line. Then it lists each entrypoint with its profiles:
 
 ```
-Entrypoints: build, test, review
+Entrypoints:
+  build  top level only
+  review  uses git, claude
 No ports opened. No program started.
 ```
+
+`masen --inspect --entrypoint NAME` prints the same summary as a run of that entrypoint, with the line `Entrypoint: NAME`. It does not list the entrypoints.
 
 It shows no entrypoint arguments and no environment values. The ports in the `Ports:` section are planned: masen did not test if the host ports are free. `--inspect` shows no menu, opens no port and starts no program. Use `masen true` to test that the sandbox starts.
 
@@ -103,4 +107,3 @@ It shows no entrypoint arguments and no environment values. The ports in the `Po
 | Situation | Message |
 |---|---|
 | `--inspect` and a program | `masen: --inspect takes no program` |
-| `--inspect` and `--entrypoint` | `masen: --inspect takes no --entrypoint` |
