@@ -95,7 +95,7 @@ masen: editor exited with status 1; /home/you/.config/masen/project-0123456789ab
 
 If you did not change the text, nothing is written and the exit code is 0 (the `no changes` line shown above).
 
-**Checks on save.** The text is saved as you typed it, valid or not, so it is never lost. Right after the save masen runs the checks the next run starts with: the profile format, `~user` paths, mount paths masen refuses, two entries for the same path once `~` and relative paths are expanded, `env` names masen sets itself, and the overlap of the project folder or an `rw` mount with the profile folder. The checks that depend on the host (missing paths, symlinks, sockets, devices, executables) are left to the run.
+**Checks on save.** The text is saved as you typed it, valid or not. Right after the save masen runs the checks the next run starts with: the profile format, `~user` paths, mount paths masen refuses, two entries for the same path once `~` and relative paths are expanded, `env` names masen sets itself, and the overlap of the project folder or an `rw` mount with the profile folder. The checks that depend on the host (missing paths, symlinks, sockets, devices, executables) are left to the run.
 
 If the text fails a check, masen prints the first error, ending in `; saved`, and exits 125. The profile holds your text, and the next run prints the same error without `; saved`:
 
@@ -103,7 +103,7 @@ If the text fails a check, masen prints the first error, ending in `; saved`, an
 masen: /home/you/.config/masen/project-0123456789abcdef0123456789abcdef.yaml: mounts: "~/x": unknown mount mode "bogus" (use hide, ro, overlay, rw or dev); saved
 ```
 
-A text over 1 MiB is not saved. masen prints the size error and the path of the editing copy, which stays, and exits 125:
+The 1 MiB limit also applies to the expanded profile, including its header. A text over the limit is not saved: masen skips the confirmation prompt, prints the size error and the path of the editing copy, which stays, and exits 125. Shorten the draft before you try again:
 
 ```
 masen: /home/you/.config/masen/project-0123456789abcdef0123456789abcdef.yaml: the profile is larger than 1048576 bytes. Fix: shorten the profile to 1 MiB or less; not saved, your text is in /tmp/masen-edit-1234567890/project-0123456789abcdef0123456789abcdef.yaml
@@ -121,11 +121,19 @@ The profile is replaced and keeps its permissions. If the profile changed on the
 masen: /home/you/.config/masen/project-0123456789abcdef0123456789abcdef.yaml changed while you were editing; your text is in /tmp/masen-edit-1234567890/project-0123456789abcdef0123456789abcdef.yaml
 ```
 
-Merge by hand, then remove that folder. This and a text over 1 MiB are the only cases where the editing folder stays (and after `kill -9`).
+Merge by hand, then remove that folder.
+
+If the save fails before the new profile is in place, masen keeps your draft in a private folder and prints its path. Copy the draft somewhere permanent before you try again, and remove the folder when you have your changes:
+
+```
+masen: disk full; not saved, your text is in /tmp/masen-edit-1234567890/project-0123456789abcdef0123456789abcdef.yaml
+```
+
+The editing folder stays in these cases and after `kill -9`: a conflict, a text over 1 MiB and a failed save.
 
 **Conflict window.** masen compares the profile with what you opened just before it writes the new text to a temporary file, syncs it and puts it in place. A change made by another program between that comparison and the moment the new file is in place is overwritten without a conflict.
 
-If the profile is in place but masen could not open or sync its folder, the profile may be lost in a crash. masen prints the folder and the error, and exits 125; your text is not kept. If the text also fails a check, the usual `; saved` line follows it:
+If the profile is in place but masen could not open or sync its folder, the profile may be lost in a crash. masen prints the folder and the error, and exits 125. The new text is in the profile, so there is no separate copy. If the text also fails a check, the usual `; saved` line follows it:
 
 ```
 masen: /home/you/.config/masen: input/output error; /home/you/.config/masen/project-0123456789abcdef0123456789abcdef.yaml saved, but may not survive a crash

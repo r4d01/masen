@@ -19,7 +19,7 @@ The review of `89f9bac` found that a failed save can discard the user's only com
 ## Tasks
 
 ### 01-save-draft
-- **Status:** to do
+- **Status:** done
 - **Goal:** A failed save keeps the draft and removes the partial file in the config folder (A1, A2). Simplify the editor flow (F1) and fix the comments of `readCopy`, `readLine` and `profile.Save` (F2).
 - **Touches:** internal/profile/edit.go, internal/hostrun/session.go, internal/hostrun/edit_integration_test.go, internal/hostrun/import_integration_test.go, manual/import-edit.md
 - **Depends on:** none
