@@ -39,7 +39,7 @@ Tasks 01–04 add `manual/` pages from the current README and leave README.md un
 - **Done when:** both pages stand alone with a risk next to every granting example; all test commands pass.
 
 ### 03-entrypoints-import-exit
-- **Status:** to do
+- **Status:** done
 - **Goal:** `manual/entrypoints.md`, `manual/import-edit.md` and `manual/exit-codes.md` (codes and error catalogue): help goes to stdout, declining an unchanged import exits 0, declining a retry exits 125, a program can itself exit 125, import creates and edit replaces.
 - **Touches:** manual/entrypoints.md, manual/import-edit.md, manual/exit-codes.md, internal/menu/menu_test.go, internal/hostrun/edit_integration_test.go, internal/hostrun/run_integration_test.go
 - **Depends on:** none

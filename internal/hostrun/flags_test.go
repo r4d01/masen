@@ -2,6 +2,7 @@ package hostrun
 
 import (
 	"errors"
+	"os"
 	"strings"
 	"testing"
 
@@ -209,5 +210,24 @@ func TestParseFlagsEntrypoint(t *testing.T) {
 		if _, err := parseFlags(tt.args); err == nil || err.Error() != tt.want {
 			t.Errorf("parseFlags(%q) error = %v, want %q", tt.args, err, tt.want)
 		}
+	}
+}
+
+// manual/exit-codes.md quotes this message.
+func TestMountModeErrorIsQuoted(t *testing.T) {
+	_, err := parseMount("/data/a:b")
+	if err == nil {
+		t.Fatal("accepted")
+	}
+	want := `masen: --mount "/data/a:b": "b" is not a mount mode (use hide, ro, overlay, rw or dev); a path containing a colon needs an explicit mode, for example PATH:ro`
+	if got := "masen: " + err.Error(); got != want {
+		t.Errorf("error = %q, want %q", got, want)
+	}
+	page, err := os.ReadFile("../../manual/exit-codes.md")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(string(page), want) {
+		t.Errorf("manual/exit-codes.md does not quote %q", want)
 	}
 }
