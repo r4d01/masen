@@ -26,7 +26,7 @@ Today every entrypoint gets all grants of the project file. So `vscode` can read
 - **Done when:** `grep -rin folder` in these paths finds no text; "profile" names no file; all test commands pass.
 
 ### 02-decode
-- **Status:** to do
+- **Status:** done
 - **Goal:** Decode `profiles` and the entrypoint `use` list into `File`, `Profile` and `Grants`.
 - **Touches:** internal/project/, manual/profiles.md
 - **Depends on:** 01-rename
