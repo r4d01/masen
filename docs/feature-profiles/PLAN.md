@@ -18,7 +18,7 @@ Today every entrypoint gets all grants of the project file. So `vscode` can read
 ## Tasks
 
 ### 01-rename
-- **Status:** to do
+- **Status:** done
 - **Goal:** Move `internal/profile` to `internal/project` (type `Profile` becomes `File`). Change the terms in all text: messages, help text, templates, README, `manual/`, comments and tests. No behaviour changes.
 - **Touches:** internal/, cmd/, templates/, README.md, manual/, e2e/
 - **Depends on:** none
