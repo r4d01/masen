@@ -387,6 +387,43 @@ func TestEditCopyReplacedByNonFile(t *testing.T) {
 	}
 }
 
+// An editor that leaves the copy unreadable does not lose the text. Masen
+// keeps the copy and names it.
+func TestEditUnreadableCopyIsKept(t *testing.T) {
+	skipAsRoot(t)
+	f := newProjectFixture(t)
+	f.use(f.editor(`printf '%s' 'allow: [new.example]
+' > "$f"; chmod 000 "$f"`))
+	code, msg := f.simple("")
+	wantCode(t, code, 125, msg)
+	f.wantOld()
+	draft := restoreKeptDraft(t, f)
+	wantIn(t, msg, "masen: cannot read the editing copy: open "+draft+": permission denied; not saved, your text is in "+draft+"\n")
+	wantKeptDraft(t, f, msg, "allow: [new.example]\n")
+}
+
+func skipAsRoot(t *testing.T) {
+	t.Helper()
+	if os.Geteuid() == 0 {
+		t.Skip("root ignores file permissions")
+	}
+}
+
+// restoreKeptDraft gives the read permission back, as the user does. It
+// returns the path of the draft.
+func restoreKeptDraft(t *testing.T, f *editFixture) (draft string) {
+	t.Helper()
+	dirs := f.tmpEntries()
+	if len(dirs) != 1 {
+		t.Fatalf("expected one recovery directory, got %v", dirs)
+	}
+	draft = filepath.Join(f.tmp, dirs[0], filepath.Base(f.projectPath))
+	if err := os.Chmod(draft, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	return draft
+}
+
 func TestEditRefusedProjectNeverStartsEditor(t *testing.T) {
 	f := newEditFixture(t)
 	f.existing(goodText)

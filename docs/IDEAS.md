@@ -1,5 +1,9 @@
 # Ideas
 
+- Next feature `profile-checks`, decided: check each profile alone on save and load, also an unused one. The error names the profile (`profile spare: ...`). Conflicts between sources stay errors of the entrypoint that combines them. Look up profiles by name in a map. The architect changes `docs/ARCHITECTURE.md` first.
+- For `profile-checks`, code: remove the error result of `buildEnv`; parse the YAML tree for line numbers one time in `Parse`; export `Host.Variables` and delete `hostVariables`; replace `isDir` and `missingDir` with one function and one `os.Stat`; correct the package comment of `project`.
+- For `profile-checks`, tests: rename `TestRunStubsReturn125` to `TestRunWithoutRequiredArgumentsReturns125` and `TestSaveRefusesConflictInEntrypoint` to `TestRunRefusesEntrypointConflict`; test an import that saves a profile conflict; in `e2e/import_test.go`, check that each starter entrypoint lacks the credentials of the others.
+- Rejected for `profile-checks`: reuse of the prepared top level for entrypoints without profiles. It adds a special case and a shared value, and saves only a few checks.
 - Credential injection by the proxy: secrets stored on the host, bound to hosts by one rule list shared with the allowlist.
 - Claude Code with a long-lived `claude setup-token` token swapped in by the proxy, so no credentials are mounted.
 - `~/.claude` support through nested modes and `hide` (e.g. settings and hooks `ro`, `.credentials.json` hidden, `projects` `rw`).

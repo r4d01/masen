@@ -52,7 +52,7 @@ mounts:
   "~": ro
 ```
 
-This shows your real home directory read-only instead of the empty one. Risk: the program can read everything in it, including `~/.ssh`, `~/.aws`, browser project files and shell history. Hide what must stay private (`~/.ssh: hide`), or mount only the directories it needs. Quote `"~"` in YAML.
+This shows your real home directory read-only instead of the empty one. Risk: the program can read everything in it, including `~/.ssh`, `~/.aws`, browser profiles and shell history. Hide what must stay private (`~/.ssh: hide`), or mount only the directories it needs. Quote `"~"` in YAML.
 
 ## Missing paths
 

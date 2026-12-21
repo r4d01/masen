@@ -108,7 +108,7 @@ masen: editor exited with status 1; /home/you/.config/masen/project-0123456789ab
 
 If you did not change the text, nothing is written and the exit code is 0 (the `no changes` line shown above).
 
-**Checks on save.** The text is saved as you typed it, valid or not. Right after the save masen runs the checks the next run starts with: the project file format, `~user` paths, mount paths masen refuses, two entries for the same path once `~` and relative paths are expanded, `env` names masen sets itself, and the overlap of the working directory or an `rw` mount with the config directory. The checks that depend on the host (missing paths, symlinks, sockets, devices, executables) are left to the run.
+**Checks on save.** The text is saved as you typed it, valid or not. Right after the save masen runs the checks the next run starts with: the project file format, `~user` paths, mount paths masen refuses, a repeated YAML key, two mount entries for the same path with different modes (once `~` and relative paths are expanded; entries with the same mode merge), `env` names masen sets itself, and the overlap of the working directory or an `rw` mount with the config directory. The checks that depend on the host (missing paths, symlinks, sockets, devices, executables) are left to the run.
 
 If the text fails a check, masen prints the first error, ending in `; saved`, and exits 125. The project file holds your text, and the next run prints the same error without `; saved`:
 
@@ -148,7 +148,13 @@ If the save fails before the new project file is in place, masen keeps your draf
 masen: disk full; not saved, your text is in /tmp/masen-edit-1234567890/project-0123456789abcdef0123456789abcdef.yaml
 ```
 
-The editing directory stays in these cases and after `kill -9`: a conflict, a text over 1 MiB and a failed save.
+If the editor leaves the draft unreadable, for example with mode 000, masen cannot read your text. It keeps the draft and prints the cause and the path. Give back the read permission, copy the draft and remove the directory:
+
+```
+masen: cannot read the editing copy: open /tmp/masen-edit-1234567890/project-0123456789abcdef0123456789abcdef.yaml: permission denied; not saved, your text is in /tmp/masen-edit-1234567890/project-0123456789abcdef0123456789abcdef.yaml
+```
+
+The editing directory stays in these cases and after `kill -9`: a conflict, a text over 1 MiB, a failed save and a draft that masen cannot read.
 
 **Conflict window.** masen compares the project file with what you opened just before it writes the new text to a temporary file, syncs it and puts it in place. A change made by another program between that comparison and the moment the new file is in place is overwritten without a conflict.
 
@@ -171,7 +177,7 @@ Both commands return one of these exit codes. See also [exit-codes.md](exit-code
 | Unchanged import declined, or end of input at the prompt | 0 | No project file is created |
 | Saved and a check failed | 125 | In the project file. Run `masen --edit` to fix it |
 | The config directory could not be synced | 125 | In the project file. A crash can lose it |
-| Conflict, text over 1 MiB, or a write failed before the project file was in place | 125 | In the draft at the printed path. The existing project file is not changed |
+| Conflict, text over 1 MiB, a draft masen cannot read, or a write failed before the project file was in place | 125 | In the draft at the printed path. The existing project file is not changed |
 | The editor failed, or masen refused to start | 125 | No project file change. No copy is kept |
 
 ## Inside the sandbox

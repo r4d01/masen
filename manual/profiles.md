@@ -45,8 +45,8 @@ The file must be exactly one YAML document. These are errors, and masen does not
 
 - unknown fields;
 - an invalid mount mode;
-- two mount entries for the same path, after expanding `~`, resolving relative paths and cleaning (so `~/x` and `/home/you/x` clash);
-- the same path in the project file and on the command line;
+- a repeated YAML key, for example two `mounts:` keys at one level (`mapping key "mounts" already defined at line 1`);
+- two mount entries for the same path with different modes. masen expands `~`, resolves relative paths and cleans the paths first, so `~/x` and `/home/you/x` are the same path. Entries with the same path and the same mode merge. This is also true for the same path in the project file and on the command line;
 - an `env` entry naming a variable masen sets itself: `HOME`, `MASEN`, `HTTP_PROXY`, `HTTPS_PROXY`, `http_proxy`, `https_proxy`, `NO_PROXY`, `no_proxy`, `NODE_USE_ENV_PROXY`.
 
 A name under `env` that is not set on the host is skipped and shown as `(unset)` in the summary.
@@ -81,10 +81,9 @@ masen: /home/you/.config/masen/project-0123456789abcdef0123456789abcdef.yaml: li
 - `name` (required): letters, digits, `.`, `_` and `-`; unique in the list.
 - `command` (required): a non-empty list of strings. The first element (the program) is not empty and no element contains a NUL character; later arguments may be empty. It runs without a shell, like `masen PROGRAM ARGS...`, so `$(...)`, `~` and globs are not expanded. There is no `env:` map: put fixed variables into the command, as in `[env, DISABLE_AUTOUPDATER=1, claude]`.
 - `description` (optional): a string.
+- `use` (optional): a list of profile names. See Profiles.
 
 A wrong entry is a project file error (exit 125) that names its line, for example `line 4: entrypoint name "a" is listed twice`. It is checked on every run and when `--edit` or `--import` saves.
-
-- `use` (optional): a list of profile names. See Profiles.
 
 ## Profiles
 

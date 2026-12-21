@@ -195,6 +195,9 @@ func main(args []string, d deps) int {
 	}
 	if opts.inspect {
 		color := summary.UseColor(d.stderrIsTerminal, d.getenv("NO_COLOR"))
+		if entrypoint == "" && len(res.File.Entrypoints) > 0 {
+			summary.PrintPreviewLabel(d.stderr)
+		}
 		summary.Print(d.stderr, summary.Info{ProjectPath: res.Path, ProjectFound: res.Found, Entrypoint: entrypoint, WorkDir: cwd, Spec: sp}, color)
 		if entrypoint == "" {
 			summary.PrintPlan(d.stderr, planEntries(res.File.Entrypoints), color)
@@ -229,7 +232,8 @@ func main(args []string, d deps) int {
 // maxListedNames is the number of entrypoint names that an error lists.
 const maxListedNames = 10
 
-// entrypointNames lists at most maxListedNames names, then "and N more".
+// entrypointNames lists at most maxListedNames names, then "and N more" and
+// the line that tells how to see all names.
 func entrypointNames(eps []project.Entrypoint) string {
 	var names []string
 	for i, ep := range eps {
@@ -239,7 +243,11 @@ func entrypointNames(eps []project.Entrypoint) string {
 		}
 		names = append(names, summary.Escape(ep.Name))
 	}
-	return strings.Join(names, ", ")
+	list := strings.Join(names, ", ")
+	if len(eps) > maxListedNames {
+		list += "\nTo see all names, run masen --inspect"
+	}
+	return list
 }
 
 // planEntries returns the name and the profiles of each entrypoint.
@@ -303,7 +311,7 @@ func chooseProgram(opts options, res project.Result, d deps) ([]string, string, 
 		return nil, "", failf(d.stderr, "no entrypoint chosen")
 	}
 	if errors.Is(err, menu.ErrDoesNotFit) {
-		return nil, "", failf(d.stderr, "%s\nEntrypoints: %s\nTo see all names, run masen --inspect", err, entrypointNames(eps))
+		return nil, "", failf(d.stderr, "%s\nEntrypoints: %s", err, entrypointNames(eps))
 	}
 	if err != nil {
 		return nil, "", failf(d.stderr, "%s", summary.Escape(err.Error()))

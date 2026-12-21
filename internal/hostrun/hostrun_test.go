@@ -714,7 +714,10 @@ func TestEntrypointMenuDoesNotFit(t *testing.T) {
 	e.project(t, twoEntrypoints)
 	e.d.stdinIsTerminal, e.d.stderrIsTerminal = true, true
 	e.d.chooseEntry = func([]menu.Item) (int, error) { return 0, menu.ErrDoesNotFit }
-	e.wantErr(t, e.main(), "masen: the entrypoint menu does not fit the terminal; use --entrypoint NAME or give a program\nEntrypoints: one, two\nTo see all names, run masen --inspect\n")
+	e.wantErr(t, e.main(), "masen: the entrypoint menu does not fit the terminal; use --entrypoint NAME or give a program\nEntrypoints: one, two\n")
+	if strings.Contains(e.errb.String(), "To see all names") {
+		t.Errorf("hint shown for a complete list:\n%s", e.errb)
+	}
 }
 
 func TestEntrypointMenuRefusalListsTenNames(t *testing.T) {
@@ -1094,5 +1097,117 @@ func TestConflictInEntrypointRefusedBeforeRun(t *testing.T) {
 	e.wantErr(t, e.main("true"), "entrypoint bad: ")
 	if len(e.runs) != 0 {
 		t.Error("ran")
+	}
+}
+
+// entrypointsFile returns a project file with n entrypoints, run01 and so on.
+func entrypointsFile(n int) string {
+	var b strings.Builder
+	b.WriteString("entrypoints:\n")
+	for i := 1; i <= n; i++ {
+		fmt.Fprintf(&b, "  - name: run%02d\n    command: [echo, hi]\n", i)
+	}
+	return b.String()
+}
+
+func TestTruncatedListHintShownOnce(t *testing.T) {
+	const hint = "To see all names, run masen --inspect"
+	for _, tc := range []struct {
+		name string
+		n    int
+		args []string
+		term bool
+		want int
+	}{
+		{"unknown name, 11", 11, []string{"--entrypoint", "nope"}, false, 1},
+		{"unknown name, 10", 10, []string{"--entrypoint", "nope"}, false, 0},
+		{"no terminal, 11", 11, nil, false, 1},
+		{"no terminal, 10", 10, nil, false, 0},
+		{"small terminal, 11", 11, nil, true, 1},
+		{"small terminal, 10", 10, nil, true, 0},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			e := newEnv(t)
+			e.project(t, entrypointsFile(tc.n))
+			e.d.stdinIsTerminal, e.d.stderrIsTerminal = tc.term, tc.term
+			e.d.chooseEntry = func([]menu.Item) (int, error) { return 0, menu.ErrDoesNotFit }
+			e.wantErr(t, e.main(tc.args...))
+			if got := strings.Count(e.errb.String(), hint); got != tc.want {
+				t.Errorf("hint shown %d times, want %d:\n%s", got, tc.want, e.errb)
+			}
+		})
+	}
+}
+
+const previewLabel = "Preview for masen PROGRAM (top level only).\n"
+
+func TestInspectLabelAndNextCommand(t *testing.T) {
+	e := newEnv(t)
+	e.project(t, "entrypoints:\n  - name: a\n    command: [echo]\n  - name: b\n    command: [echo]\n")
+	if c := e.main("--inspect"); c != 0 {
+		t.Fatalf("exit = %d; stderr:\n%s", c, e.errb)
+	}
+	out := e.errb.String()
+	if !strings.HasPrefix(out, previewLabel) {
+		t.Errorf("no label first:\n%s", out)
+	}
+	if !strings.HasSuffix(out, "  b  top level only\nTo preview an entrypoint, run masen --inspect --entrypoint NAME\nNo ports opened. No program started.\n") {
+		t.Errorf("end of output:\n%s", out)
+	}
+}
+
+func TestInspectOneEntrypointNamesItAndKeepsGrantsApart(t *testing.T) {
+	e := newEnv(t)
+	e.project(t, "profiles:\n  - name: wide\n    env: [WIDE_VAR]\n    allow: [wide.example.com]\nentrypoints:\n  - name: only\n    use: [wide]\n    command: [echo, secret-arg]\n")
+	if c := e.main("--inspect"); c != 0 {
+		t.Fatalf("exit = %d; stderr:\n%s", c, e.errb)
+	}
+	out := e.errb.String()
+	if !strings.Contains(out, "To preview an entrypoint, run masen --inspect --entrypoint only\n") {
+		t.Errorf("next command:\n%s", out)
+	}
+	for _, bad := range []string{"wide.example.com", "WIDE_VAR", "secret-arg"} {
+		if strings.Contains(out, bad) {
+			t.Errorf("top-level preview shows %q:\n%s", bad, out)
+		}
+	}
+	e.errb.Reset()
+	if c := e.main("--inspect", "--entrypoint", "only"); c != 0 {
+		t.Fatalf("exit = %d; stderr:\n%s", c, e.errb)
+	}
+	if out := e.errb.String(); !strings.Contains(out, "wide.example.com") || strings.Contains(out, "Preview for") || strings.Contains(out, "To preview") {
+		t.Errorf("named inspection:\n%s", out)
+	}
+}
+
+func TestInspectWithoutEntrypointsHasNoLabel(t *testing.T) {
+	for _, body := range []string{"", "allow: [x.example.com]\n"} {
+		e := newEnv(t)
+		if body != "" {
+			e.project(t, body)
+		}
+		if c := e.main("--inspect"); c != 0 {
+			t.Fatalf("exit = %d; stderr:\n%s", c, e.errb)
+		}
+		if out := e.errb.String(); strings.Contains(out, "Preview for") || strings.Contains(out, "To preview") || !strings.HasSuffix(out, "Entrypoints: none\nNo ports opened. No program started.\n") {
+			t.Errorf("stderr:\n%s", out)
+		}
+	}
+}
+
+func TestInspectHelpAndManualQuoteTheLines(t *testing.T) {
+	e := newEnv(t)
+	e.main("--help")
+	if !strings.Contains(e.out.String()+e.errb.String(), "Without it, show what masen PROGRAM") {
+		t.Errorf("help lacks the scope of --inspect:\n%s%s", e.out, e.errb)
+	}
+	page, err := os.ReadFile("../../manual/usage.md")
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, want := range []string{strings.TrimSuffix(previewLabel, "\n"), "To preview an entrypoint, run masen --inspect --entrypoint NAME"} {
+		if !strings.Contains(string(page), want) {
+			t.Errorf("manual/usage.md does not quote %q", want)
+		}
 	}
 }

@@ -75,7 +75,7 @@ func TestInspectEntrypointShowsRunSummary(t *testing.T) {
 		t.Errorf("inspect exit %d\nstderr:\n%s\nrun stderr:\n%s", insp.Code, insp.Stderr, run1.Stderr)
 	}
 	list := run(t, e, "--inspect")
-	for _, want := range []string{"  plain  top level only\n", "  cred  uses creds\n"} {
+	for _, want := range []string{"Preview for masen PROGRAM (top level only).\n", "To preview an entrypoint, run masen --inspect --entrypoint NAME\n", "  plain  top level only\n", "  cred  uses creds\n"} {
 		if !strings.Contains(list.Stderr, want) {
 			t.Errorf("--inspect lacks %q:\n%s", want, list.Stderr)
 		}

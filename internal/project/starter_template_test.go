@@ -162,7 +162,7 @@ func TestStarterTemplateRules(t *testing.T) {
 	for _, e := range p.Entrypoints {
 		names = append(names, e.Name)
 	}
-	if want := []string{"claude", "vscode", "gh"}; !slices.Equal(names, want) {
+	if want := []string{"claude", "vscode", "gh-status"}; !slices.Equal(names, want) {
 		t.Errorf("entrypoints = %v, want %v", names, want)
 	}
 }
@@ -181,7 +181,7 @@ func TestStarterTemplateSeparatesCredentials(t *testing.T) {
 	}{
 		{"claude", []string{claudeLogin, "~/.gitconfig"}, []string{ghLogin, wayland}},
 		{"vscode", []string{wayland, "~/.gitconfig"}, []string{claudeLogin, ghLogin}},
-		{"gh", []string{ghLogin, "~/.gitconfig"}, []string{claudeLogin, wayland}},
+		{"gh-status", []string{ghLogin, "~/.gitconfig"}, []string{claudeLogin, wayland}},
 	}
 	for _, c := range cases {
 		paths := grantedPaths(t, p, c.entrypoint)
