@@ -7,8 +7,8 @@ import (
 	"strings"
 )
 
-// expand makes a configured path absolute and clean: "~" and "~/x" use home,
-// relative paths use cwd. "~user" is not supported.
+// expand makes a configured path absolute and clean. "~" and "~/x" use home.
+// A relative path uses cwd. "~user" is not supported.
 func expand(p, home, cwd string) (string, error) {
 	switch {
 	case p == "":
@@ -25,7 +25,7 @@ func expand(p, home, cwd string) (string, error) {
 	return path.Join(cwd, p), nil
 }
 
-// refusedReason returns why a cleaned destination can't be mounted, or "".
+// refusedReason returns the reason why masen cannot mount a cleaned destination, or "".
 func refusedReason(dest string) string {
 	switch {
 	case dest == "/":
@@ -65,18 +65,19 @@ func depth(p string) int {
 }
 
 // ResolvedMount is a mount entry with its mode parsed, its path expanded and
-// the list it came from.
+// the list that it came from.
 type ResolvedMount struct {
 	MountEntry
 	Origin Origin
 	Dest   string
 }
 
-// resolveMounts parses the modes of the entries, expands each path against
-// home and cwd, and adds the result to prev, the mounts resolved before. It
-// refuses a path that can't be mounted and an entry that resolves to the same
-// path as an earlier one. The error names the origin of both entries of a
-// duplicate. home and cwd must be clean absolute paths.
+// resolveMounts parses the modes of the entries and expands each path against
+// home and cwd. It adds the result to prev, the mounts that were resolved
+// before. It refuses a path that masen cannot mount. It also refuses an entry
+// that resolves to the same path as an earlier entry. The error names the
+// origin of both entries of a duplicate. home and cwd must be clean absolute
+// paths.
 func resolveMounts(prev []ResolvedMount, entries []MountEntry, origin Origin, home, cwd string) ([]ResolvedMount, error) {
 	out := slices.Clone(prev)
 	byDest := map[string]ResolvedMount{}

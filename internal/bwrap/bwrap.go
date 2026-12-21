@@ -1,9 +1,9 @@
-// Package bwrap turns a spec.Spec into the argument list of bubblewrap and
-// the extra file descriptors it needs, and checks bubblewrap's version and setuid bit. It imports only the standard
-// library and internal/spec.
+// Package bwrap turns a spec.Spec into the argument list of bubblewrap and the
+// extra file descriptors that it needs. It also checks the version of bubblewrap
+// and its setuid bit. It imports only the standard library and internal/spec.
 //
-// Descriptor 3 is reserved for the control channel, which the caller passes
-// as ExtraFiles[0]. The data descriptors returned by Args follow it: file i
+// Descriptor 3 is for the control channel. The caller passes it as
+// ExtraFiles[0]. The data descriptors that Args returns follow it: file i
 // becomes descriptor 4+i in bubblewrap, so the caller passes them as
 // ExtraFiles[1:], in order.
 package bwrap
@@ -28,13 +28,13 @@ const (
 	firstDataFD = 4
 )
 
-// sshConfigHead is the start of the generated ssh_config; the host's file
-// follows it, with its Include lines dropped.
+// sshConfigHead is the start of the generated ssh_config. The file of the host
+// follows it, with its Include lines removed.
 const sshConfigHead = "Host *\n  ProxyCommand " + spec.MasenDest + " __connect %h %p\n\n"
 
 // Args returns the bubblewrap arguments (without the "bwrap" word) and the
-// data files whose descriptors they name. The caller closes the files after
-// starting bubblewrap. On error no file stays open.
+// data files whose descriptors they name. The caller closes the files after it
+// starts bubblewrap. If there is an error, no file stays open.
 func Args(s spec.Spec, cwd string, program []string) ([]string, []*os.File, error) {
 	if len(program) == 0 {
 		return nil, nil, fmt.Errorf("no program to run")
@@ -72,8 +72,8 @@ func Args(s spec.Spec, cwd string, program []string) ([]string, []*os.File, erro
 	return b.argv, b.files, nil
 }
 
-// builder collects the arguments, the data files they name and the folders
-// to remount read-only at the end.
+// builder collects the arguments, the data files that they name and the
+// folders that masen remounts read-only at the end.
 type builder struct {
 	home    string
 	argv    []string
@@ -100,8 +100,8 @@ func (b *builder) tmpOverlay(m spec.Mount) {
 	b.add("--overlay-src", m.Source, "--tmp-overlay", m.Dest)
 }
 
-// mount adds the arguments for one mount. The error does not name the mount;
-// the caller adds that.
+// mount adds the arguments for one mount. The error does not name the mount.
+// The caller adds the name.
 func (b *builder) mount(m spec.Mount) error {
 	switch {
 	case m.Symlink != "":
@@ -110,7 +110,7 @@ func (b *builder) mount(m spec.Mount) error {
 	case m.Generated:
 		return b.data("--ro-bind-data", func() (*os.File, error) { return generatedConfig(m.Source) }, m.Dest)
 	case m.SelfBind:
-		// Only the modes that give the sandbox something to write to.
+		// Only the modes that give the sandbox a place to write.
 		switch m.Mode {
 		case spec.ModeRW:
 			b.bindRW(m)
@@ -153,11 +153,12 @@ func (b *builder) mount(m spec.Mount) error {
 
 func depth(p string) int { return strings.Count(path.Clean(p), "/") }
 
-// openOverlayFile opens a host file for an overlay mount the way profiles are
-// opened: without following a symlink, without blocking on a FIFO and without
-// becoming the controlling terminal. A source that is not a regular file when
-// it is opened (spec checked it earlier) is refused unread. The descriptor is
-// made blocking again before it goes to bubblewrap.
+// openOverlayFile opens a host file for an overlay mount in the same way as
+// masen opens profiles: it does not follow a symlink, it does not block on a
+// FIFO and it does not become the controlling terminal. It refuses, unread, a
+// source that is not a regular file when masen opens it (spec checked it
+// earlier). It makes the descriptor blocking again before it goes to
+// bubblewrap.
 func openOverlayFile(path string) (*os.File, error) {
 	f, err := os.OpenFile(path, os.O_RDONLY|syscall.O_NOFOLLOW|syscall.O_NONBLOCK|syscall.O_NOCTTY|syscall.O_CLOEXEC, 0)
 	if err != nil {

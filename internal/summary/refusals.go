@@ -6,16 +6,16 @@ import (
 )
 
 const (
-	// maxRefusals is the number of proxy entries printed.
+	// maxRefusals is the number of proxy entries that masen prints.
 	maxRefusals = 100
-	// droppedReason describes the forwarder's dropped connections.
+	// droppedReason describes the dropped connections of the forwarder.
 	droppedReason = "inbound connection dropped (over 256 open at once)"
-	// controlReason describes the control channel's refusals.
+	// controlReason describes the refusals of the control channel.
 	controlReason = "connection from the sandbox refused (invalid descriptor or over 256 open connections)"
 )
 
-// Refusal is one refused request, with how often it happened. The caller
-// maps the proxy's records into it.
+// Refusal is one refused request, with the number of times it happened. The
+// caller maps the records of the proxy into it.
 type Refusal struct {
 	Method, Host string
 	Port         int
@@ -23,24 +23,26 @@ type Refusal struct {
 	Count        int
 }
 
-// Refusals is everything refused during a run.
+// Refusals is everything that masen refused during a run.
 type Refusals struct {
 	// List holds the refused proxy requests, in order. Each Count is at least 1.
 	List []Refusal
-	// Others is the number of requests refused but not in List.
+	// Others is the number of refused requests that are not in List.
 	Others int
-	// Control is the number of connections the control channel refused.
+	// Control is the number of connections that the control channel refused.
 	Control int
 	// Dropped is the number of inbound connections to exposed ports that the
 	// forwarder dropped because 256 were already open.
 	Dropped int
 }
 
-// PrintRefusals prints the refused requests after the run: the first 100
-// entries of r.List, then the exposed ports' entry when connections were
-// dropped, then the control channel's entry when it refused anything, then a count of the other requests (r.Others plus the entries cut
-// from r.List). The exposed ports' and control entries are never cut and never counted. Nothing is
-// printed when r is empty.
+// PrintRefusals prints the refused requests after the run. It prints the first
+// 100 entries of r.List. Then it prints the entry for the exposed ports, if
+// connections were dropped. Then it prints the control entry, if the control
+// channel refused anything. Then it prints a count of the other requests
+// (r.Others plus the entries that it cut from r.List). It never cuts or counts
+// the entries for the exposed ports and the control channel. It prints nothing
+// when r is empty.
 func PrintRefusals(w io.Writer, r Refusals, color bool) {
 	list, others := r.List, r.Others
 	if len(list) > maxRefusals {

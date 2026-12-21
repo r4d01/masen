@@ -36,9 +36,9 @@ func TestDevNodesRefused(t *testing.T) {
 	}
 }
 
-// realInput is a Build input against the real file system: the home folder
-// is a temporary folder dir, and the current folder dir/proj is outside every
-// path used by the entries.
+// realInput is a Build input for the real file system. The home folder is a
+// temporary folder dir. The current folder dir/proj is outside all paths that
+// the entries use.
 func realInput(t *testing.T) (in Input, dir string) {
 	t.Helper()
 	dir, _ = filepath.EvalSymlinks(t.TempDir())
@@ -71,7 +71,7 @@ func TestDeviceModes(t *testing.T) {
 		_, err := Build(in)
 		wantErr(t, err, "a character device can only be mounted with dev", ": dev\"")
 	}
-	// A symlink to a device inside the current folder is the symlink check's.
+	// A symlink to a device inside the current folder belongs to the symlink check.
 	in.CLI = []MountEntry{me("devlink", ModeDev)}
 	os.Symlink("/dev/null", filepath.Join(in.Profile.Cwd, "devlink"))
 	if _, err := Build(in); err == nil {
@@ -80,8 +80,8 @@ func TestDeviceModes(t *testing.T) {
 }
 
 func TestDevNodeSelfBinds(t *testing.T) {
-	// The fixture can't create device nodes, so mark a regular file as the
-	// device by building mounts directly.
+	// The fixture cannot create device nodes, so build the mounts directly and
+	// mark a regular file as the device.
 	mounts := []Mount{
 		{Dest: "/w", Source: "/w", Mode: ModeRW, Dir: true},
 		{Dest: "/w/a/b/dev0", Source: "/dev/null", Mode: ModeDev, Device: true},

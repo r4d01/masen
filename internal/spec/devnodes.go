@@ -5,17 +5,17 @@ import (
 	"io/fs"
 )
 
-// DevNode is a node of the sandbox's own /dev. With Subtree, everything below
-// it is refused as a mount destination too.
+// DevNode is a node of the own /dev of the sandbox. For a node with Subtree,
+// masen also refuses everything below it as a mount destination.
 type DevNode struct {
 	Path    string
 	Subtree bool
 }
 
-// DevNodes are the nodes of the sandbox's own /dev, refused as mount
-// destinations. The list mirrors what bubblewrap's --dev creates (measured
-// with 0.12.0; /dev/console only with a terminal) and is checked against the
-// real bubblewrap by an end-to-end test. Treat it as read-only.
+// DevNodes are the nodes of the own /dev of the sandbox. Masen refuses them as
+// mount destinations. The list copies what the --dev option of bubblewrap makes
+// (measured with 0.12.0; /dev/console only with a terminal). An end-to-end test
+// checks it against the real bubblewrap. Do not change it.
 var DevNodes = []DevNode{
 	{"/dev/null", false}, {"/dev/zero", false}, {"/dev/full", false},
 	{"/dev/random", false}, {"/dev/urandom", false}, {"/dev/tty", false},
@@ -26,7 +26,7 @@ var DevNodes = []DevNode{
 }
 
 // IsDevNode reports whether p, a clean absolute path, is a node of DevNodes
-// or below a Subtree node.
+// or is below a Subtree node.
 func IsDevNode(p string) bool {
 	for _, n := range DevNodes {
 		if p == n.Path || (n.Subtree && inside(p, n.Path)) {
@@ -55,7 +55,7 @@ func typeName(m fs.FileMode) string {
 
 // checkType applies the device rules and then the overlay type rule to one
 // entry, from the Lstat of its resolved source. It reports whether the source
-// is a device and a block device. Nothing is opened.
+// is a device and whether it is a block device. It opens nothing.
 func checkType(e ResolvedMount, fi fs.FileInfo) (device, block bool, err error) {
 	m := fi.Mode()
 	device = m&fs.ModeDevice != 0
