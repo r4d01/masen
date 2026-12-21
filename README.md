@@ -15,6 +15,7 @@ The working directory is read-write, `.git` included. The program can read, chan
 - Run any program in the sandbox with a terminal, signals and its exit code.
 - Entrypoints: named commands in the project file, run by name, directly or from a menu.
 - Mounts (`hide`, `ro`, `overlay`, `rw`, `dev`) from the project file or `--mount`.
+- Profiles: named sets of mounts, env names, allowed hosts and ports. Each entrypoint gets only the top level and the profiles in its `use` list.
 - One project file per directory, created with `--import` (from a template, a URL or a different directory) and changed with `--edit`. A project file keeps its `${masen.*}` variables.
 - `--inspect` shows what a run gets, but does not start a run.
 - Network only through a proxy to allowed hosts, with refused requests listed after the run.

@@ -8,14 +8,14 @@
 - Refuse to start when the project's `.git/config`, `.git-credentials` or `credential.helper=store` holds a token.
 - `.git` protection: `.git/hooks/`, `.git/config` and submodule hooks read-only inside the sandbox.
 - Filter dangerous terminal escape sequences (e.g. OSC 52) from the program's output.
-- Warn about symlinks leading outside the mounted folders (hardlinks need a costly scan).
+- Warn about symlinks leading outside the mounted directories (hardlinks need a costly scan).
 - Traffic logging and TLS interception with a sandbox-only CA (v2).
 - More starter templates: Arduino (GUI, serial devices that re-enumerate), Android (Gradle, `adb`), SSH keys (`known_hosts` and one key `ro`, only `host:22`).
 - Open: pip, npm, go, Node `fetch`, `gh`, Claude Code and Codex are unverified through the proxy (curl, git over HTTPS and ssh are tested).
 - Open: the Claude Code and Codex recipes in `manual/recipes.md` stay marked unverified until the author has run each by hand.
-- Share one `within` path helper between `hostrun` and `profile` (identical copies); `profile` could export it, but a path helper doesn't fit its API.
+- Share one `within` path helper between `hostrun` and `project` (identical copies); `project` could export it, but a path helper doesn't fit its API.
 - Close the conflict window in `--edit`/`--import` save: a change made between the comparison and the rename is overwritten.
 - A distinct marker for masen's own failures, since a program can exit 125 itself (needs the product-manager).
 - Open: checks and mounts are not atomic; a second sandbox in the same project could swap a symlink in between.
-- Open: Claude Code's session folder name can exceed the file-name limit for long paths (`ENAMETOOLONG`); the import variable doesn't shorten it.
+- Open: Claude Code's session directory name can exceed the file-name limit for long paths (`ENAMETOOLONG`); `${masen.ClaudeCodeEscapedWorkingDirectoryPath}` doesn't shorten it.
 - Open: `~/.claude.json`, `settings.json` and `.credentials.json` are single-file mounts, which break programs that save by renaming a temporary file over them.
