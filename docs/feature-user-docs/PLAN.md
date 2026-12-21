@@ -55,7 +55,7 @@ Tasks 01–04 add `manual/` pages from the current README and leave README.md un
 - **Done when:** the starter test checks the expanded result only (no README lookup, prose or comment order); a test parses every YAML example in `manual/*.md`; all test commands pass.
 
 ### 05-readme
-- **Status:** to do
+- **Status:** done
 - **Goal:** the README as a quick start per *Design*, with `templates/minimal.yaml.tmpl` and links to every `manual/` page.
 - **Touches:** README.md, templates/minimal.yaml.tmpl, a new test file in internal/profile/, internal/summary/warning.go
 - **Depends on:** 01, 02, 03, 04
