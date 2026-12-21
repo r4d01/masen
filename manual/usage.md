@@ -47,10 +47,10 @@ DO NOT MOUNT SENSITIVE DATA YOU DON'T WANT TO SHARE WITH THE AGENT. DO NOT MOUNT
 Project file: /home/you/.config/masen/project-0123456789abcdef0123456789abcdef.yaml
 Entrypoint: build
 Mounts:
-  /home/you/.gitconfig  ro  project file
+  /home/you/.gitconfig  ro  top level
   /home/you/notes  ro  command line
-  /home/you/src/myproject/.env  hide  project file
-  /home/you/.cache/go-build  overlay  project file
+  /home/you/src/myproject/.env  hide  top level
+  /home/you/.cache/go-build  overlay  top level
   /home/you  empty writable in-memory home, discarded after the run
   /home/you/src/myproject  rw  working directory
   system directories (ro): /bin -> usr/bin, /etc, /lib -> usr/lib, /sbin -> usr/sbin, /usr
@@ -69,6 +69,7 @@ Environment (names only):
   GOFLAGS, HOME, HTTPS_PROXY, ..., GITHUB_TOKEN (unset)
 ```
 
+- Each mount and port line ends with its source: `top level`, `profile NAME` or `command line`.
 - `Project file:` is the project file's path. Without a project file it reads `Project file: none for this directory, using the defaults; masen --import <file or URL> creates <path>`.
 - `Entrypoint: NAME` appears when the program is an entrypoint (named, the only one or chosen from the menu). It shows the name only, never the arguments. A program given on the command line has no such line.
 - `rw` mounts and sockets are highlighted. So are host addresses that are not loopback for exposed ports (marked `open to the network`), and environment names that look secret (`*TOKEN*`, `*SECRET*`, `*PASSWORD*`, `*KEY*`, `*CREDENTIAL*`).

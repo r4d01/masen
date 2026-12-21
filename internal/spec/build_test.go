@@ -260,14 +260,31 @@ func TestDuplicates(t *testing.T) {
 	}{
 		{"project file ~ and absolute", []MountEntry{me("~/x", ModeRO), me("/home/u/x", ModeRW)}, nil},
 		{"project file relative spellings", []MountEntry{me("secrets", ModeRO), me("./secrets/", ModeHide)}, nil},
-		{"project file and cli", []MountEntry{me("~/x", ModeRO)}, []MountEntry{me("/home/u/x/", ModeRO)}},
-		{"cli and cli", nil, []MountEntry{me("~/x", ModeRO), me("~/x/.", ModeRO)}},
+		{"project file and cli", []MountEntry{me("~/x", ModeRO)}, []MountEntry{me("/home/u/x/", ModeRW)}},
+		{"cli and cli", nil, []MountEntry{me("~/x", ModeRO), me("~/x/.", ModeRW)}},
 	}
 	for _, c := range cases {
 		_, err := f.build(c.project, c.cli)
 		if err == nil || !strings.Contains(err.Error(), "both resolve to") {
 			t.Errorf("%s: %v", c.name, err)
 		}
+	}
+	// The same destination with the same mode merges into one mount.
+	s, err := f.build([]MountEntry{me("~/x", ModeRO)}, []MountEntry{me("/home/u/x/", ModeRO)})
+	if err != nil {
+		t.Fatal(err)
+	}
+	n := 0
+	for _, m := range s.Mounts {
+		if m.Dest == "/home/u/x" && m.Origin != OriginDefault {
+			n++
+			if m.Origin != OriginProject {
+				t.Errorf("merged mount origin = %v, want the first source", m.Origin)
+			}
+		}
+	}
+	if n != 1 {
+		t.Errorf("%d mounts for /home/u/x, want 1", n)
 	}
 	// Different paths are permitted, also when one is a symlink to the other.
 	f.link("/home/u/lx", "/home/u/x")
@@ -285,9 +302,9 @@ func TestRefusedPaths(t *testing.T) {
 		"/run/masen/../masen", "/etc/ssh/ssh_config", "/etc/ssh//ssh_config", "/etc/ssh/../ssh/ssh_config",
 		"~/../../tmp", "~/../../etc/ssh/ssh_config"}
 	for _, p := range refused {
-		for _, list := range []string{"project file", "cli"} {
+		for _, list := range []string{"top level", "cli"} {
 			var prof, cli []MountEntry
-			if list == "project file" {
+			if list == "top level" {
 				prof = []MountEntry{me(p, ModeRO)}
 			} else {
 				cli = []MountEntry{me(p, ModeRO)}

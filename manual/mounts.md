@@ -76,6 +76,14 @@ An entry at a default path replaces the default, and the summary marks it "repla
 
 masen refuses an entry at `/` itself, `/proc` and everything below it, `/dev` itself, `/tmp` and `/run` themselves, `/run/masen` and everything below it, and `/etc/ssh/ssh_config`, because it builds the sandbox on them. Paths below `/dev`, `/run` and `/tmp` are fine (for example `/dev/kvm`, or an agent socket under `/run/user/1000/`).
 
+## Same path twice
+
+Two entries that resolve to the same path merge when their modes are the same. This applies to the project file and `--mount` together. The first entry stays. If the modes are different, masen refuses the entries and names the source of each (`top level`, `profile NAME` or `command line`):
+
+```
+masen: mount "x" (top level, ro) and "/home/you/src/myproject/x" (command line, rw) both resolve to /home/you/src/myproject/x with different modes; use one mode
+```
+
 ## Symlinks
 
 masen refuses a mount entry whose path, or a directory on the way to it, is a symlink inside the working directory or an `rw` mount, because the program could have planted it to expose another host path on the next run. masen resolves each path itself, link by link, and checks every link on the way, including links inside a link's target and chains of links. So a path outside the working directory that leads through a link planted in the project is refused too. For example, with `~/trusted-alias` pointing to `workdir/planted`, which points to `~/private`:

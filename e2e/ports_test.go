@@ -195,8 +195,8 @@ func TestPortProjectSummary(t *testing.T) {
 		}
 	}
 	want := []string{
-		fmt.Sprintf("127.0.0.1:%d -> sandbox %d  project file", loop, sb),
-		fmt.Sprintf("0.0.0.0:%d -> sandbox %d  project file  open to the network", open, sb),
+		fmt.Sprintf("127.0.0.1:%d -> sandbox %d  top level", loop, sb),
+		fmt.Sprintf("0.0.0.0:%d -> sandbox %d  top level  open to the network", open, sb),
 	}
 	if len(lines) != 2 {
 		t.Fatalf("Ports lines %q, want %d lines\nstderr: %s", lines, len(want), stderr)

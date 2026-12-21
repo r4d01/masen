@@ -34,7 +34,7 @@ Today every entrypoint gets all grants of the project file. So `vscode` can read
 - **Done when:** tests show the decode of profiles and `use`; a duplicate profile name, an unknown `use` name and a `use` in a profile are refused with a line number; the manual quotes each new error.
 
 ### 03-merge
-- **Status:** to do
+- **Status:** done
 - **Goal:** Make `spec.Prepare` merge labelled sources and refuse conflicts that name both sources. Show the source of each grant in the summary.
 - **Touches:** internal/spec/, internal/summary/, the `Prepare` call in internal/hostrun/, manual/mounts.md, manual/ports.md, manual/usage.md
 - **Depends on:** 01-rename (can run at the same time as 02-decode)

@@ -80,7 +80,8 @@ func within(base, p string) bool {
 // project and the rw mounts are outside the config directory. This check
 // follows existing symlinks.
 func prepareProject(p project.File, home, cwd string) (spec.Prepared, error) {
-	prepared, err := spec.Prepare(p.Mounts, p.Ports, p.Allow, p.Env, home, cwd)
+	top := spec.Source{Origin: spec.OriginProject, Mounts: p.Mounts, Ports: p.Ports, Allow: p.Allow, Env: p.Env}
+	prepared, err := spec.PrepareSources([]spec.Source{top}, home, cwd)
 	if err != nil {
 		return spec.Prepared{}, err
 	}

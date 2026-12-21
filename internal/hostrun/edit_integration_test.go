@@ -675,7 +675,7 @@ func TestEditRelativeAndAbsoluteDuplicate(t *testing.T) {
 	t.Setenv("PROJ", f.proj)
 	code, msg := f.simple("")
 	wantCode(t, code, 125, msg)
-	want := `masen: ` + f.projectPath + `: mount "x" (project file) and "` + f.proj + `/x" (project file) both resolve to ` + f.proj + `/x; saved` + "\n"
+	want := `masen: ` + f.projectPath + `: mount "x" (top level, ro) and "` + f.proj + `/x" (top level, rw) both resolve to ` + f.proj + `/x with different modes; use one mode; saved` + "\n"
 	if msg != want {
 		t.Errorf("stderr = %q, want %q", msg, want)
 	}

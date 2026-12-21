@@ -41,30 +41,48 @@ func ParseMode(s string) (Mode, error) {
 // host or in an overlay layer.
 func (m Mode) writable() bool { return m == ModeRW || m == ModeOverlay }
 
-// Origin tells where a mount comes from.
-type Origin int
+// Origin tells which source a grant comes from. The zero value is the default
+// of masen.
+type Origin struct {
+	kind    originKind
+	profile string // the name of the profile, for a profile origin
+}
 
-// The origins of a mount.
+type originKind int
+
 const (
-	OriginDefault Origin = iota
-	OriginProject
-	OriginCLI
+	kindDefault originKind = iota
+	kindTopLevel
+	kindProfile
+	kindCLI
 )
 
+// The origins that need no name.
+var (
+	OriginDefault = Origin{}
+	OriginProject = Origin{kind: kindTopLevel} // the top level of the project file
+	OriginCLI     = Origin{kind: kindCLI}
+)
+
+// ProfileOrigin is the origin of the grants of the profile with this name.
+func ProfileOrigin(name string) Origin { return Origin{kind: kindProfile, profile: name} }
+
 func (o Origin) String() string {
-	switch o {
-	case OriginDefault:
+	switch o.kind {
+	case kindDefault:
 		return "default"
-	case OriginProject:
-		return "project file"
-	case OriginCLI:
+	case kindTopLevel:
+		return "top level"
+	case kindProfile:
+		return "profile " + o.profile
+	case kindCLI:
 		return "command line"
 	}
 	return "unknown"
 }
 
 // MountEntry is one configured mount, before resolution. Only the Input list
-// that holds it shows if it came from the project file or from the command line. The
+// that holds it shows which source it came from. The
 // resolved Mount records this as Origin.
 type MountEntry struct {
 	Path string

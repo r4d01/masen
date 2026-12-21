@@ -1,6 +1,7 @@
 package spec
 
 import (
+	"slices"
 	"strings"
 	"testing"
 )
@@ -51,8 +52,9 @@ func TestResolveMounts(t *testing.T) {
 		{name: "empty path", project: []MountEntry{m("", "")}, want: "empty path"},
 		{name: "dup abs/tilde", project: []MountEntry{m("~/x", ""), m("/home/u/x", "rw")}, want: "both resolve to /home/u/x"},
 		{name: "dup rel", project: []MountEntry{m("secrets", "hide"), m("./secrets/", "")}, want: "both resolve to /home/u/proj/secrets"},
-		{name: "dup rel/abs", project: []MountEntry{m("x", "ro"), m("/home/u/proj/x", "rw")}, want: `mount "x" (project file) and "/home/u/proj/x" (project file) both resolve to /home/u/proj/x`},
-		{name: "dup across origins", project: []MountEntry{m("x", "")}, cli: []MountEntry{m("/home/u/proj/x", "")}, want: `mount "x" (project file) and "/home/u/proj/x" (command line)`},
+		{name: "dup rel/abs", project: []MountEntry{m("x", "ro"), m("/home/u/proj/x", "rw")}, want: `mount "x" (top level, ro) and "/home/u/proj/x" (top level, rw) both resolve to /home/u/proj/x with different modes; use one mode`},
+		{name: "dup across origins", project: []MountEntry{m("x", "")}, cli: []MountEntry{m("/home/u/proj/x", "rw")}, want: `mount "x" (top level, ro) and "/home/u/proj/x" (command line, rw)`},
+		{name: "same mode merges", project: []MountEntry{m("x", "")}, cli: []MountEntry{m("/home/u/proj/x", "ro")}},
 		{name: "rel is not abs elsewhere", project: []MountEntry{m("x", ""), m("/home/u/x", "")}},
 		{name: "proc", project: []MountEntry{m("/proc/1", "")}, want: "own /proc"},
 		{name: "tilde escape", project: []MountEntry{m("~/../../proc", "")}, want: "refused (/proc)"},
@@ -114,5 +116,83 @@ func TestPrepareKeepsParsedValues(t *testing.T) {
 	}
 	if _, err := Prepare(nil, nil, nil, nil, "/home/u", "proj"); err == nil {
 		t.Error("relative cwd accepted")
+	}
+}
+
+func TestPrepareSourcesMerge(t *testing.T) {
+	top := Source{
+		Origin: OriginProject,
+		Mounts: []MountEntry{{"/data", ModeRO}},
+		Ports:  []string{"3000"},
+		Allow:  []string{"github.com:443"},
+		Env:    []string{"TOKEN"},
+	}
+	prof := Source{
+		Origin: ProfileOrigin("claude"),
+		Mounts: []MountEntry{{"/data", ModeRO}, {"/extra", ModeRW}},
+		Ports:  []string{"127.0.0.1:3000:3000", "4000"},
+		Allow:  []string{"github.com:443", "example.com"},
+		Env:    []string{"TOKEN", "OTHER"},
+	}
+	p, err := PrepareSources([]Source{top, prof}, "/home/u", "/home/u/proj")
+	if err != nil {
+		t.Fatal(err)
+	}
+	var mounts []string
+	for _, m := range p.Mounts {
+		mounts = append(mounts, m.Dest+"/"+m.Origin.String())
+	}
+	if want := []string{"/data/top level", "/extra/profile claude"}; !slices.Equal(mounts, want) {
+		t.Errorf("mounts %v, want %v", mounts, want)
+	}
+	var ports []string
+	for _, port := range p.Ports {
+		ports = append(ports, port.Entry+"/"+port.Origin.String())
+	}
+	if want := []string{"3000/top level", "4000/profile claude"}; !slices.Equal(ports, want) {
+		t.Errorf("ports %v, want %v", ports, want)
+	}
+	if len(p.Allow) != 2 {
+		t.Errorf("allow %v, want 2 entries", p.Allow)
+	}
+	if want := []string{"TOKEN", "OTHER"}; !slices.Equal(p.EnvKeys, want) {
+		t.Errorf("env %v, want %v", p.EnvKeys, want)
+	}
+}
+
+func TestPrepareSourcesConflicts(t *testing.T) {
+	top := Source{Origin: OriginProject, Mounts: []MountEntry{{"/data", ModeRO}}, Ports: []string{"3000"}}
+	tests := []struct {
+		name string
+		prof Source
+		want string
+	}{
+		{"mode", Source{Origin: ProfileOrigin("a"), Mounts: []MountEntry{{"/data", ModeRW}}},
+			`mount "/data" (top level, ro) and "/data" (profile a, rw) both resolve to /data with different modes; use one mode`},
+		{"port", Source{Origin: ProfileOrigin("b"), Ports: []string{"0.0.0.0:3000:3000"}},
+			`port "3000" (top level) and "0.0.0.0:3000:3000" (profile b) both use host port 3000 with different values; remove one or choose another host port`},
+		{"two profiles", Source{Origin: ProfileOrigin("a"), Ports: []string{"4000"}}, ""},
+	}
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			_, err := PrepareSources([]Source{top, tc.prof}, "/home/u", "/home/u/proj")
+			if tc.want == "" {
+				if err != nil {
+					t.Fatal(err)
+				}
+				return
+			}
+			if err == nil || err.Error() != tc.want {
+				t.Fatalf("error = %v, want %s", err, tc.want)
+			}
+		})
+	}
+	two := []Source{
+		{Origin: ProfileOrigin("a"), Ports: []string{"5000:3000"}},
+		{Origin: ProfileOrigin("b"), Ports: []string{"5000:4000"}},
+	}
+	_, err := PrepareSources(two, "/home/u", "/home/u/proj")
+	if err == nil || !strings.Contains(err.Error(), "(profile a) and") || !strings.Contains(err.Error(), "(profile b)") {
+		t.Errorf("two profiles: %v", err)
 	}
 }
