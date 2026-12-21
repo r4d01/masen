@@ -16,7 +16,7 @@
 
 ## 125 is not proof of a masen failure
 
-A program can exit 125 itself, so the status alone does not tell a masen failure from the program's. Every masen error prints a line starting with `masen:` on stderr first, so a script can look for that line as well as the code.
+A program can exit 125 and can print a line that starts with `masen:`. The prefix helps a person read stderr. A script cannot use either the prefix or the exit code to identify the source of the failure with certainty.
 
 All of masen's own output (warning, summary, refusals, errors) goes to stderr, so the program's stdout stays clean.
 

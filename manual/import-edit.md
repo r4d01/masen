@@ -103,6 +103,12 @@ If the text fails a check, masen prints the first error, ending in `; saved`, an
 masen: /home/you/.config/masen/project-0123456789abcdef0123456789abcdef.yaml: mounts: "~/x": unknown mount mode "bogus" (use hide, ro, overlay, rw or dev); saved
 ```
 
+For a YAML error, masen shows only the first issue. For example, if line 1 has the unknown field `bogus`, the message is:
+
+```
+masen: /home/you/.config/masen/project-0123456789abcdef0123456789abcdef.yaml: line 1: unknown profile field "bogus"; saved
+```
+
 The 1 MiB limit also applies to the expanded profile, including its header. A text over the limit is not saved: masen skips the confirmation prompt, prints the size error and the path of the editing copy, which stays, and exits 125. Shorten the draft before you try again:
 
 ```
