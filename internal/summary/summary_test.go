@@ -114,10 +114,10 @@ func TestPrintProject(t *testing.T) {
 	got := render(Info{ProjectPath: "/p.yaml", ProjectFound: true, Spec: s}, false)
 	for _, w := range []string{
 		"Project file: /p.yaml\n",
-		"  /home/u/.ssh  hide  project file\n",
-		"  /data  overlay  project file -> /mnt/data\n",
+		"  /home/u/.ssh  hide  top level\n",
+		"  /data  overlay  top level -> /mnt/data\n",
 		"  /run/docker.sock  rw  command line  socket\n",
-		"  /work  ro  project file  replaces default\n",
+		"  /work  ro  top level  replaces default\n",
 		"  github.com:443\n",
 		"  PATH, GITHUB_TOKEN, MY_SECRET (unset)\n",
 	} {
@@ -224,7 +224,7 @@ func devSpec(block bool) spec.Spec {
 
 func TestPrintDev(t *testing.T) {
 	out := render(Info{Spec: devSpec(false)}, false)
-	if !strings.Contains(out, "/dev/ttyACM0  dev  project file  character device") {
+	if !strings.Contains(out, "/dev/ttyACM0  dev  top level  character device") {
 		t.Errorf("character line missing:\n%s", out)
 	}
 	if strings.Contains(out, "block device") {
@@ -313,10 +313,10 @@ func portSpec() spec.Spec {
 
 func TestPrintPorts(t *testing.T) {
 	const want = `Ports:
-  127.0.0.1:3000 -> sandbox 3000  project file
+  127.0.0.1:3000 -> sandbox 3000  top level
   [::1]:8080 -> sandbox 3000  command line
   0.0.0.0:8081 -> sandbox 3001  command line  open to the network
-  [::]:8082 -> sandbox 3002  project file  open to the network
+  [::]:8082 -> sandbox 3002  top level  open to the network
 Network:
 `
 	got := render(Info{Spec: portSpec()}, false)
@@ -331,9 +331,9 @@ Network:
 func TestPrintPortsColor(t *testing.T) {
 	got := render(Info{Spec: portSpec()}, true)
 	for _, w := range []string{
-		"  127.0.0.1:3000 -> sandbox 3000  project file\n",
+		"  127.0.0.1:3000 -> sandbox 3000  top level\n",
 		"  \x1b[1;33m0.0.0.0\x1b[0m:8081 -> sandbox 3001  command line  \x1b[1;33mopen to the network\x1b[0m\n",
-		"  \x1b[1;33m[::]\x1b[0m:8082 -> sandbox 3002  project file  \x1b[1;33mopen to the network\x1b[0m\n",
+		"  \x1b[1;33m[::]\x1b[0m:8082 -> sandbox 3002  top level  \x1b[1;33mopen to the network\x1b[0m\n",
 	} {
 		if !strings.Contains(got, w) {
 			t.Errorf("missing %q in:\n%s", w, got)
@@ -413,5 +413,18 @@ No ports opened. No program started.
 	PrintPlan(&b, nil, false)
 	if b.String() != "Entrypoints: none\nNo ports opened. No program started.\n" {
 		t.Errorf("got %q", b.String())
+	}
+}
+
+func TestPrintProfileSource(t *testing.T) {
+	s := defaults()
+	s.Mounts = append(s.Mounts, spec.Mount{Dest: "/creds", Source: "/creds", Mode: spec.ModeRO, Origin: spec.ProfileOrigin("claude")})
+	s.Ports = []spec.Port{{Addr: netip.MustParseAddr("127.0.0.1"), HostPort: 3000, SandboxPort: 3000, Origin: spec.ProfileOrigin("web")}}
+	var b strings.Builder
+	Print(&b, Info{ProjectFound: true, Spec: s}, false)
+	for _, want := range []string{"  /creds  ro  profile claude\n", "  127.0.0.1:3000 -> sandbox 3000  profile web\n"} {
+		if !strings.Contains(b.String(), want) {
+			t.Errorf("missing %q in:\n%s", want, b.String())
+		}
 	}
 }

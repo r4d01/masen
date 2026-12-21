@@ -130,7 +130,7 @@ func TestEditNewDefaultProject(t *testing.T) {
 	}
 	found := false
 	for _, l := range strings.Split(d.Stderr, "\n") {
-		if strings.Contains(l, filepath.Join(e.Home, "data")) && regexp.MustCompile(`\bro\b`).MatchString(l) && strings.Contains(l, "project file") {
+		if strings.Contains(l, filepath.Join(e.Home, "data")) && regexp.MustCompile(`\bro\b`).MatchString(l) && strings.Contains(l, "top level") {
 			found = true
 		}
 	}
