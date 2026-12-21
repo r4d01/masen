@@ -1,6 +1,6 @@
 # Project files
 
-A project file is one YAML file under `~/.config/masen/`. It holds mounts, the network allowlist, the names of environment variables to pass, exposed ports and named commands. Create it with `masen --import` and replace it with `masen --edit`. A run only reads project files: it never creates, changes or mounts them, and nothing of a project file is visible inside the sandbox unless you mount it (`ro` or `overlay` only).
+A project file is one YAML file under `~/.config/masen/`. It holds mounts, the network allowlist, the names of environment variables to pass, exposed ports, named profiles and named commands. Create it with `masen --import` and replace it with `masen --edit`. A run only reads project files: it never creates, changes or mounts them, and nothing of a project file is visible inside the sandbox unless you mount it (`ro` or `overlay` only).
 
 ## Where it lives
 
@@ -24,10 +24,17 @@ env:                    # names of host variables to pass in, never values
   - GOFLAGS
 ports:                  # TCP ports opened on the host, see ports.md
   - "3000"
+profiles:               # optional named sets of grants
+  - name: git
+    mounts:
+      ~/.gitconfig: ro
+    allow:
+      - "github.com:22"
 entrypoints:            # optional named commands
   - name: build
     command: [go, build, ./...]
     description: Build everything
+    use: [git]          # profiles of this entrypoint
 ```
 
 Risk: every line grants something. `mounts` shows host files, `allow` opens the network to those hosts, `env` hands over the variables' values, `ports` lets the host reach the program. Read the summary before each run.
@@ -77,7 +84,23 @@ masen: /home/you/.config/masen/project-0123456789abcdef0123456789abcdef.yaml: li
 
 A wrong entry is a project file error (exit 125) that names its line, for example `line 4: entrypoint name "a" is listed twice`. It is checked on every run and when `--edit` or `--import` saves.
 
-Every entrypoint shares every mount, env grant and allowed host of the project file.
+- `use` (optional): a list of profile names. See Profiles.
+
+## Profiles
+
+`profiles` is a list. Each item has a `name` and the optional keys `mounts`, `env`, `allow` and `ports`. These keys have the same format as the top level. A profile cannot have `use`. A profile name has letters, digits, `.`, `_` and `-`, and it is unique in the list.
+
+Each error is a project file error (exit 125) that names its line:
+
+```
+line 6: profile name "git" is listed twice
+line 5: a profile cannot have use. Only an entrypoint has use
+line 8: entrypoint "build" uses profile "gti", which is not in profiles
+```
+
+Other errors are `profiles must be a list`, `a profile must be a mapping`, `profile needs a name`, `profile name must be letters, digits, '.', '_' or '-'`, `profile field "name" is given twice` and `field "x" not allowed in a profile`. A wrong `use` list gives `entrypoint use must be a list of profile names`.
+
+The decode only reads the profiles. A run does not use them yet. Every entrypoint shares every mount, env grant and allowed host of the top level.
 
 ## Required permissions
 
