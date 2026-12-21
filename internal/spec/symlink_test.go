@@ -74,20 +74,20 @@ func TestSymlinkChains(t *testing.T) {
 		name  string
 		setup func(f *fixture)
 		entry MountEntry
-		extra []MountEntry // more profile entries
+		extra []MountEntry // more project file entries
 		words []string
 	}{
 		{"absolute chain", func(f *fixture) {
 			f.link("/home/u/trusted-alias", "/home/u/proj/planted")
 			f.link("/home/u/proj/planted", "/home/u/private")
 		}, me("~/trusted-alias", ModeRO), nil,
-			[]string{`mount "~/trusted-alias"`, "/home/u/proj/planted (reached through /home/u/trusted-alias)", "/home/u/private", "inside the writable folder /home/u/proj", "remove the symlink"}},
+			[]string{`mount "~/trusted-alias"`, "/home/u/proj/planted (reached through /home/u/trusted-alias)", "/home/u/private", "inside the writable directory /home/u/proj", "remove the symlink"}},
 		{"relative chain", func(f *fixture) {
 			f.link("/home/u/trusted-alias", "../u/proj/planted")
 			f.link("/home/u/proj/planted", "../private")
 		}, me("~/trusted-alias", ModeRO), nil,
 			[]string{"/home/u/proj/planted (reached through /home/u/trusted-alias)", "../private"}},
-		{"folder link through a target", func(f *fixture) {
+		{"directory link through a target", func(f *fixture) {
 			f.dirs("/home/u/data")
 			f.link("/home/u/alias", "/home/u/proj/dirlink")
 			f.link("/home/u/proj/dirlink", "/home/u/data")
@@ -95,7 +95,7 @@ func TestSymlinkChains(t *testing.T) {
 			[]string{"/home/u/proj/dirlink (reached through /home/u/alias/sub)"}},
 	}
 	for _, c := range cwdModes {
-		for _, via := range []string{"profile", "flag"} {
+		for _, via := range []string{"project file", "flag"} {
 			for _, rc := range refused {
 				t.Run(c.name+"/"+via+"/"+rc.name, func(t *testing.T) {
 					f := newFixture(t)
@@ -103,7 +103,7 @@ func TestSymlinkChains(t *testing.T) {
 					rc.setup(f)
 					prof := append([]MountEntry{}, c.ents...)
 					var cli []MountEntry
-					if via == "profile" {
+					if via == "project file" {
 						prof = append(prof, rc.entry)
 					} else {
 						cli = []MountEntry{rc.entry}
@@ -120,13 +120,13 @@ func TestSymlinkChains(t *testing.T) {
 				e := me("~/alias", ModeRO)
 				prof := append([]MountEntry{me("~/rwdir", ModeRW)}, c.ents...)
 				var cli []MountEntry
-				if via == "profile" {
+				if via == "project file" {
 					prof = append(prof, e)
 				} else {
 					cli = []MountEntry{e}
 				}
 				_, err := f.build(prof, cli)
-				wantErr(t, err, "/home/u/rwdir/planted (reached through /home/u/alias)", "writable folder /home/u/rwdir")
+				wantErr(t, err, "/home/u/rwdir/planted (reached through /home/u/alias)", "writable directory /home/u/rwdir")
 			})
 			t.Run(c.name+"/"+via+"/outside chain allowed", func(t *testing.T) {
 				f := newFixture(t)
@@ -137,7 +137,7 @@ func TestSymlinkChains(t *testing.T) {
 				e := me("~/l1", ModeRO)
 				prof := append([]MountEntry{}, c.ents...)
 				var cli []MountEntry
-				if via == "profile" {
+				if via == "project file" {
 					prof = append(prof, e)
 				} else {
 					cli = []MountEntry{e}

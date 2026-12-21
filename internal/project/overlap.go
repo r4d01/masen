@@ -1,4 +1,4 @@
-package profile
+package project
 
 import (
 	"errors"
@@ -8,8 +8,8 @@ import (
 	"strings"
 )
 
-// CheckOverlap refuses to start when the profile folder is inside, contains or
-// equals the current folder or an rw mount path. It runs also when the folder
+// CheckOverlap refuses to start when the config directory is inside, contains or
+// equals the working directory or an rw mount path. It runs also when the directory
 // does not exist. It resolves symlinks as far as the paths exist, and this
 // includes dangling symlinks.
 func CheckOverlap(home, cwd string, rwPaths []string) error {
@@ -30,11 +30,11 @@ func CheckOverlap(home, cwd string, rwPaths []string) error {
 			return err
 		}
 		if within(pdir, r) || within(r, pdir) {
-			return &Refusal{r, fmt.Sprintf("%s overlaps the profile folder %s", what, pdir), fix}
+			return &Refusal{r, fmt.Sprintf("%s overlaps the config directory %s", what, pdir), fix}
 		}
 		return nil
 	}
-	if err := check(cwd, "the current folder", "run masen from a folder that doesn't contain or lie inside "+pdir); err != nil {
+	if err := check(cwd, "the working directory", "run masen from a directory that doesn't contain or lie inside "+pdir); err != nil {
 		return err
 	}
 	for _, p := range rwPaths {

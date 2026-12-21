@@ -16,7 +16,7 @@ import (
 )
 
 // deviceLink creates ~/devlink in the temporary home. It is a symlink to /dev/null.
-// It is outside the project, so the symlink check does not apply.
+// It is outside the working directory, so the symlink check does not apply.
 func deviceLink(t *testing.T, e *testEnv) string {
 	t.Helper()
 	p := filepath.Join(e.Home, "devlink")
@@ -71,7 +71,7 @@ func TestDeviceOpenRealDevice(t *testing.T) {
 	fsWantOK(t, r, "opened\n")
 }
 
-func TestDeviceFolderNodev(t *testing.T) {
+func TestDeviceDirNodev(t *testing.T) {
 	if _, err := os.Stat("/dev/net/tun"); err != nil {
 		t.Skip("/dev/net/tun does not exist")
 	}
@@ -86,11 +86,11 @@ func TestDeviceFolderNodev(t *testing.T) {
 func TestDeviceRefusals(t *testing.T) {
 	e := newEnv(t)
 	link := deviceLink(t, e)
-	marker := filepath.Join(e.Project, "ran-marker")
+	marker := filepath.Join(e.WorkDir, "ran-marker")
 	file := filepath.Join(e.Home, "plainfile")
 	fsWrite(t, file, "x")
-	folder := filepath.Join(e.Home, "plainfolder")
-	fsMkdir(t, folder)
+	directory := filepath.Join(e.Home, "plaindir")
+	fsMkdir(t, directory)
 	sockDir, err := os.MkdirTemp("", "dv")
 	if err != nil {
 		t.Fatal(err)
@@ -112,7 +112,7 @@ func TestDeviceRefusals(t *testing.T) {
 		{"dev pts", "/dev/pts:dev", []string{"/dev/pts", "the sandbox's own /dev node"}},
 		{"ro on device", link + ":ro", []string{link, "can only be mounted with dev", link + ": dev"}},
 		{"hide on device", link + ":hide", []string{link, "can only be mounted with dev", link + ": dev"}},
-		{"dev on folder", folder + ":dev", []string{folder, "dev needs a device node", "a folder", "one entry per device"}},
+		{"dev on directory", directory + ":dev", []string{directory, "dev needs a device node", "a directory", "one entry per device"}},
 		{"dev on file", file + ":dev", []string{file, "dev needs a device node", "a regular file", "use ro, rw, overlay or hide"}},
 		{"dev on socket", sock + ":dev", []string{sock, "dev needs a device node", "a socket", "use ro, rw, overlay or hide"}},
 		{"missing", "/dev/masen-missing:dev", []string{"/dev/masen-missing", "does not exist"}},
@@ -135,7 +135,7 @@ func TestDeviceOverlayFIFO(t *testing.T) {
 		t.Fatal(err)
 	}
 	r := run(t, e, "--mount", fifo+":overlay", "true")
-	fsWantRefused(t, r, fifo, "overlay needs a regular file or a folder", "a FIFO", "use ro, rw or hide")
+	fsWantRefused(t, r, fifo, "overlay needs a regular file or a directory", "a FIFO", "use ro, rw or hide")
 }
 
 func TestDeviceDevListComplete(t *testing.T) {

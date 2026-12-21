@@ -3,12 +3,12 @@
 ## Requirements
 
 - Linux with unprivileged user namespaces.
-- [bubblewrap](https://github.com/containers/bubblewrap) (`bwrap`) on `PATH`, not setuid. The `overlay` mount mode on a folder needs bubblewrap 0.11.0 or newer and Linux 5.11 or newer. An `overlay` on a regular file does not need them.
+- [bubblewrap](https://github.com/containers/bubblewrap) (`bwrap`) on `PATH`, not setuid. The `overlay` mount mode on a directory needs bubblewrap 0.11.0 or newer and Linux 5.11 or newer. An `overlay` on a regular file does not need them.
 - To build: Go 1.27.5 or newer (1.27.4 has standard-library vulnerabilities). Debian 13's `golang-go` is older: install Go from go.dev. `apt install bubblewrap` provides bubblewrap.
 
 ## Build and install
 
-Build a static binary and install it **outside any project folder**:
+Build a static binary and install it **outside any working directory**:
 
 ```sh
 git clone https://github.com/r4d01/masen.git ~/opt/masen-src      # not inside a project you sandbox
@@ -25,9 +25,9 @@ CGO_ENABLED=0 GOOS=linux GOARCH=amd64 go build -trimpath -o dist/masen-linux-amd
 CGO_ENABLED=0 GOOS=linux GOARCH=arm64 go build -trimpath -o dist/masen-linux-arm64 ./cmd/masen
 ```
 
-## Why the binary must stay outside the project
+## Why the binary must stay outside the working directory
 
-masen is never setuid. It refuses to run when its own binary, or the `bwrap` it uses, lies inside the current folder or an `rw` mount, because the program could replace it and the next run would execute that code on the host. You can sandbox the masen source checkout with a copy of masen that is installed outside it. The masen and `bwrap` executables must be outside the project and outside every `rw` mount. The refusal is an error with exit code 125 (see [exit-codes.md](exit-codes.md)).
+masen is never setuid. It refuses to run when its own binary, or the `bwrap` it uses, lies inside the working directory or an `rw` mount, because the program could replace it and the next run would execute that code on the host. You can sandbox the masen source checkout with a copy of masen that is installed outside it. The masen and `bwrap` executables must be outside the working directory and outside every `rw` mount. The refusal is an error with exit code 125 (see [exit-codes.md](exit-codes.md)).
 
 ## Development
 

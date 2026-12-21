@@ -1,14 +1,14 @@
-// Package spec turns profile data, --mount entries, the current folder and
+// Package spec turns project file data, --mount entries, the working directory and
 // the host environment into an ordered, checked Spec. It is pure logic. It only
 // reads the host file system (Lstat, Readlink, EvalSymlinks, Glob) and imports
 // only the standard library.
 //
-// Prepare checks the profile values one time and keeps the parsed result. Build
+// Prepare checks the project file values one time and keeps the parsed result. Build
 // takes that result, the --mount and --port entries and the environment.
 //
 // The private /tmp and /run, the minimal /dev and the new /proc are fixed parts
-// of the sandbox. They do not appear in Spec.Mounts. The default home folder
-// appears as a "hide" folder mount at $HOME, so replacing it is the same as
+// of the sandbox. They do not appear in Spec.Mounts. The default home directory
+// appears as a "hide" directory mount at $HOME, so replacing it is the same as
 // replacing any other default.
 package spec
 
@@ -47,7 +47,7 @@ type Origin int
 // The origins of a mount.
 const (
 	OriginDefault Origin = iota
-	OriginProfile
+	OriginProject
 	OriginCLI
 )
 
@@ -55,8 +55,8 @@ func (o Origin) String() string {
 	switch o {
 	case OriginDefault:
 		return "default"
-	case OriginProfile:
-		return "profile"
+	case OriginProject:
+		return "project file"
 	case OriginCLI:
 		return "command line"
 	}
@@ -64,7 +64,7 @@ func (o Origin) String() string {
 }
 
 // MountEntry is one configured mount, before resolution. Only the Input list
-// that holds it shows if it came from the profile or from the command line. The
+// that holds it shows if it came from the project file or from the command line. The
 // resolved Mount records this as Origin.
 type MountEntry struct {
 	Path string
@@ -73,7 +73,7 @@ type MountEntry struct {
 
 // Input is everything that Build needs.
 type Input struct {
-	Profile  Prepared     // the profile values, from Prepare
+	Prepared Prepared     // the project file values, from Prepare
 	CLI      []MountEntry // --mount entries
 	CLIPorts []string     // --port entries
 	Env      []string     // host environment, KEY=VALUE
@@ -89,7 +89,7 @@ type Mount struct {
 	Mode   Mode
 	Origin Origin
 
-	Dir       bool   // the source is a folder
+	Dir       bool   // the source is a directory
 	Symlink   string // if set, recreate Dest as a symlink to this target (default /bin and similar)
 	Socket    bool   // the source is a Unix socket
 	Device    bool   // the source is a device node (mode dev)
@@ -109,8 +109,8 @@ type EnvVar struct {
 type Spec struct {
 	Home   string
 	Mounts []Mount  // in order: parents before children
-	Ports  []Port   // profile entries in file order, then --port entries
+	Ports  []Port   // project file entries in file order, then --port entries
 	Env    []EnvVar // sorted by name
-	Unset  []string // profile env names that are not set on the host
+	Unset  []string // project file env names that are not set on the host
 	Allow  AllowList
 }

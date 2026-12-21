@@ -44,14 +44,14 @@ type procRun struct {
 	cancel context.CancelFunc
 }
 
-// procStart starts masen in the project folder with the clean environment of
+// procStart starts masen in the working directory with the clean environment of
 // the harness and extra host variables. It does not wait for masen.
 func procStart(t *testing.T, e *testEnv, extraEnv []string, args ...string) *procRun {
 	t.Helper()
 	ctx, cancel := context.WithTimeout(context.Background(), runTimeout)
 	p := &procRun{done: make(chan error, 1), cancel: cancel}
 	p.cmd = exec.CommandContext(ctx, masenBin, args...)
-	p.cmd.Dir = e.Project
+	p.cmd.Dir = e.WorkDir
 	p.cmd.Env = append([]string{"HOME=" + e.Home, "PATH=" + os.Getenv("PATH"), "NO_COLOR=1"}, extraEnv...)
 	p.cmd.Stdout = &p.stdout
 	p.cmd.Stderr = &p.stderr
@@ -99,7 +99,7 @@ func procRunEnv(t *testing.T, e *testEnv, extraEnv []string, args ...string) res
 
 func TestProcEnvironment(t *testing.T) {
 	e := newEnv(t)
-	e.writeProfile(t, "env: [GOFLAGS, MISSING_VAR]\n")
+	e.writeProject(t, "env: [GOFLAGS, MISSING_VAR]\n")
 	before := listing(t, e.Home)
 	host := []string{
 		"SECRET_TOKEN=hunter2", "GOFLAGS=-mod=mod", "TERM=xterm-256color", "LANG=C.UTF-8",
@@ -121,10 +121,10 @@ func TestProcEnvironment(t *testing.T) {
 		"TERM": "xterm-256color", "LANG": "C.UTF-8", "LC_ALL": "C.UTF-8", "TZ": "UTC",
 		"PATH": os.Getenv("PATH"), "NO_COLOR": "1",
 		// set by masen
-		"HOME": e.Home, "MASEN": "1", "PWD": e.Project,
+		"HOME": e.Home, "MASEN": "1", "PWD": e.WorkDir,
 		"HTTP_PROXY": proxy, "HTTPS_PROXY": proxy, "http_proxy": proxy, "https_proxy": proxy,
 		"NO_PROXY": noProxy, "no_proxy": noProxy, "NODE_USE_ENV_PROXY": "1",
-		// named in the profile
+		// named in the project file
 		"GOFLAGS": "-mod=mod",
 	}
 	for k, v := range want {
@@ -163,16 +163,16 @@ func TestProcExitCodes(t *testing.T) {
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) {
 			e := newEnv(t)
-			if err := os.WriteFile(filepath.Join(e.Project, "noexec"), []byte("#!/bin/sh\n"), 0o644); err != nil {
+			if err := os.WriteFile(filepath.Join(e.WorkDir, "noexec"), []byte("#!/bin/sh\n"), 0o644); err != nil {
 				t.Fatal(err)
 			}
-			before := listing(t, e.Project)
+			before := listing(t, e.WorkDir)
 			homeBefore := listing(t, e.Home)
 			r := run(t, e, c.argv...)
 			if r.Code != c.code {
 				t.Errorf("exit code %d, want %d\nstderr: %s", r.Code, c.code, r.Stderr)
 			}
-			sameListing(t, e.Project, before)
+			sameListing(t, e.WorkDir, before)
 			sameListing(t, e.Home, homeBefore)
 		})
 	}
@@ -197,7 +197,7 @@ func TestProcSignalForwarding(t *testing.T) {
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) {
 			e := newEnv(t)
-			before := listing(t, e.Project)
+			before := listing(t, e.WorkDir)
 			p := procStart(t, e, nil, "sh", "-c", c.script)
 			procAwait(t, "the program to print ready", 30*time.Second, func() bool {
 				return strings.Contains(p.stdout.String(), "ready")
@@ -209,7 +209,7 @@ func TestProcSignalForwarding(t *testing.T) {
 			if r.Code != c.code {
 				t.Errorf("exit code %d, want %d\nstderr: %s", r.Code, c.code, r.Stderr)
 			}
-			sameListing(t, e.Project, before)
+			sameListing(t, e.WorkDir, before)
 		})
 	}
 }
@@ -246,7 +246,7 @@ echo R:pid1_ttynr=$5
 
 func TestProcTerminalLayout(t *testing.T) {
 	e := newEnv(t)
-	before := listing(t, e.Project)
+	before := listing(t, e.WorkDir)
 	var r result
 	out := withPTY(t, func(slave *os.File) {
 		r = runOptsIn(t, e, runOpts{Stdin: slave, Stdout: slave, Stderr: slave}, "sh", "-c", procTerminalScript)
@@ -286,12 +286,12 @@ func TestProcTerminalLayout(t *testing.T) {
 	if kv["pid1_sid"] != "1" {
 		t.Errorf("sandbox PID 1 is in session %q, want it to lead its own (1)", kv["pid1_sid"])
 	}
-	sameListing(t, e.Project, before)
+	sameListing(t, e.WorkDir, before)
 }
 
 func TestProcNoTerminal(t *testing.T) {
 	e := newEnv(t)
-	before := listing(t, e.Project)
+	before := listing(t, e.WorkDir)
 	r := run(t, e, "sh", "-c", `if test -t 0; then echo tty; else echo notty; fi; if test -t 1; then echo tty; else echo notty; fi`)
 	if r.Code != 0 {
 		t.Fatalf("exit code %d\nstderr: %s", r.Code, r.Stderr)
@@ -299,12 +299,12 @@ func TestProcNoTerminal(t *testing.T) {
 	if got := strings.TrimSpace(r.Stdout); got != "notty\nnotty" {
 		t.Errorf("output %q, want notty twice", got)
 	}
-	sameListing(t, e.Project, before)
+	sameListing(t, e.WorkDir, before)
 }
 
 // TIOCSTI containment: see e2e/testdata/ttyprobe. The test builds the helper with
-// CGO_ENABLED=0 in a temporary folder below the system temp folder. It
-// mounts the folder read-only.
+// CGO_ENABLED=0 in a temporary directory below the system temp directory. It
+// mounts the directory read-only.
 func TestProcTIOCSTIContainment(t *testing.T) {
 	bin := t.TempDir()
 	build := exec.Command("go", "build", "-trimpath", "-o", filepath.Join(bin, "ttyprobe"), "./testdata/ttyprobe")
@@ -313,7 +313,7 @@ func TestProcTIOCSTIContainment(t *testing.T) {
 		t.Fatalf("building ttyprobe: %v\n%s", err, out)
 	}
 	e := newEnv(t)
-	before := listing(t, e.Project)
+	before := listing(t, e.WorkDir)
 
 	// The test owns the terminal. The number of its /dev/pts entry is the argument.
 	var r result
@@ -354,7 +354,7 @@ func TestProcTIOCSTIContainment(t *testing.T) {
 	if kv["host_pts_opens"] != "false" {
 		t.Errorf("the test's own terminal /dev/pts/%s opens inside the sandbox: %q", hostPts, out)
 	}
-	sameListing(t, e.Project, before)
+	sameListing(t, e.WorkDir, before)
 }
 
 // procLiveSleeps lists the host processes with the exact command line `sleep arg`.
@@ -372,7 +372,7 @@ func procLiveSleeps(arg string) []string {
 
 func TestProcBackgroundProcessDoesNotOutliveRun(t *testing.T) {
 	e := newEnv(t)
-	before := listing(t, e.Project)
+	before := listing(t, e.WorkDir)
 	const arg = "61.4321"
 	r := run(t, e, "sh", "-c", "sleep "+arg+" & kill -0 $! && echo running; exit 0")
 	if r.Code != 0 {
@@ -384,7 +384,7 @@ func TestProcBackgroundProcessDoesNotOutliveRun(t *testing.T) {
 	procAwait(t, "the background sleep to be gone", 10*time.Second, func() bool {
 		return len(procLiveSleeps(arg)) == 0
 	})
-	sameListing(t, e.Project, before)
+	sameListing(t, e.WorkDir, before)
 }
 
 func TestProcRunRefusals(t *testing.T) {
@@ -399,7 +399,7 @@ func TestProcRunRefusals(t *testing.T) {
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) {
 			e := newEnv(t)
-			before := listing(t, e.Project)
+			before := listing(t, e.WorkDir)
 			homeBefore := listing(t, e.Home)
 			r := run(t, e, c.args...)
 			if r.Code != 125 {
@@ -411,7 +411,7 @@ func TestProcRunRefusals(t *testing.T) {
 			if strings.Contains(r.Stderr, "bwrap ") {
 				t.Errorf("a bwrap command line was printed for a refused run:\n%s", r.Stderr)
 			}
-			sameListing(t, e.Project, before)
+			sameListing(t, e.WorkDir, before)
 			sameListing(t, e.Home, homeBefore)
 		})
 	}

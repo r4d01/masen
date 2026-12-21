@@ -12,10 +12,10 @@ import (
 
 // Info is what Print shows.
 type Info struct {
-	ProfilePath  string // the profile in use, or the path where a profile is expected
-	ProfileFound bool
+	ProjectPath  string // the project file in use, or the path where a project file is expected
+	ProjectFound bool
 	Entrypoint   string // the name of the entrypoint, empty for a program of the command line
-	ProjectDir   string // the physical current folder
+	WorkDir      string // the physical working directory
 	Spec         spec.Spec
 }
 
@@ -44,10 +44,10 @@ func Print(w io.Writer, info Info, color bool) {
 
 	p("%s", st.red(Warning))
 	p("")
-	if info.ProfileFound {
-		p("%s %s", st.bold("Profile:"), Escape(info.ProfilePath))
+	if info.ProjectFound {
+		p("%s %s", st.bold("Project file:"), Escape(info.ProjectPath))
 	} else {
-		p("%s none for this folder, using the defaults; masen --import <file or URL> creates %s", st.bold("Profile:"), Escape(info.ProfilePath))
+		p("%s none for this directory, using the defaults; masen --import <file or URL> creates %s", st.bold("Project file:"), Escape(info.ProjectPath))
 	}
 
 	if info.Entrypoint != "" {
@@ -87,7 +87,7 @@ func Print(w io.Writer, info Info, color bool) {
 		p("  %s  empty writable in-memory home, discarded after the run", Escape(s.Home))
 	}
 	for _, m := range cwd {
-		p("  %s  %s  current folder", Escape(m.Dest), st.yellow(string(m.Mode)))
+		p("  %s  %s  working directory", Escape(m.Dest), st.yellow(string(m.Mode)))
 	}
 	if len(system) > 0 {
 		var parts []string
@@ -98,7 +98,7 @@ func Print(w io.Writer, info Info, color bool) {
 			}
 			parts = append(parts, e)
 		}
-		p("  system folders (ro): %s", strings.Join(parts, ", "))
+		p("  system directories (ro): %s", strings.Join(parts, ", "))
 	}
 	if len(hidden) > 0 {
 		p("  hidden in /etc (%d): %s", len(hidden), strings.Join(hidden, ", "))
@@ -152,9 +152,9 @@ func Print(w io.Writer, info Info, color bool) {
 	p("%s", lastLine(st, info))
 }
 
-// projectMode returns the mode of the mount that holds the project folder:
-// the mount at the folder, or else the deepest mount above it.
-func projectMode(s spec.Spec, dir string) spec.Mode {
+// workMode returns the mode of the mount that holds the working directory:
+// the mount at the directory, or else the deepest mount above it.
+func workMode(s spec.Spec, dir string) spec.Mode {
 	var mode spec.Mode
 	best := -1
 	for _, m := range s.Mounts {
@@ -168,18 +168,18 @@ func projectMode(s spec.Spec, dir string) spec.Mode {
 	return mode
 }
 
-// lastLine is the one line that ends the summary. The mode of the project
+// lastLine is the one line that ends the summary. The mode of the working directory
 // mount is first, so a long path cannot push it out of view.
 func lastLine(st style, info Info) string {
-	mode := string(projectMode(info.Spec, info.ProjectDir))
+	mode := string(workMode(info.Spec, info.WorkDir))
 	if mode == string(spec.ModeRW) || mode == string(spec.ModeOverlay) {
 		mode = st.yellow(mode)
 	}
-	status := "profile loaded"
-	if !info.ProfileFound {
-		status = "no profile, defaults apply"
+	status := "project file loaded"
+	if !info.ProjectFound {
+		status = "no project file, defaults apply"
 	}
-	line := fmt.Sprintf("Project %s  %s  %s", mode, Escape(info.ProjectDir), status)
+	line := fmt.Sprintf("Working directory %s  %s  %s", mode, Escape(info.WorkDir), status)
 	if info.Entrypoint != "" {
 		line += "  entrypoint " + Escape(info.Entrypoint)
 	}

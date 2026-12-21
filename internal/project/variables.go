@@ -1,4 +1,4 @@
-package profile
+package project
 
 import (
 	"fmt"
@@ -24,23 +24,23 @@ const (
 
 // Variables holds the values of the ${masen.*} variables.
 type Variables struct {
-	WorkingDir     string // the physical path of the project folder
+	WorkingDir     string // the physical path of the working directory
 	UserID         int
 	WaylandDisplay string // WAYLAND_DISPLAY of the host, empty when unset
 }
 
 // waylandDisplay returns the display name, or wayland-0 when the name is empty.
 // It refuses a name that is not a plain file name, so that a path built from it
-// stays inside the runtime folder.
+// stays inside the runtime directory.
 func (v Variables) waylandDisplay() (string, error) {
 	d := v.WaylandDisplay
 	switch {
 	case d == "":
 		return defaultWaylandDisplay, nil
 	case strings.Contains(d, "/") || d == "." || d == "..":
-		return "", fmt.Errorf("WAYLAND_DISPLAY is %q, not a socket name. Write the socket path in the profile instead", d)
+		return "", fmt.Errorf("WAYLAND_DISPLAY is %q, not a socket name. Write the socket path in the project file instead", d)
 	case strings.IndexFunc(d, unicode.IsControl) >= 0:
-		return "", fmt.Errorf("WAYLAND_DISPLAY is %q, which has a control character. Write the socket path in the profile instead", d)
+		return "", fmt.Errorf("WAYLAND_DISPLAY is %q, which has a control character. Write the socket path in the project file instead", d)
 	}
 	return d, nil
 }
@@ -89,10 +89,10 @@ func (v Variables) expand(s string) (string, error) {
 	}
 }
 
-// expandProfile expands the variables in the mount paths and the entrypoint
+// expandProject expands the variables in the mount paths and the entrypoint
 // commands of p. data is the text that p came from. It gives the line of each
 // value for the errors. Other values stay as written.
-func expandProfile(p *Profile, data []byte, v Variables) error {
+func expandProject(p *File, data []byte, v Variables) error {
 	var doc yaml.Node
 	if err := yaml.Unmarshal(data, &doc); err != nil || len(doc.Content) == 0 {
 		return nil // nothing was decoded, so there are no variables
@@ -160,7 +160,7 @@ func mapValue(n *yaml.Node, key string) *yaml.Node {
 }
 
 // claudeName replaces each rune that is not an ASCII letter or digit with one
-// "-". The result is the name of the Claude Code session folder for a path.
+// "-". The result is the name of the Claude Code session directory for a path.
 func claudeName(path string) string {
 	var b strings.Builder
 	for _, r := range path {

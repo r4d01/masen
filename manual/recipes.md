@@ -1,16 +1,16 @@
 # Recipes
 
-Profiles for common tools. Copy one into a profile of your project folder with `masen --import` (a saved `.yaml.tmpl` file or an `https` URL), then read the summary with `masen true` before you run anything.
+Project files for common tools. Copy one into a project file of your working directory with `masen --import` (a saved `.yaml.tmpl` file or an `https` URL), then read the summary with `masen true` before you run anything.
 
-**Read this first.** A profile has one set of mounts, `env` names and allowed hosts, and every entrypoint of the profile shares all of them. If a profile holds the Claude Code credentials and the GitHub CLI login, then `vscode`, `claude` and any program you start with plain `masen PROGRAM` can read both, and can send them to every allowed host. Give a folder only what its programs need.
+**Read this first.** A project file has one set of mounts, `env` names and allowed hosts, and every entrypoint of the project file shares all of them. If a project file holds the Claude Code credentials and the GitHub CLI login, then `vscode`, `claude` and any program you start with plain `masen PROGRAM` can read both, and can send them to every allowed host. Give a directory only what its programs need.
 
 Only the VS Code recipe was tried by hand. The Claude Code, Git and GitHub CLI recipes have not been run under masen yet: treat them as a starting point and don't take them as proof that the tool works.
 
-Every recipe assumes the program's installed files are mounted, because the sandbox sees nothing else of your home folder. Paths such as `~/.local/share/claude` are examples: adapt them to where you installed the tool.
+Every recipe assumes the program's installed files are mounted, because the sandbox sees nothing else of your home directory. Paths such as `~/.local/share/claude` are examples: adapt them to where you installed the tool.
 
 ## Git
 
-Verified: git over HTTPS works through the allowlist. Not verified: whether your setup needs more files, such as a credential helper. SSH keys for `git@` remotes are not covered, because this profile allows HTTPS only.
+Verified: git over HTTPS works through the allowlist. Not verified: whether your setup needs more files, such as a credential helper. SSH keys for `git@` remotes are not covered, because this project file allows HTTPS only.
 
 ```yaml
 mounts:
@@ -19,7 +19,7 @@ allow:
   - github.com                       # git over HTTPS
 ```
 
-Risk: the program can read your `.gitconfig`, and so any value you keep in it. The program can also change `.git/hooks/` and `.git/config` in the project folder, which run on the host later. Review them (`git diff` does not show them) before you run anything in the project outside masen.
+Risk: the program can read your `.gitconfig`, and so any value you keep in it. The program can also change `.git/hooks/` and `.git/config` in the working directory, which run on the host later. Review them (`git diff` does not show them) before you run anything in the project outside masen.
 
 ```sh
 cd ~/src/myproject
@@ -42,7 +42,7 @@ env:
   # - GH_TOKEN                       # instead of mounting ~/.config/gh/
 ```
 
-Risk: `hosts.yml` in `~/.config/gh/` may hold your GitHub token in plain text. The program can read it and send it to every allowed host. With `GH_TOKEN` instead, the token is readable by the program just the same; the summary shows the name highlighted. Don't write the value into the profile, only the name; the value stays in your host environment.
+Risk: `hosts.yml` in `~/.config/gh/` may hold your GitHub token in plain text. The program can read it and send it to every allowed host. With `GH_TOKEN` instead, the token is readable by the program just the same; the summary shows the name highlighted. Don't write the value into the project file, only the name; the value stays in your host environment.
 
 ```sh
 cd ~/src/myproject
@@ -60,7 +60,7 @@ mounts:
   ~/.claude/.credentials.json: rw    # credentials; rw keeps refreshes, overlay loses them
   ~/.claude.json: overlay            # stops the theme and trust prompts; overlay: holds mcpServers
   ~/.claude/settings.json: overlay   # e.g. permissions.defaultMode; overlay: holds hooks
-  ~/.claude/projects/${masen.ClaudeCodeEscapedWorkingDirectoryPath}: rw   # this folder's sessions and auto-memory; must exist: mkdir -p it
+  ~/.claude/projects/${masen.ClaudeCodeEscapedWorkingDirectoryPath}: rw   # this directory's sessions and auto-memory; must exist: mkdir -p it
 allow:
   - api.anthropic.com                # model requests
   - platform.claude.com              # token exchange and refresh
@@ -79,13 +79,13 @@ Risks:
 
 - The credentials file is rewritten when the agent refreshes its token. Mounted `rw`, refreshes are kept, but the file is readable and writable by the agent and by any program it runs, which can send it to every allowed host. Mounted `overlay`, the agent can read it but refreshes are lost after the run, so you may have to log in again on the host.
 - With a token in `env` instead of the credentials file, the agent can read the token just the same.
-- The session folder also holds Claude's auto-memory, which later Claude sessions on the host load. What the agent writes there reaches the host.
+- The session directory also holds Claude's auto-memory, which later Claude sessions on the host load. What the agent writes there reaches the host.
 - `~/.claude/settings.json` can hold hooks. Mounted `overlay`, the agent can read them but its changes are gone after the run.
 
 Notes:
 
-- The session line is the only one that depends on the folder: Claude names a folder's session folder after its path, with every character that isn't an ASCII letter or digit replaced by `-`. masen doesn't create it, so run `mkdir -p` on the host first. The starter template (below) uses a variable for the name, so it works in every folder.
-- `DISABLE_AUTOUPDATER=1` is set in the entrypoint command, not the profile, so on the host Claude Code keeps updating. Its updater can't replace the read-only program and would keep reporting "auto update failed".
+- The session line is the only one that depends on the directory: Claude names a directory's session directory after its path, with every character that isn't an ASCII letter or digit replaced by `-`. masen doesn't create it, so run `mkdir -p` on the host first. The starter template (below) uses a variable for the name, so it works in every directory.
+- `DISABLE_AUTOUPDATER=1` is set in the entrypoint command, not the project file, so on the host Claude Code keeps updating. Its updater can't replace the read-only program and would keep reporting "auto update failed".
 - Log in on the host first. A browser login inside the sandbox redirects to a callback on the sandbox's own loopback, which your browser can't reach. If you must log in inside, use a device-code or pasted-code flow.
 - Claude Code talks HTTPS to port 443 through the proxy variables masen sets, so a plain host name in `allow` is enough.
 
@@ -99,7 +99,7 @@ Unknown: whether the agent needs other files; whether `overlay` is enough for th
 
 ## VS Code
 
-Tried by hand on Debian with GNOME Wayland. VS Code runs inside masen, with Claude Code's extension and `claude` in its terminal. All traffic goes through the allowlist, and the editor sees only the project. The extension and `claude` talk over the sandbox's own loopback.
+Tried by hand on Debian with GNOME Wayland. VS Code runs inside masen, with Claude Code's extension and `claude` in its terminal. All traffic goes through the allowlist, and the editor sees only the working directory. The extension and `claude` talk over the sandbox's own loopback.
 
 Requirements: a Wayland desktop; VS Code installed from the `.deb` or `.rpm` package (under `/usr`; Snap and Flatpak installs won't work); its extensions installed on the host; and the Claude Code recipe above, so that `claude` runs in the terminal.
 
@@ -107,14 +107,14 @@ Requirements: a Wayland desktop; VS Code installed from the `.deb` or `.rpm` pac
 mounts:
   /run/user/${masen.UserID}/${masen.WaylandDisplay}: ro   # the Wayland socket of your session
   ~/.config/Code: overlay            # VS Code writes logs and state here; ro fails at startup
-  /usr/bin/xdg-open: hide            # a clicked link fails instead of starting a browser with an empty profile; delete on a host without it
+  /usr/bin/xdg-open: hide            # a clicked link fails instead of starting a browser with an empty project file; delete on a host without it
   ~/.vscode/extensions: ro           # host extensions, Claude Code's included; install them on the host
   # /dev/dri/renderD128: dev         # optional GPU; without it Chromium draws in software
 allow:
   - marketplace.visualstudio.com     # extension gallery
 env:
   - WAYLAND_DISPLAY                  # the socket's name, as on the host
-  - XDG_RUNTIME_DIR                  # the folder that holds it, as on the host
+  - XDG_RUNTIME_DIR                  # the directory that holds it, as on the host
 entrypoints:
   - name: vscode
     command: [env, VSCODE_CLI=1, DISABLE_AUTOUPDATER=1, /usr/share/code/code, --ozone-platform=wayland, --password-store=basic, .]
@@ -133,7 +133,7 @@ masen true      # check the summary first
 masen --entrypoint vscode
 ```
 
-- **Start.** The `vscode` entrypoint runs the Electron binary directly, because the `code` launcher detaches and exits. `DISABLE_AUTOUPDATER=1` is inherited by `claude` in the terminal. `VSCODE_CLI=1` keeps masen's `PATH`: without it VS Code reads its environment from `$SHELL -i -l -c`, where Debian's `/etc/profile` resets `PATH`, and `claude` isn't found in the integrated terminal. `--password-store=basic` because there is no D-Bus and so no OS keyring. Chromium's own sandbox works inside masen.
+- **Start.** The `vscode` entrypoint runs the Electron binary directly, because the `code` launcher detaches and exits. `DISABLE_AUTOUPDATER=1` is inherited by `claude` in the terminal. `VSCODE_CLI=1` keeps masen's `PATH`: without it VS Code reads its environment from `$SHELL -i -l -c`, where Debian's `/etc/project file` resets `PATH`, and `claude` isn't found in the integrated terminal. `--password-store=basic` because there is no D-Bus and so no OS keyring. Chromium's own sandbox works inside masen.
 - **Desktop theme.** VS Code learns the desktop's dark or light mode from the desktop portal over D-Bus, which the sandbox doesn't have, so with `window.autoDetectColorScheme` it always picks the light theme. On GNOME, set `GTK_THEME` when you start it. An entrypoint can't do this, because `command` runs without a shell and `$(...)` is not expanded, so type the command; the shell on the host reads the mode once, so a later switch shows after a restart:
   ```sh
   masen env VSCODE_CLI=1 DISABLE_AUTOUPDATER=1 GTK_THEME="Adwaita$(gsettings get org.gnome.desktop.interface color-scheme | grep -q dark && echo :dark)" /usr/share/code/code --ozone-platform=wayland --password-store=basic .
@@ -146,7 +146,7 @@ masen --entrypoint vscode
 
 ## The starter template (advanced)
 
-`templates/starter.yaml.tmpl` in the masen repository combines the Claude Code, VS Code, Git and GitHub CLI recipes in one profile, with `claude` and `vscode` entrypoints. Import it from your checkout or from its raw URL:
+`templates/starter.yaml.tmpl` in the masen repository combines the Claude Code, VS Code, Git and GitHub CLI recipes in one project file, with `claude` and `vscode` entrypoints. Import it from your checkout or from its raw URL:
 
 ```sh
 cd ~/src/myproject
@@ -155,14 +155,14 @@ masen --import ~/opt/masen-src/templates/starter.yaml.tmpl
 # masen --import https://raw.githubusercontent.com/r4d01/masen/main/templates/starter.yaml.tmpl
 ```
 
-Use it only when you want all four tools in one folder, and read the first section of this page: every entrypoint shares every mount, `env` name and allowed host. So `claude` can read the GitHub CLI login and use the Wayland socket, and `vscode` can read the Claude Code credentials. Delete the parts you don't need, change the lines marked `adapt`, then run `masen true` and read the summary.
+Use it only when you want all four tools in one directory, and read the first section of this page: every entrypoint shares every mount, `env` name and allowed host. So `claude` can read the GitHub CLI login and use the Wayland socket, and `vscode` can read the Claude Code credentials. Delete the parts you don't need, change the lines marked `adapt`, then run `masen true` and read the summary.
 
 It does not run on a host without the listed tools: with the Claude installation missing, both `masen true` and `masen --entrypoint claude` fail.
 
-A profile can use four variables. The recipes and the starter template use the folder name for Claude Code, the user ID and the Wayland display. The profile file keeps the names as written. masen expands them on every run (see [profiles.md](profiles.md#variables)):
+A project file can use four variables. The recipes and the starter template use the directory name for Claude Code, the user ID and the Wayland display. The project file keeps the names as written. masen expands them on every run (see [profiles.md](profiles.md#variables)):
 
-- `${masen.WorkingDirectory}`: the current folder's physical path.
-- `${masen.ClaudeCodeEscapedWorkingDirectoryPath}`: the name Claude Code gives that folder under `~/.claude/projects/`. In a new folder, that folder may not exist yet: make it with `mkdir -p` on the host.
+- `${masen.WorkingDirectory}`: the working directory's physical path.
+- `${masen.ClaudeCodeEscapedWorkingDirectoryPath}`: the name Claude Code gives that directory under `~/.claude/projects/`. In a new directory, that directory may not exist yet: make it with `mkdir -p` on the host.
 - `${masen.UserID}`: your numeric user id.
 - `${masen.WaylandDisplay}`: `$WAYLAND_DISPLAY`, or `wayland-0` when that is unset or empty.
 

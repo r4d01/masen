@@ -13,7 +13,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/r4d01/masen/internal/profile"
+	"github.com/r4d01/masen/internal/project"
 )
 
 const (
@@ -28,7 +28,7 @@ const (
 type editFixture struct {
 	t                    *testing.T
 	home, proj, tmp, rec string
-	profilePath          string
+	projectPath          string
 	sigch                chan<- os.Signal
 	sigReady             chan struct{}
 
@@ -41,8 +41,8 @@ type editFixture struct {
 	// source. The default fails the test.
 	importSrc  string
 	readSource func(string) ([]byte, error)
-	// When save is set, it replaces profile.Save.
-	save func(string, profile.Original, []byte) error
+	// When save is set, it replaces project.Save.
+	save func(string, project.Original, []byte) error
 }
 
 func (f *editFixture) exec(env editEnv) int {
@@ -54,7 +54,7 @@ func (f *editFixture) exec(env editEnv) int {
 
 // envFor builds the editEnv with the stand-ins of the fixture.
 func (f *editFixture) envFor(stdin, stdout, stderr *os.File, notify func(chan<- os.Signal, ...os.Signal)) editEnv {
-	save := profile.Save
+	save := project.Save
 	if f.save != nil {
 		save = f.save
 	}
@@ -91,17 +91,17 @@ func newEditFixture(t *testing.T) *editFixture {
 	t.Setenv("TMPDIR", f.tmp)
 	t.Setenv("VISUAL", "")
 	t.Setenv("EDITOR", "")
-	f.profilePath = filepath.Join(f.home, ".config", "masen", profile.FileName(f.proj))
+	f.projectPath = filepath.Join(f.home, ".config", "masen", project.FileName(f.proj))
 	return f
 }
 
-// existing creates the profile p with the given text.
+// existing creates the project file p with the given text.
 func (f *editFixture) existing(text string) {
 	f.t.Helper()
-	if err := os.MkdirAll(filepath.Dir(f.profilePath), 0o700); err != nil {
+	if err := os.MkdirAll(filepath.Dir(f.projectPath), 0o700); err != nil {
 		f.t.Fatal(err)
 	}
-	if err := os.WriteFile(f.profilePath, []byte(text), 0o600); err != nil {
+	if err := os.WriteFile(f.projectPath, []byte(text), 0o600); err != nil {
 		f.t.Fatal(err)
 	}
 }
@@ -112,7 +112,7 @@ func (f *editFixture) existing(text string) {
 func (f *editFixture) editor(body string) string {
 	f.t.Helper()
 	p := filepath.Join(filepath.Dir(f.rec), "editor.sh")
-	body = strings.ReplaceAll(body, "$PROFILE", f.profilePath)
+	body = strings.ReplaceAll(body, "$PROJECT_FILE", f.projectPath)
 	script := "#!/bin/sh\necho \"$@\" >> '" + f.rec + "'\nfor f; do :; done\n" + body + "\n"
 	if err := os.WriteFile(p, []byte(script), 0o700); err != nil {
 		f.t.Fatal(err)
@@ -141,15 +141,15 @@ func (f *editFixture) tmpEntries() []string {
 	return names
 }
 
-func (f *editFixture) profileText() (string, bool) {
-	b, err := os.ReadFile(f.profilePath)
+func (f *editFixture) projectText() (string, bool) {
+	b, err := os.ReadFile(f.projectPath)
 	if err != nil {
 		return "", false
 	}
 	return string(b), true
 }
 
-// run calls editWith for profile p. stdin and stderr are files. The injected
+// run calls editWith for project file p. stdin and stderr are files. The injected
 // notify records the channel, so that tests can send signals into it.
 func (f *editFixture) run(stdin, stderr *os.File) int {
 	f.sigReady = make(chan struct{})
@@ -172,18 +172,18 @@ func (f *editFixture) editStopNotify(chan<- os.Signal) {
 	}
 }
 
-// newProfileFixture is a fixture whose folder has the profile oldText.
-func newProfileFixture(t *testing.T) *editFixture {
+// newProjectFixture is a fixture whose directory has the project file oldText.
+func newProjectFixture(t *testing.T) *editFixture {
 	f := newEditFixture(t)
 	f.existing(oldText)
 	return f
 }
 
-// wantOld checks that the profile still holds oldText.
+// wantOld checks that the project file still holds oldText.
 func (f *editFixture) wantOld() {
 	f.t.Helper()
-	if got, _ := f.profileText(); got != oldText {
-		f.t.Errorf("profile = %q, want it unchanged", got)
+	if got, _ := f.projectText(); got != oldText {
+		f.t.Errorf("project file = %q, want it unchanged", got)
 	}
 }
 
@@ -240,14 +240,14 @@ func wantIn(t *testing.T, s string, parts ...string) {
 
 func TestEditExistingReplaced(t *testing.T) {
 	f := newEditFixture(t)
-	f.existing(badText) // an invalid profile can still be opened and fixed
+	f.existing(badText) // an invalid project file can still be opened and fixed
 	f.use(f.editor(`cat "$f" | grep -q bogus && printf '%s' 'allow:
   - example.com
 ' > "$f"`))
 	code, msg := f.simple("")
 	wantCode(t, code, 0, msg)
-	if got, _ := f.profileText(); got != goodText {
-		t.Errorf("profile = %q", got)
+	if got, _ := f.projectText(); got != goodText {
+		t.Errorf("project file = %q", got)
 	}
 	if n := f.tmpEntries(); len(n) != 0 {
 		t.Errorf("TMPDIR not empty: %v", n)
@@ -255,7 +255,7 @@ func TestEditExistingReplaced(t *testing.T) {
 }
 
 func TestEditVisualBeatsEditor(t *testing.T) {
-	f := newProfileFixture(t)
+	f := newProjectFixture(t)
 	good := f.editor(`printf '%s' 'allow:
   - example.com
 ' > "$f"`)
@@ -266,18 +266,18 @@ func TestEditVisualBeatsEditor(t *testing.T) {
 }
 
 func TestEditEditorArguments(t *testing.T) {
-	f := newProfileFixture(t)
+	f := newProjectFixture(t)
 	f.t.Setenv("VISUAL", f.editor(`:`)+" --wait")
 	code, msg := f.simple("")
 	wantCode(t, code, 0, msg)
 	c := f.calls()
-	if len(c) != 1 || !strings.HasPrefix(c[0], "--wait ") || !strings.HasSuffix(c[0], "/"+filepath.Base(f.profilePath)) {
+	if len(c) != 1 || !strings.HasPrefix(c[0], "--wait ") || !strings.HasSuffix(c[0], "/"+filepath.Base(f.projectPath)) {
 		t.Errorf("calls = %q", c)
 	}
 }
 
 func TestEditMissingEditor(t *testing.T) {
-	f := newProfileFixture(t)
+	f := newProjectFixture(t)
 	f.t.Setenv("EDITOR", "masen-no-such-editor")
 	code, msg := f.simple("")
 	wantCode(t, code, 125, msg)
@@ -288,14 +288,14 @@ func TestEditMissingEditor(t *testing.T) {
 }
 
 func TestEditEditorFailsSavesNothing(t *testing.T) {
-	f := newProfileFixture(t)
+	f := newProjectFixture(t)
 	f.use(f.editor(`printf '%s' 'allow:
   - example.com
 ' > "$f"
 exit 3`))
 	code, msg := f.simple("y\n")
 	wantCode(t, code, 125, msg)
-	wantIn(t, msg, "masen: editor exited with status 3; "+f.profilePath+" not changed")
+	wantIn(t, msg, "masen: editor exited with status 3; "+f.projectPath+" not changed")
 	f.wantOld()
 	if len(f.calls()) != 1 {
 		t.Error("editor reopened after a failure")
@@ -306,7 +306,7 @@ exit 3`))
 }
 
 func TestEditEditorKilledBySignal(t *testing.T) {
-	f := newProfileFixture(t)
+	f := newProjectFixture(t)
 	f.use(f.editor(`kill -KILL $$`))
 	code, msg := f.simple("")
 	wantCode(t, code, 125, msg)
@@ -316,54 +316,54 @@ func TestEditEditorKilledBySignal(t *testing.T) {
 // An invalid text is saved as it is. Masen reports the first error and exits
 // with 125, and it asks no question.
 func TestEditInvalidTextIsSaved(t *testing.T) {
-	f := newProfileFixture(t)
+	f := newProjectFixture(t)
 	f.use(f.editor(`printf '%s' "$BAD" > "$f"`))
 	t.Setenv("BAD", badText)
 	code, msg := f.simple("")
 	wantCode(t, code, 125, msg)
-	want := "masen: " + f.profilePath + ": "
+	want := "masen: " + f.projectPath + ": "
 	if !strings.HasPrefix(msg, want) || strings.Count(msg, "\n") != 1 || !strings.HasSuffix(msg, "; saved\n") {
 		t.Errorf("stderr = %q, want one line starting %q ending \"; saved\"", msg, want)
 	}
-	if got, _ := f.profileText(); got != badText {
-		t.Errorf("profile = %q, want the edited text", got)
+	if got, _ := f.projectText(); got != badText {
+		t.Errorf("project file = %q, want the edited text", got)
 	}
 	if n := f.tmpEntries(); len(n) != 0 {
 		t.Errorf("TMPDIR not empty: %v", n)
 	}
 }
 
-// --edit opens a profile whose content is not valid YAML.
+// --edit opens a project file whose content is not valid YAML.
 func TestEditOpensInvalidYAML(t *testing.T) {
-	f := newProfileFixture(t)
+	f := newProjectFixture(t)
 	f.existing("a: [\n")
 	f.use(f.editor(`printf '%s' 'allow:
   - example.com
 ' > "$f"`))
 	code, msg := f.simple("")
 	wantCode(t, code, 0, msg)
-	if got, _ := f.profileText(); got != goodText {
-		t.Errorf("profile = %q", got)
+	if got, _ := f.projectText(); got != goodText {
+		t.Errorf("project file = %q", got)
 	}
 }
 
 func TestEditSpecCheckRefusesText(t *testing.T) {
-	f := newProfileFixture(t)
+	f := newProjectFixture(t)
 	f.use(f.editor(`printf '%s' 'mounts:
   /a: ro
   /a/: rw
 ' > "$f"`))
 	code, msg := f.simple("")
 	wantCode(t, code, 125, msg)
-	wantIn(t, msg, "masen: "+f.profilePath+": ")
-	if got, _ := f.profileText(); !strings.Contains(got, "/a/: rw") {
-		t.Errorf("profile = %q, want the edited text", got)
+	wantIn(t, msg, "masen: "+f.projectPath+": ")
+	if got, _ := f.projectText(); !strings.Contains(got, "/a/: rw") {
+		t.Errorf("project file = %q, want the edited text", got)
 	}
 }
 
 // A text of more than 1 MiB is not saved. The kept copy holds it.
 func TestEditOversizeNotSaved(t *testing.T) {
-	f := newProfileFixture(t)
+	f := newProjectFixture(t)
 	f.use(f.editor(`head -c 1100000 /dev/zero | tr '\0' '#' > "$f"`))
 	code, msg := f.simple("")
 	wantCode(t, code, 125, msg)
@@ -371,32 +371,32 @@ func TestEditOversizeNotSaved(t *testing.T) {
 	f.wantOld()
 	kept := f.tmpEntries()
 	if len(kept) != 1 {
-		t.Fatalf("TMPDIR = %v, want the kept folder", kept)
+		t.Fatalf("TMPDIR = %v, want the kept directory", kept)
 	}
-	wantIn(t, msg, filepath.Join(f.tmp, kept[0], filepath.Base(f.profilePath)))
+	wantIn(t, msg, filepath.Join(f.tmp, kept[0], filepath.Base(f.projectPath)))
 }
 
 func TestEditCopyReplacedByNonFile(t *testing.T) {
-	f := newProfileFixture(t)
+	f := newProjectFixture(t)
 	f.use(f.editor(`rm "$f"; ln -s /etc/passwd "$f"`))
 	code, msg := f.simple("")
 	wantCode(t, code, 125, msg)
-	wantIn(t, msg, "not a regular file", f.profilePath+" not changed")
+	wantIn(t, msg, "not a regular file", f.projectPath+" not changed")
 	if n := f.tmpEntries(); len(n) != 0 {
 		t.Errorf("TMPDIR not empty: %v", n)
 	}
 }
 
-func TestEditRefusedProfileNeverStartsEditor(t *testing.T) {
+func TestEditRefusedProjectNeverStartsEditor(t *testing.T) {
 	f := newEditFixture(t)
 	f.existing(goodText)
-	if err := os.Chmod(f.profilePath, 0o664); err != nil {
+	if err := os.Chmod(f.projectPath, 0o664); err != nil {
 		t.Fatal(err)
 	}
 	f.use(f.editor(`:`))
 	code, msg := f.simple("")
 	wantCode(t, code, 125, msg)
-	wantIn(t, msg, f.profilePath, "Fix:")
+	wantIn(t, msg, f.projectPath, "Fix:")
 	if len(f.calls()) != 0 {
 		t.Error("the editor started")
 	}
@@ -406,27 +406,27 @@ func TestEditRefusedProfileNeverStartsEditor(t *testing.T) {
 }
 
 func TestEditConflictKeepsCopy(t *testing.T) {
-	f := newProfileFixture(t)
+	f := newProjectFixture(t)
 	f.use(f.editor(`umask 077
 printf '%s' 'allow:
   - mine.example
 ' > "$f"
 printf '%s' 'allow:
   - theirs.example
-' > "$PROFILE.new" && mv "$PROFILE.new" "$PROFILE"`))
+' > "$PROJECT_FILE.new" && mv "$PROJECT_FILE.new" "$PROJECT_FILE"`))
 	code, msg := f.simple("")
 	wantCode(t, code, 125, msg)
 	ents := f.tmpEntries()
 	if len(ents) != 1 {
 		t.Fatalf("TMPDIR = %v; stderr %q", ents, msg)
 	}
-	copyPath := filepath.Join(f.tmp, ents[0], filepath.Base(f.profilePath))
-	wantIn(t, msg, "masen: "+f.profilePath+" changed while you were editing; your text is in "+copyPath)
+	copyPath := filepath.Join(f.tmp, ents[0], filepath.Base(f.projectPath))
+	wantIn(t, msg, "masen: "+f.projectPath+" changed while you were editing; your text is in "+copyPath)
 	if b, _ := os.ReadFile(copyPath); string(b) != "allow:\n  - mine.example\n" {
 		t.Errorf("copy = %q", b)
 	}
-	if got, _ := f.profileText(); got != "allow:\n  - theirs.example\n" {
-		t.Errorf("profile = %q", got)
+	if got, _ := f.projectText(); got != "allow:\n  - theirs.example\n" {
+		t.Errorf("project file = %q", got)
 	}
 }
 
@@ -443,7 +443,7 @@ func waitFor(t *testing.T, what string, cond func() bool) {
 }
 
 func TestEditSigtermWhileEditorRuns(t *testing.T) {
-	f := newProfileFixture(t)
+	f := newProjectFixture(t)
 	ready := filepath.Join(f.tmp, "..", "ready")
 	f.use(f.editor(`printf '%s' 'allow:
   - example.com
@@ -464,7 +464,7 @@ exec sleep 30`))
 	case code := <-codeCh:
 		b, _ := os.ReadFile(errf.Name())
 		wantCode(t, code, 125, string(b))
-		wantIn(t, string(b), "masen: received SIGTERM; "+f.profilePath+" not changed")
+		wantIn(t, string(b), "masen: received SIGTERM; "+f.projectPath+" not changed")
 	case <-time.After(5 * time.Second):
 		t.Fatal("editWith did not return after SIGTERM")
 	}
@@ -475,7 +475,7 @@ exec sleep 30`))
 }
 
 func TestEditSigintWhileEditorRunsIsDropped(t *testing.T) {
-	f := newProfileFixture(t)
+	f := newProjectFixture(t)
 	ready := filepath.Join(f.tmp, "..", "ready")
 	f.use(f.editor(`touch '` + ready + `'
 i=0; while [ ! -e '` + ready + `.go' ] && [ $i -lt 500 ]; do sleep 0.01; i=$((i+1)); done
@@ -500,8 +500,8 @@ printf '%s' 'allow:
 	case <-time.After(10 * time.Second):
 		t.Fatal("editWith did not return")
 	}
-	if got, _ := f.profileText(); got != goodText {
-		t.Errorf("profile = %q", got)
+	if got, _ := f.projectText(); got != goodText {
+		t.Errorf("project file = %q", got)
 	}
 }
 
@@ -543,19 +543,19 @@ func (f *editFixture) signalAtPrompt(prompt string, sig os.Signal) (int, string)
 }
 
 // editWantStopOrder checks that stopNotify ran one time, after the editing
-// folder was removed (or while the folder was kept, for the conflict).
-func (f *editFixture) editWantStopOrder(keptFolder bool) {
+// directory was removed (or while the directory was kept, for the conflict).
+func (f *editFixture) editWantStopOrder(keptDir bool) {
 	f.t.Helper()
 	if f.stopCalls != 1 {
 		f.t.Fatalf("stopNotify called %d times, want 1", f.stopCalls)
 	}
-	if keptFolder && len(f.leftAtStop) != 1 || !keptFolder && len(f.leftAtStop) != 0 {
-		f.t.Errorf("masen-edit- folders at stopNotify = %v, keptFolder = %v", f.leftAtStop, keptFolder)
+	if keptDir && len(f.leftAtStop) != 1 || !keptDir && len(f.leftAtStop) != 0 {
+		f.t.Errorf("masen-edit- directories at stopNotify = %v, keptDir = %v", f.leftAtStop, keptDir)
 	}
 }
 
-// The signals stay caught until the editing folder is removed.
-func TestEditSignalsCaughtUntilFolderRemoved(t *testing.T) {
+// The signals stay caught until the editing directory is removed.
+func TestEditSignalsCaughtUntilDirRemoved(t *testing.T) {
 	cases := []struct {
 		name   string
 		editor string
@@ -573,11 +573,11 @@ printf '%s' 'allow:
 ' > "$f"
 printf '%s' 'allow:
   - theirs.example
-' > "$PROFILE.new" && mv "$PROFILE.new" "$PROFILE"`, 125, true},
+' > "$PROJECT_FILE.new" && mv "$PROJECT_FILE.new" "$PROJECT_FILE"`, 125, true},
 	}
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) {
-			f := newProfileFixture(t)
+			f := newProjectFixture(t)
 			f.use(f.editor(c.editor))
 			code, msg := f.simple("")
 			wantCode(t, code, c.code, msg)
@@ -586,8 +586,8 @@ printf '%s' 'allow:
 	}
 }
 
-func TestEditSignalsCaughtUntilFolderRemovedOnSigterm(t *testing.T) {
-	f := newProfileFixture(t)
+func TestEditSignalsCaughtUntilDirRemovedOnSigterm(t *testing.T) {
+	f := newProjectFixture(t)
 	ready := filepath.Join(f.tmp, "..", "ready")
 	f.use(f.editor(`touch '` + ready + `'
 exec sleep 30`))
@@ -616,30 +616,30 @@ func (f *editFixture) wantNothingCreatedTmp() {
 }
 
 func TestEditDevEntriesSaved(t *testing.T) {
-	f := newProfileFixture(t)
+	f := newProjectFixture(t)
 	f.use(f.editor(`printf 'mounts:\n  /dev/ttyACM0: dev\n  ~/x: dev\n' > "$f"`))
 	code, msg := f.simple("")
 	wantCode(t, code, 0, msg)
-	wantIn(t, msg, "saved "+f.profilePath)
-	if got, _ := f.profileText(); !strings.Contains(got, "/dev/ttyACM0: dev") {
-		t.Errorf("profile = %q", got)
+	wantIn(t, msg, "saved "+f.projectPath)
+	if got, _ := f.projectText(); !strings.Contains(got, "/dev/ttyACM0: dev") {
+		t.Errorf("project file = %q", got)
 	}
 }
 
 func TestEditDevOnSandboxNodeRefused(t *testing.T) {
-	f := newProfileFixture(t)
+	f := newProjectFixture(t)
 	f.use(f.editor(`printf 'mounts:\n  /dev/null: dev\n' > "$f"`))
 	code, msg := f.simple("")
 	wantCode(t, code, 125, msg)
 	wantIn(t, msg, "/dev/null")
 }
 
-func TestEditWithoutProfile(t *testing.T) {
+func TestEditWithoutProject(t *testing.T) {
 	f := newEditFixture(t)
 	f.use(f.editor(`:`))
 	code, msg := f.simple("y\n")
 	wantCode(t, code, 125, msg)
-	if msg != "masen: no profile for "+f.proj+"; create one with masen --import <file or URL>\n" {
+	if msg != "masen: no project file for "+f.proj+"; create one with masen --import <file or URL>\n" {
 		t.Errorf("stderr = %q", msg)
 	}
 	if len(f.calls()) != 0 || f.stopCalls != 0 {
@@ -647,7 +647,7 @@ func TestEditWithoutProfile(t *testing.T) {
 	}
 	f.wantNothingCreatedTmp()
 	if _, err := os.Stat(filepath.Join(f.home, ".config")); err == nil {
-		t.Error("the home folder got a .config")
+		t.Error("the home directory got a .config")
 	}
 }
 
@@ -657,17 +657,17 @@ func TestEditUnchangedSavesNothing(t *testing.T) {
 	f.use(f.editor(`:`))
 	code, msg := f.simple("")
 	wantCode(t, code, 0, msg)
-	wantIn(t, msg, "masen: no changes, "+f.profilePath+" not saved")
-	if got, _ := f.profileText(); got != goodText {
-		t.Errorf("profile = %q", got)
+	wantIn(t, msg, "masen: no changes, "+f.projectPath+" not saved")
+	if got, _ := f.projectText(); got != goodText {
+		t.Errorf("project file = %q", got)
 	}
 	f.wantNothingCreatedTmp()
 }
 
-// A relative entry and the absolute path of the same folder are duplicates at
+// A relative entry and the absolute path of the same directory are duplicates at
 // save, and also at the next run.
 func TestEditRelativeAndAbsoluteDuplicate(t *testing.T) {
-	f := newProfileFixture(t)
+	f := newProjectFixture(t)
 	f.use(f.editor(`printf '%s' 'mounts:
   x: ro
   '"$PROJ"'/x: rw
@@ -675,32 +675,32 @@ func TestEditRelativeAndAbsoluteDuplicate(t *testing.T) {
 	t.Setenv("PROJ", f.proj)
 	code, msg := f.simple("")
 	wantCode(t, code, 125, msg)
-	want := `masen: ` + f.profilePath + `: mount "x" (profile) and "` + f.proj + `/x" (profile) both resolve to ` + f.proj + `/x; saved` + "\n"
+	want := `masen: ` + f.projectPath + `: mount "x" (project file) and "` + f.proj + `/x" (project file) both resolve to ` + f.proj + `/x; saved` + "\n"
 	if msg != want {
 		t.Errorf("stderr = %q, want %q", msg, want)
 	}
-	if got, _ := f.profileText(); !strings.Contains(got, "/x: rw") {
-		t.Errorf("profile = %q, want the edited text", got)
+	if got, _ := f.projectText(); !strings.Contains(got, "/x: rw") {
+		t.Errorf("project file = %q, want the edited text", got)
 	}
 }
 
-// An rw entry that contains the profile folder is saved and reported.
-func TestEditRWOverlapsProfileFolder(t *testing.T) {
-	f := newProfileFixture(t)
+// An rw entry that contains the config directory is saved and reported.
+func TestEditRWOverlapsProjectDir(t *testing.T) {
+	f := newProjectFixture(t)
 	f.use(f.editor(`printf '%s' 'mounts:
   ~/.config: rw
 ' > "$f"`))
 	code, msg := f.simple("")
 	wantCode(t, code, 125, msg)
-	wantIn(t, msg, "masen: "+f.profilePath+": ", "overlaps the profile folder", "; saved")
-	if got, _ := f.profileText(); !strings.Contains(got, "~/.config: rw") {
-		t.Errorf("profile = %q, want the edited text", got)
+	wantIn(t, msg, "masen: "+f.projectPath+": ", "overlaps the config directory", "; saved")
+	if got, _ := f.projectText(); !strings.Contains(got, "~/.config: rw") {
+		t.Errorf("project file = %q, want the edited text", got)
 	}
 }
 
 // Save reports the same first error as the next run.
-func TestEditReportsFirstProfileError(t *testing.T) {
-	f := newProfileFixture(t)
+func TestEditReportsFirstProjectError(t *testing.T) {
+	f := newProjectFixture(t)
 	f.use(f.editor(`printf '%s' "$BAD" > "$f"`))
 	t.Setenv("BAD", twoErrors)
 	code, msg := f.simple("")
@@ -712,29 +712,29 @@ func TestEditReportsFirstProfileError(t *testing.T) {
 }
 
 // failAfterSaving saves for real, then reports that it could not sync the
-// folder.
+// directory.
 func (f *editFixture) failAfterSaving() {
-	f.save = func(home string, orig profile.Original, data []byte) error {
-		if err := profile.Save(home, orig, data); err != nil {
+	f.save = func(home string, orig project.Original, data []byte) error {
+		if err := project.Save(home, orig, data); err != nil {
 			return err
 		}
-		return &profile.SyncError{Dir: filepath.Dir(f.profilePath), Err: errors.New("sync failed")}
+		return &project.SyncError{Dir: filepath.Dir(f.projectPath), Err: errors.New("sync failed")}
 	}
 }
 
 func TestEditSyncErrorAfterSave(t *testing.T) {
-	f := newProfileFixture(t)
+	f := newProjectFixture(t)
 	f.failAfterSaving()
 	f.use(f.editor(`printf '%s' "$GOOD" > "$f"`))
 	t.Setenv("GOOD", goodText)
 	code, msg := f.simple("")
 	wantCode(t, code, 125, msg)
-	want := "masen: " + filepath.Dir(f.profilePath) + ": sync failed; " + f.profilePath + " saved, but may not survive a crash\n"
+	want := "masen: " + filepath.Dir(f.projectPath) + ": sync failed; " + f.projectPath + " saved, but may not survive a crash\n"
 	if msg != want {
 		t.Errorf("stderr = %q, want %q", msg, want)
 	}
-	if got, _ := f.profileText(); got != goodText {
-		t.Errorf("profile = %q, want the edited text", got)
+	if got, _ := f.projectText(); got != goodText {
+		t.Errorf("project file = %q, want the edited text", got)
 	}
 	if n := f.tmpEntries(); len(n) != 0 {
 		t.Errorf("TMPDIR not empty: %v", n)
@@ -742,28 +742,28 @@ func TestEditSyncErrorAfterSave(t *testing.T) {
 }
 
 func TestEditSyncErrorAndInvalidText(t *testing.T) {
-	f := newProfileFixture(t)
+	f := newProjectFixture(t)
 	f.failAfterSaving()
 	f.use(f.editor(`printf '%s' "$BAD" > "$f"`))
 	t.Setenv("BAD", badText)
 	code, msg := f.simple("")
 	wantCode(t, code, 125, msg)
 	lines := strings.SplitAfter(msg, "\n")
-	wantSync := "masen: " + filepath.Dir(f.profilePath) + ": sync failed; " + f.profilePath + " saved, but may not survive a crash\n"
-	wantCheck := "masen: " + f.profilePath + `: line 1: unknown profile field "bogus"; saved` + "\n"
+	wantSync := "masen: " + filepath.Dir(f.projectPath) + ": sync failed; " + f.projectPath + " saved, but may not survive a crash\n"
+	wantCheck := "masen: " + f.projectPath + `: line 1: unknown project file field "bogus"; saved` + "\n"
 	if len(lines) != 3 || lines[0] != wantSync || lines[1] != wantCheck || lines[2] != "" {
 		t.Errorf("stderr = %q, want %q then %q", msg, wantSync, wantCheck)
 	}
-	if got, _ := f.profileText(); got != badText {
-		t.Errorf("profile = %q, want the edited text", got)
+	if got, _ := f.projectText(); got != badText {
+		t.Errorf("project file = %q, want the edited text", got)
 	}
 	if n := f.tmpEntries(); len(n) != 0 {
 		t.Errorf("TMPDIR not empty: %v", n)
 	}
 }
 
-// manual/import-edit.md quotes the message for a profile that is in place
-// after a failed folder sync.
+// manual/import-edit.md quotes the message for a project file that is in place
+// after a failed directory sync.
 func TestManualQuotesSyncError(t *testing.T) {
 	b, err := os.ReadFile("../../manual/import-edit.md")
 	if err != nil {
@@ -791,9 +791,9 @@ func TestManualQuotesSaveError(t *testing.T) {
 }
 
 func TestEditSaveErrorKeepsDraft(t *testing.T) {
-	f := newProfileFixture(t)
+	f := newProjectFixture(t)
 	f.use(f.editor(`printf 'allow: [new.example]\n' > "$f"`))
-	f.save = func(string, profile.Original, []byte) error { return errors.New("disk full") }
+	f.save = func(string, project.Original, []byte) error { return errors.New("disk full") }
 	code, msg := f.simple("")
 	wantCode(t, code, 125, msg)
 	f.wantOld()
@@ -801,7 +801,7 @@ func TestEditSaveErrorKeepsDraft(t *testing.T) {
 }
 
 func TestEditOversizedKeepsWholeDraft(t *testing.T) {
-	f := newProfileFixture(t)
+	f := newProjectFixture(t)
 	f.use(f.editor(`head -c 1100000 /dev/zero | tr '\0' '#' > "$f"`))
 	code, msg := f.simple("")
 	wantCode(t, code, 125, msg)
@@ -809,15 +809,15 @@ func TestEditOversizedKeepsWholeDraft(t *testing.T) {
 	wantKeptDraft(t, f, msg, strings.Repeat("#", 1100000))
 }
 
-// wantKeptDraft checks that one editing folder stays, that msg gives the path
+// wantKeptDraft checks that one editing directory stays, that msg gives the path
 // of its file and that the file holds want.
 func wantKeptDraft(t *testing.T, f *editFixture, msg, want string) {
 	t.Helper()
 	dirs := f.tmpEntries()
 	if len(dirs) != 1 {
-		t.Fatalf("expected one recovery folder, got %v", dirs)
+		t.Fatalf("expected one recovery directory, got %v", dirs)
 	}
-	path := filepath.Join(f.tmp, dirs[0], filepath.Base(f.profilePath))
+	path := filepath.Join(f.tmp, dirs[0], filepath.Base(f.projectPath))
 	wantIn(t, msg, "not saved, your text is in "+path)
 	data, err := os.ReadFile(path)
 	if err != nil || string(data) != want {

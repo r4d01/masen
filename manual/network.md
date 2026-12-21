@@ -2,7 +2,7 @@
 
 The sandbox has only loopback and no DNS. The one way out is masen's proxy, which runs on the host and which the sandbox reaches through an inherited file descriptor (no file or socket is created). masen sets `HTTP_PROXY` and `HTTPS_PROXY` (and the lowercase forms) to `http://127.0.0.1:3128`, so a program gets network only if it honours these variables or uses ssh. Any other client has no route out. Port 3128 on the sandbox's loopback belongs to masen's relay.
 
-The proxy lets a request through only if its destination is in the `allow` list of the folder's profile. The allowlist is written in the profile only; there is no command-line form, so network access is always written down.
+The proxy lets a request through only if its destination is in the `allow` list of the directory's project file. The allowlist is written in the project file only; there is no command-line form, so network access is always written down.
 
 ## The allowlist
 

@@ -42,33 +42,33 @@ func TestResolveMounts(t *testing.T) {
 	const home, cwd = "/home/u", "/home/u/proj"
 	tests := []struct {
 		name         string
-		profile, cli []MountEntry
+		project, cli []MountEntry
 		want         string // "" means no error
 	}{
 		{name: "empty"},
-		{name: "bad mode", profile: []MountEntry{m("/x", "rwx")}, want: `mount "/x": unknown mount mode`},
-		{name: "tilde user", profile: []MountEntry{m("~bob/x", "")}, want: "not ~user"},
-		{name: "empty path", profile: []MountEntry{m("", "")}, want: "empty path"},
-		{name: "dup abs/tilde", profile: []MountEntry{m("~/x", ""), m("/home/u/x", "rw")}, want: "both resolve to /home/u/x"},
-		{name: "dup rel", profile: []MountEntry{m("secrets", "hide"), m("./secrets/", "")}, want: "both resolve to /home/u/proj/secrets"},
-		{name: "dup rel/abs", profile: []MountEntry{m("x", "ro"), m("/home/u/proj/x", "rw")}, want: `mount "x" (profile) and "/home/u/proj/x" (profile) both resolve to /home/u/proj/x`},
-		{name: "dup across origins", profile: []MountEntry{m("x", "")}, cli: []MountEntry{m("/home/u/proj/x", "")}, want: `mount "x" (profile) and "/home/u/proj/x" (command line)`},
-		{name: "rel is not abs elsewhere", profile: []MountEntry{m("x", ""), m("/home/u/x", "")}},
-		{name: "proc", profile: []MountEntry{m("/proc/1", "")}, want: "own /proc"},
-		{name: "tilde escape", profile: []MountEntry{m("~/../../proc", "")}, want: "refused (/proc)"},
-		{name: "rel dotdot proc", profile: []MountEntry{m("../../../../proc", "")}, want: "refused (/proc)"},
-		{name: "run masen", profile: []MountEntry{m("/run/masen", "")}, want: "masen's own binary"},
-		{name: "ssh_config", profile: []MountEntry{m("/etc/ssh/ssh_config", "")}, want: "masen generates"},
-		{name: "double slash", profile: []MountEntry{m("//", "")}, want: "whole sandbox view"},
-		{name: "dev null dev", profile: []MountEntry{m("/dev/null", ModeDev)}, want: "refused (/dev/null)"},
-		{name: "dev dotted", profile: []MountEntry{m("/dev/./null", ModeRO)}, want: "refused (/dev/null)"},
-		{name: "missing path", profile: []MountEntry{m("/does/not/exist", "rw")}},
-		{name: "next to refused", profile: []MountEntry{m("/dev/kvm", ""), m("/run/user/1000/x", ""), m("/tmp/x", "")}},
-		{name: "dev anywhere", profile: []MountEntry{m("~/x", ModeDev), m("/dev/ttyACM0", ModeDev)}},
+		{name: "bad mode", project: []MountEntry{m("/x", "rwx")}, want: `mount "/x": unknown mount mode`},
+		{name: "tilde user", project: []MountEntry{m("~bob/x", "")}, want: "not ~user"},
+		{name: "empty path", project: []MountEntry{m("", "")}, want: "empty path"},
+		{name: "dup abs/tilde", project: []MountEntry{m("~/x", ""), m("/home/u/x", "rw")}, want: "both resolve to /home/u/x"},
+		{name: "dup rel", project: []MountEntry{m("secrets", "hide"), m("./secrets/", "")}, want: "both resolve to /home/u/proj/secrets"},
+		{name: "dup rel/abs", project: []MountEntry{m("x", "ro"), m("/home/u/proj/x", "rw")}, want: `mount "x" (project file) and "/home/u/proj/x" (project file) both resolve to /home/u/proj/x`},
+		{name: "dup across origins", project: []MountEntry{m("x", "")}, cli: []MountEntry{m("/home/u/proj/x", "")}, want: `mount "x" (project file) and "/home/u/proj/x" (command line)`},
+		{name: "rel is not abs elsewhere", project: []MountEntry{m("x", ""), m("/home/u/x", "")}},
+		{name: "proc", project: []MountEntry{m("/proc/1", "")}, want: "own /proc"},
+		{name: "tilde escape", project: []MountEntry{m("~/../../proc", "")}, want: "refused (/proc)"},
+		{name: "rel dotdot proc", project: []MountEntry{m("../../../../proc", "")}, want: "refused (/proc)"},
+		{name: "run masen", project: []MountEntry{m("/run/masen", "")}, want: "masen's own binary"},
+		{name: "ssh_config", project: []MountEntry{m("/etc/ssh/ssh_config", "")}, want: "masen generates"},
+		{name: "double slash", project: []MountEntry{m("//", "")}, want: "whole sandbox view"},
+		{name: "dev null dev", project: []MountEntry{m("/dev/null", ModeDev)}, want: "refused (/dev/null)"},
+		{name: "dev dotted", project: []MountEntry{m("/dev/./null", ModeRO)}, want: "refused (/dev/null)"},
+		{name: "missing path", project: []MountEntry{m("/does/not/exist", "rw")}},
+		{name: "next to refused", project: []MountEntry{m("/dev/kvm", ""), m("/run/user/1000/x", ""), m("/tmp/x", "")}},
+		{name: "dev anywhere", project: []MountEntry{m("~/x", ModeDev), m("/dev/ttyACM0", ModeDev)}},
 	}
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
-			prev, err := resolveMounts(nil, tc.profile, OriginProfile, home, cwd)
+			prev, err := resolveMounts(nil, tc.project, OriginProject, home, cwd)
 			if err == nil {
 				_, err = resolveMounts(prev, tc.cli, OriginCLI, home, cwd)
 			}
@@ -108,7 +108,7 @@ func TestPrepareKeepsParsedValues(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if p.Home != "/home/u" || len(p.Allow) != 1 || len(p.Ports) != 1 || p.Ports[0].Origin != OriginProfile ||
+	if p.Home != "/home/u" || len(p.Allow) != 1 || len(p.Ports) != 1 || p.Ports[0].Origin != OriginProject ||
 		len(p.Mounts) != 1 || p.Mounts[0].Dest != "/home/u/proj/x" || p.Mounts[0].Mode != ModeRO {
 		t.Errorf("%+v", p)
 	}

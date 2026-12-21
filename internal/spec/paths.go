@@ -35,9 +35,9 @@ func refusedReason(dest string) string {
 	case dest == "/dev":
 		return "the sandbox has a minimal /dev (paths below /dev are allowed)"
 	case dest == "/tmp":
-		return "/tmp is a private in-memory folder in the sandbox; mounting it would expose the host's /tmp (paths below /tmp are allowed)"
+		return "/tmp is a private in-memory directory in the sandbox; mounting it would expose the host's /tmp (paths below /tmp are allowed)"
 	case dest == "/run":
-		return "/run is a private in-memory folder in the sandbox; mounting it would expose the host's /run and its sockets (paths below /run are allowed)"
+		return "/run is a private in-memory directory in the sandbox; mounting it would expose the host's /run and its sockets (paths below /run are allowed)"
 	case dest == "/run/masen" || strings.HasPrefix(dest, "/run/masen/"):
 		return "masen's own binary lives there"
 	case dest == "/etc/ssh/ssh_config":

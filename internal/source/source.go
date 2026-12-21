@@ -1,6 +1,6 @@
 // Package source reads the template that --import names: a local file or an
 // https:// URL. It reads the template once, on the host. It knows nothing about
-// profiles, YAML or variables.
+// project files, YAML or variables.
 package source
 
 import (
@@ -17,7 +17,7 @@ import (
 	"golang.org/x/sys/unix"
 )
 
-// maxSize is the size limit of a profile. A bigger template could never be
+// maxSize is the size limit of a project file. A bigger template could never be
 // saved.
 const maxSize = 1 << 20
 
@@ -40,7 +40,7 @@ func Check(src string) error {
 		name = u.Path
 	}
 	if !strings.HasSuffix(name, suffix) {
-		return fmt.Errorf("%s is not a profile template: --import takes a .yaml.tmpl file", src)
+		return fmt.Errorf("%s is not a project file template: --import takes a .yaml.tmpl file", src)
 	}
 	return nil
 }

@@ -59,7 +59,7 @@ func CheckEnvName(name string) error {
 	return nil
 }
 
-// checkReservedEnv refuses profile env names that masen sets itself.
+// checkReservedEnv refuses project file env names that masen sets itself.
 func checkReservedEnv(keys []string, home string) error {
 	masen := map[string]bool{}
 	for _, v := range masenEnv(home) {
@@ -67,7 +67,7 @@ func checkReservedEnv(keys []string, home string) error {
 	}
 	for _, k := range keys {
 		if masen[k] {
-			return fmt.Errorf("env name %q is set by masen itself and can't be listed in the profile", k)
+			return fmt.Errorf("env name %q is set by masen itself and can't be listed in the project file", k)
 		}
 	}
 	return nil

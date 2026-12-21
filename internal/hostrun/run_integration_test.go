@@ -223,12 +223,12 @@ func fakeMain(t *testing.T, args ...string) (code int, stderr string, started bo
 	return code, errb.String(), err == nil
 }
 
-func TestNoProfileRunsWithDefaults(t *testing.T) {
+func TestNoProjectRunsWithDefaults(t *testing.T) {
 	code, stderr, started := fakeMain(t, "--mount", "EXTRA:ro")
 	if code != 0 || !started {
 		t.Fatalf("exit = %d, started = %v; stderr:\n%s", code, started, stderr)
 	}
-	for _, want := range []string{"Profile: none for this folder, using the defaults; masen --import <file or URL> creates ", "extra"} {
+	for _, want := range []string{"Project file: none for this directory, using the defaults; masen --import <file or URL> creates ", "extra"} {
 		if !strings.Contains(stderr, want) {
 			t.Errorf("stderr lacks %q:\n%s", want, stderr)
 		}
@@ -246,7 +246,7 @@ func TestPortInUseNeverStartsBwrap(t *testing.T) {
 	if code != 125 || started {
 		t.Fatalf("exit = %d, started = %v; stderr:\n%s", code, started, stderr)
 	}
-	if !strings.Contains(stderr, "address already in use") || strings.Contains(stderr, "Profile:") {
+	if !strings.Contains(stderr, "address already in use") || strings.Contains(stderr, "Project file:") {
 		t.Errorf("stderr:\n%s", stderr)
 	}
 }

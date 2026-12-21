@@ -1,4 +1,4 @@
-package profile
+package project
 
 import (
 	"crypto/sha256"
@@ -14,7 +14,7 @@ import (
 	"time"
 )
 
-// setup returns a home folder with a 0755 ~/.config/masen folder.
+// setup returns a home directory with a 0755 ~/.config/masen directory.
 func setup(t *testing.T) (home, dir string) {
 	t.Helper()
 	home = t.TempDir()
@@ -88,7 +88,7 @@ func TestLoadMissing(t *testing.T) {
 	if r.Path != filepath.Join(dir, FileName("/work/proj")) {
 		t.Errorf("path %q", r.Path)
 	}
-	// Also test with no profile folder.
+	// Also test with no config directory.
 	home2 := t.TempDir()
 	os.Chmod(home2, 0o755)
 	if r, err := Load(home2, "/x", Host{}); err != nil || r.Found {
@@ -123,34 +123,34 @@ env: [GOFLAGS, _X1]
 		{Path: "~/go/pkg/mod", Mode: "ro"}, {Path: ".env", Mode: "hide"}, {Path: "~/.cache", Mode: "overlay"},
 		{Path: "out", Mode: "ro"}, {Path: "~/w", Mode: "rw"}, {Path: "/dev/ttyACM0", Mode: "dev"},
 	}
-	if len(r.Profile.Mounts) != len(want) {
-		t.Fatalf("mounts %v", r.Profile.Mounts)
+	if len(r.File.Mounts) != len(want) {
+		t.Fatalf("mounts %v", r.File.Mounts)
 	}
 	for i := range want {
-		if r.Profile.Mounts[i] != want[i] {
-			t.Errorf("mount %d = %v, want %v", i, r.Profile.Mounts[i], want[i])
+		if r.File.Mounts[i] != want[i] {
+			t.Errorf("mount %d = %v, want %v", i, r.File.Mounts[i], want[i])
 		}
 	}
-	if len(r.Profile.Allow) != 6 || len(r.Profile.Env) != 2 {
-		t.Errorf("%+v", r.Profile)
+	if len(r.File.Allow) != 6 || len(r.File.Env) != 2 {
+		t.Errorf("%+v", r.File)
 	}
 }
 
-func TestLoadDefaultProfileFound(t *testing.T) {
+func TestLoadDefaultProjectFound(t *testing.T) {
 	home, dir := setup(t)
 	write(t, filepath.Join(dir, FileName("/w")), "allow: [a.com]\n", 0o600)
 	r, err := Load(home, "/w", Host{})
-	if err != nil || !r.Found || len(r.Profile.Allow) != 1 {
+	if err != nil || !r.Found || len(r.File.Allow) != 1 {
 		t.Fatal(r, err)
 	}
 }
 
-func TestEmptyProfiles(t *testing.T) {
+func TestEmptyProjects(t *testing.T) {
 	home, dir := setup(t)
 	for _, c := range []string{"", "# only a comment\n", "mounts:\nallow:\nenv:\n"} {
 		write(t, filepath.Join(dir, FileName("/x")), c, 0o600)
 		r, err := Load(home, "/x", Host{})
-		if err != nil || !r.Found || len(r.Profile.Mounts)+len(r.Profile.Allow)+len(r.Profile.Env) != 0 {
+		if err != nil || !r.Found || len(r.File.Mounts)+len(r.File.Allow)+len(r.File.Env) != 0 {
 			t.Errorf("%q: %+v, %v", c, r, err)
 		}
 	}
@@ -208,7 +208,7 @@ func TestFileChecks(t *testing.T) {
 }
 
 // TestSpecialFilesNotOpened checks that Load refuses a FIFO (with no writer), a
-// socket and a folder at the profile path, and does not hang.
+// socket and a directory at the project file path, and does not hang.
 func TestSpecialFilesNotOpened(t *testing.T) {
 	mk := map[string]func(t *testing.T, p string){
 		"fifo": func(t *testing.T, p string) {
@@ -217,7 +217,7 @@ func TestSpecialFilesNotOpened(t *testing.T) {
 			}
 		},
 		"socket": func(t *testing.T, p string) {
-			// sun_path is short, so bind through a relative path in the folder.
+			// sun_path is short, so bind through a relative path in the directory.
 			wd, _ := os.Getwd()
 			defer os.Chdir(wd)
 			if err := os.Chdir(filepath.Dir(p)); err != nil {
@@ -230,7 +230,7 @@ func TestSpecialFilesNotOpened(t *testing.T) {
 			l.(*net.UnixListener).SetUnlinkOnClose(false)
 			t.Cleanup(func() { l.Close() })
 		},
-		"folder": func(t *testing.T, p string) {
+		"directory": func(t *testing.T, p string) {
 			if err := os.Mkdir(p, 0o755); err != nil {
 				t.Fatal(err)
 			}
@@ -245,9 +245,9 @@ func TestSpecialFilesNotOpened(t *testing.T) {
 			go func() { _, err := Load(home, "/x", Host{}); done <- err }()
 			select {
 			case err := <-done:
-				wantRefusal(t, err, p, "the profile is not a regular file", "replace it with a regular file")
+				wantRefusal(t, err, p, "the project file is not a regular file", "replace it with a regular file")
 			case <-time.After(5 * time.Second):
-				t.Fatal("Load did not return: the profile was opened")
+				t.Fatal("Load did not return: the project file was opened")
 			}
 		})
 	}
@@ -271,7 +271,7 @@ func TestReadCheckedResult(t *testing.T) {
 	}
 }
 
-func TestFolderChecks(t *testing.T) {
+func TestDirChecks(t *testing.T) {
 	home, dir := setup(t)
 	write(t, filepath.Join(dir, FileName("/x")), "", 0o600)
 	cfg := filepath.Dir(dir)
@@ -287,15 +287,15 @@ func TestFolderChecks(t *testing.T) {
 		}
 		os.Chmod(d, 0o755)
 	}
-	// Owner of a folder.
+	// Owner of a directory.
 	_, err := load(home, "/x", os.Geteuid()+1, Host{})
 	wantRefusal(t, err, "chown $USER")
-	// Missing folders are skipped.
+	// Missing directories are skipped.
 	os.RemoveAll(cfg)
 	if _, err := Load(home, "/x", Host{}); err != nil {
 		t.Error(err)
 	}
-	// Only the folders up to $HOME are checked. A bad parent of home is ignored.
+	// Only the directories up to $HOME are checked. A bad parent of home is ignored.
 	parent := filepath.Dir(home)
 	if st, err := os.Stat(parent); err == nil && st.Mode().Perm()&0o022 != 0 {
 		if _, err := Load(home, "/x", Host{}); err != nil {
@@ -374,7 +374,7 @@ func TestTooLarge(t *testing.T) {
 	path := filepath.Join(dir, FileName("/x"))
 	write(t, path, "# "+strings.Repeat("x", maxSize-2), 0o600)
 	if _, err := Load(home, "/x", Host{}); err != nil {
-		t.Errorf("profile of exactly 1 MiB refused: %v", err)
+		t.Errorf("project file of exactly 1 MiB refused: %v", err)
 	}
 	write(t, path, "# "+strings.Repeat("x", maxSize-1), 0o600)
 	_, err := Load(home, "/x", Host{})
@@ -382,10 +382,10 @@ func TestTooLarge(t *testing.T) {
 	if !errors.As(err, &r) {
 		t.Fatalf("want *Refusal, got %v", err)
 	}
-	if r.Path != path || r.Problem != "the profile is larger than 1048576 bytes" || r.Fix != "shorten the profile to 1 MiB or less" {
+	if r.Path != path || r.Problem != "the project file is larger than 1048576 bytes" || r.Fix != "shorten the project file to 1 MiB or less" {
 		t.Errorf("refusal = %+v", *r)
 	}
-	want := path + ": the profile is larger than 1048576 bytes. Fix: shorten the profile to 1 MiB or less"
+	want := path + ": the project file is larger than 1048576 bytes. Fix: shorten the project file to 1 MiB or less"
 	if err.Error() != want {
 		t.Errorf("message %q, want %q", err, want)
 	}
@@ -445,16 +445,16 @@ func TestOverlap(t *testing.T) {
 			cwd string
 			rw  []string
 		}{
-			"cwd is home":        {home, nil},
-			"cwd is .config":     {filepath.Dir(dir), nil},
-			"cwd is folder":      {dir, nil},
-			"cwd inside folder":  {filepath.Join(dir, "sub", "deeper"), nil},
-			"rw is home":         {other, []string{home}},
-			"rw is .config":      {other, []string{filepath.Dir(dir)}},
-			"rw is folder":       {other, []string{dir}},
-			"rw inside folder":   {other, []string{filepath.Join(dir, "x")}},
-			"rw spelled with ..": {other, []string{filepath.Join(home, "x", "..", ".config")}},
-			"rw is /":            {other, []string{"/"}},
+			"cwd is home":          {home, nil},
+			"cwd is .config":       {filepath.Dir(dir), nil},
+			"cwd is directory":     {dir, nil},
+			"cwd inside directory": {filepath.Join(dir, "sub", "deeper"), nil},
+			"rw is home":           {other, []string{home}},
+			"rw is .config":        {other, []string{filepath.Dir(dir)}},
+			"rw is directory":      {other, []string{dir}},
+			"rw inside directory":  {other, []string{filepath.Join(dir, "x")}},
+			"rw spelled with ..":   {other, []string{filepath.Join(home, "x", "..", ".config")}},
+			"rw is /":              {other, []string{"/"}},
 		}
 		for name, c := range cases {
 			err := CheckOverlap(home, c.cwd, c.rw)
@@ -462,7 +462,7 @@ func TestOverlap(t *testing.T) {
 				t.Errorf("existing=%v %s: no refusal", existing, name)
 				continue
 			}
-			wantRefusal(t, err, "overlaps the profile folder")
+			wantRefusal(t, err, "overlaps the config directory")
 			if len(c.rw) > 0 && !strings.Contains(err.Error(), "mount ~/.config ro or overlay instead of rw") {
 				t.Errorf("%s: no fix: %v", name, err)
 			}
@@ -480,7 +480,7 @@ func TestOverlapSymlinks(t *testing.T) {
 	os.MkdirAll(home, 0o755)
 	os.MkdirAll(filepath.Join(proj, "cfg", "masen"), 0o755)
 
-	// ~/.config is a symlink into the project.
+	// ~/.config is a symlink into the working directory.
 	os.Symlink(filepath.Join(proj, "cfg"), filepath.Join(home, ".config"))
 	err := CheckOverlap(home, proj, nil)
 	wantRefusal(t, err, "overlaps")
@@ -491,7 +491,7 @@ func TestOverlapSymlinks(t *testing.T) {
 	}
 	os.Remove(filepath.Join(home, ".config"))
 
-	// ~/.config/masen is a symlink into the project (the target is missing).
+	// ~/.config/masen is a symlink into the working directory (the target is missing).
 	os.MkdirAll(filepath.Join(home, ".config"), 0o755)
 	os.Symlink(filepath.Join(proj, "later"), filepath.Join(home, ".config", "masen"))
 	wantRefusal(t, CheckOverlap(home, proj, nil), "overlaps")
@@ -543,8 +543,8 @@ func TestPortsDecode(t *testing.T) {
 func TestDecodeFirstIssue(t *testing.T) {
 	home, dir := setup(t)
 	cases := map[string]string{
-		"mount: {}\nother: 1\n": `line 1: unknown profile field "mount"`,
-		"allow: []\nbogus: 1\n": `line 2: unknown profile field "bogus"`,
+		"mount: {}\nother: 1\n": `line 1: unknown project file field "mount"`,
+		"allow: []\nbogus: 1\n": `line 2: unknown project file field "bogus"`,
 		"allow: 1\nbogus: 1\n":  "line 1: cannot unmarshal !!int `1` into []string",
 	}
 	for text, want := range cases {

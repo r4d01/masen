@@ -14,8 +14,8 @@ import (
 	"golang.org/x/sys/unix"
 )
 
-// refRun runs masen like runOptsIn, but in the folder dir and not in the
-// project folder.
+// refRun runs masen like runOptsIn, but in the directory dir and not in the
+// working directory.
 func refRun(t *testing.T, e *testEnv, dir string, args ...string) result {
 	t.Helper()
 	ctx, cancel := context.WithTimeout(context.Background(), runTimeout)
@@ -60,14 +60,14 @@ func refWantOK(t *testing.T, r result) {
 	}
 }
 
-// refProfileModes is the one way to select a profile: the profile of the current folder.
-var refProfileModes = []struct {
+// refProjectModes is the one way to select a project file: the project file of the working directory.
+var refProjectModes = []struct {
 	name string
-	// path returns the profile file to create and the masen arguments that load it.
+	// path returns the project file to create and the masen arguments that load it.
 	path func(e *testEnv) (string, []string)
 }{
-	{"folder", func(e *testEnv) (string, []string) {
-		return e.profilePath(), []string{"true"}
+	{"directory", func(e *testEnv) (string, []string) {
+		return e.projectPath(), []string{"true"}
 	}},
 }
 
@@ -81,8 +81,8 @@ func refWrite(t *testing.T, path string, mode os.FileMode) {
 	}
 }
 
-func TestRefProfileFile(t *testing.T) {
-	for _, m := range refProfileModes {
+func TestRefProjectFile(t *testing.T) {
+	for _, m := range refProjectModes {
 		t.Run(m.name, func(t *testing.T) {
 			t.Run("symlink", func(t *testing.T) {
 				e := newEnv(t)
@@ -140,21 +140,21 @@ func TestRefProfileFile(t *testing.T) {
 				}
 				before := listing(t, e.Home)
 				r := run(t, e, args...)
-				refWantRefused(t, r, path, "larger than", "shorten the profile to 1 MiB or less")
+				refWantRefused(t, r, path, "larger than", "shorten the project file to 1 MiB or less")
 				sameListing(t, e.Home, before)
 			})
 		})
 	}
 }
 
-func TestRefProfileFolders(t *testing.T) {
+func TestRefProjectDirs(t *testing.T) {
 	for _, bits := range []os.FileMode{0o770, 0o707} {
 		for _, f := range []struct {
 			name string
 			dir  func(e *testEnv) string
 		}{
-			{"profile folder", func(e *testEnv) string { return e.Profile }},
-			{".config", func(e *testEnv) string { return filepath.Dir(e.Profile) }},
+			{"config directory", func(e *testEnv) string { return e.ConfigDir }},
+			{".config", func(e *testEnv) string { return filepath.Dir(e.ConfigDir) }},
 			{"home", func(e *testEnv) string { return e.Home }},
 		} {
 			t.Run(f.name+" "+bits.String(), func(t *testing.T) {
@@ -163,10 +163,10 @@ func TestRefProfileFolders(t *testing.T) {
 				if err := os.Chmod(d, bits); err != nil {
 					t.Fatal(err)
 				}
-				before := listing(t, e.Project)
+				before := listing(t, e.WorkDir)
 				r := run(t, e, "true")
 				refWantRefused(t, r, d, "writable by group or others", "chmod go-w "+d)
-				sameListing(t, e.Project, before)
+				sameListing(t, e.WorkDir, before)
 			})
 		}
 	}
@@ -176,38 +176,38 @@ func TestRefProfileFolders(t *testing.T) {
 // tests skip unless chown works (the user is root).
 func TestRefOwnership(t *testing.T) {
 	const other = 65534
-	t.Run("profile file", func(t *testing.T) {
+	t.Run("project file", func(t *testing.T) {
 		e := newEnv(t)
-		path := e.profilePath()
+		path := e.projectPath()
 		refWrite(t, path, 0o600)
 		if err := os.Lchown(path, other, -1); err != nil {
-			t.Skipf("cannot give the profile to another user without privileges: %v", err)
+			t.Skipf("cannot give the project file to another user without privileges: %v", err)
 		}
 		r := run(t, e, "true")
 		refWantRefused(t, r, path, "not owned by you", "chown $USER "+path)
 	})
-	t.Run("profile folder", func(t *testing.T) {
+	t.Run("config directory", func(t *testing.T) {
 		e := newEnv(t)
-		if err := os.Lchown(e.Profile, other, -1); err != nil {
-			t.Skipf("cannot give the folder to another user without privileges: %v", err)
+		if err := os.Lchown(e.ConfigDir, other, -1); err != nil {
+			t.Skipf("cannot give the directory to another user without privileges: %v", err)
 		}
 		r := run(t, e, "true")
-		refWantRefused(t, r, e.Profile, "not owned by you", "chown $USER "+e.Profile)
+		refWantRefused(t, r, e.ConfigDir, "not owned by you", "chown $USER "+e.ConfigDir)
 	})
 }
 
-func TestRefProfileFolderOverlap(t *testing.T) {
+func TestRefProjectDirOverlap(t *testing.T) {
 	const fix = "mount ~/.config ro or overlay instead of rw"
 	t.Run("rw mounts", func(t *testing.T) {
 		for _, p := range []func(e *testEnv) string{
-			func(e *testEnv) string { return filepath.Dir(e.Profile) },
-			func(e *testEnv) string { return e.Profile },
+			func(e *testEnv) string { return filepath.Dir(e.ConfigDir) },
+			func(e *testEnv) string { return e.ConfigDir },
 		} {
 			e := newEnv(t)
 			m := p(e)
 			before := listing(t, e.Home)
 			r := run(t, e, "--mount", m+":rw", "true")
-			refWantRefused(t, r, "overlaps the profile folder", fix)
+			refWantRefused(t, r, "overlaps the config directory", fix)
 			sameListing(t, e.Home, before)
 			for _, mode := range []string{"ro", "overlay"} {
 				if mode == "overlay" {
@@ -217,37 +217,37 @@ func TestRefProfileFolderOverlap(t *testing.T) {
 			}
 		}
 	})
-	t.Run("current folder", func(t *testing.T) {
+	t.Run("working directory", func(t *testing.T) {
 		for _, exists := range []bool{true, false} {
-			name := "profile folder exists"
+			name := "config directory exists"
 			if !exists {
-				name = "profile folder missing"
+				name = "config directory missing"
 			}
 			t.Run(name, func(t *testing.T) {
 				e := newEnv(t)
 				if !exists {
-					if err := os.Remove(e.Profile); err != nil {
+					if err := os.Remove(e.ConfigDir); err != nil {
 						t.Fatal(err)
 					}
 				}
-				cfg := filepath.Dir(e.Profile)
+				cfg := filepath.Dir(e.ConfigDir)
 				before := listing(t, e.Home)
 				r := refRun(t, e, cfg, "true")
-				refWantRefused(t, r, "the current folder", "overlaps the profile folder", "run masen from a folder")
+				refWantRefused(t, r, "the working directory", "overlaps the config directory", "run masen from a directory")
 				sameListing(t, e.Home, before)
 			})
 		}
 	})
 }
 
-func TestRefUnsafeCurrentFolders(t *testing.T) {
+func TestRefUnsafeCurrentDirs(t *testing.T) {
 	e := newEnv(t)
 	dirs := []string{e.Home, filepath.Dir(e.Home), "/", "/usr", "/etc", "/tmp", "/run"}
 	for _, d := range dirs {
 		t.Run(d, func(t *testing.T) {
 			before := listing(t, e.Home)
 			r := refRun(t, e, d, "true")
-			refWantRefused(t, r, "masen: ", "the current folder", "run masen from a project folder")
+			refWantRefused(t, r, "masen: ", "the working directory", "run masen from a working directory")
 			if d != "/" && !strings.Contains(r.Stderr, d) {
 				t.Errorf("stderr does not name %s:\n%s", d, r.Stderr)
 			}
@@ -256,10 +256,10 @@ func TestRefUnsafeCurrentFolders(t *testing.T) {
 	}
 }
 
-// TestRefFIFOProfile checks that masen refuses a FIFO as the profile and does not open it.
+// TestRefFIFOProjectFile checks that masen refuses a FIFO as the project file and does not open it.
 // Masen must not hang and must not read the FIFO. The time limit of run fails a hang.
-func TestRefFIFOProfile(t *testing.T) {
-	for _, m := range refProfileModes {
+func TestRefFIFOProjectFile(t *testing.T) {
+	for _, m := range refProjectModes {
 		t.Run(m.name, func(t *testing.T) {
 			e := newEnv(t)
 			path, args := m.path(e)

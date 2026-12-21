@@ -26,7 +26,7 @@ func Lookup() (string, error) {
 }
 
 // NeedsOverlay reports whether any mount, with the self-binds, is an overlay
-// of a folder.
+// of a directory.
 func NeedsOverlay(s spec.Spec) bool {
 	for _, m := range s.Mounts {
 		if m.Mode == spec.ModeOverlay && m.Dir {

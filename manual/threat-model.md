@@ -4,7 +4,7 @@ masen runs a program in a [bubblewrap](https://github.com/containers/bubblewrap)
 
 ## What masen protects
 
-- The host filesystem outside the current folder, the system folders and your mounts.
+- The host filesystem outside the working directory, the system directories and your mounts.
 - Host copies of `hide`, `ro` and `overlay` paths.
 - The masen configuration, and the masen and bubblewrap binaries used for the next run.
 - The host environment, sockets and services, unless you pass or mount them.
@@ -24,16 +24,16 @@ The proxy checks the destination of each request, not its content.
 
 - **Anything you mount or pass.** Mounting `$HOME`, `~/.ssh`, credentials, a socket or a device exposes it. A block device exposes the whole disk or partition. Even a `ro` socket still lets the program do what the socket allows: an SSH agent still signs, the Docker socket still controls the host.
 - **Data sent to allowed hosts.** An allowed host or tunnel can carry any data out, including everything the program can read.
-- **Anything in the current folder.** The program can read, change or delete it. Commit or back up first.
-- **Code in the current folder that later runs on the host:** git hooks (also in submodules), `.git/config` settings such as `core.hooksPath` or `core.fsmonitor`, `.envrc`, build files (`Makefile`, `package.json` scripts), editor tasks. Review the changes (`git diff`, plus `.git/hooks/` and `.git/config`, which `git diff` does not show) before running anything of the project on the host. The same goes for anything mounted `rw`.
+- **Anything in the working directory.** The program can read, change or delete it. Commit or back up first.
+- **Code in the working directory that later runs on the host:** git hooks (also in submodules), `.git/config` settings such as `core.hooksPath` or `core.fsmonitor`, `.envrc`, build files (`Makefile`, `package.json` scripts), editor tasks. Review the changes (`git diff`, plus `.git/hooks/` and `.git/config`, which `git diff` does not show) before running anything of the working directory on the host. The same goes for anything mounted `rw`.
 - **Copies of hidden content.** `hide` hides the path only; copies elsewhere (git history, backups, editor swap files) stay readable.
-- **Links.** A hardlink in the current folder or a mount exposes its target's content. A mounted symlink exposes its target. A symlink the program creates in the current folder or an `rw` mount is followed by host tools after the run.
-- **Exposed ports.** Everyone who can reach the host address and port talks to the program. With an address that is not loopback, that is everyone on the network; on loopback it is every user and program on the host. A page served from the sandbox and opened in the host browser runs with the browser's network access, so open it in a separate browser profile.
+- **Links.** A hardlink in the working directory or a mount exposes its target's content. A mounted symlink exposes its target. A symlink the program creates in the working directory or an `rw` mount is followed by host tools after the run.
+- **Exposed ports.** Everyone who can reach the host address and port talks to the program. With an address that is not loopback, that is everyone on the network; on loopback it is every user and program on the host. A page served from the sandbox and opened in the host browser runs with the browser's network access, so open it in a separate browser project file.
 - **The Wayland socket.** A program with the socket can open windows and read the clipboard while it has focus. On compositors that offer screen-capture or virtual-keyboard protocols to every app (wlroots-based ones such as sway), it can also see the screen and type into other windows.
-- **The configuration, if you mount it.** Mounting `~/.config/masen/` (or `~/.config`, or `$HOME`) `ro` or `overlay` makes your profiles readable inside. `rw` is refused. `masen --edit` inside the sandbox cannot change the host's profiles.
+- **The configuration, if you mount it.** Mounting `~/.config/masen/` (or `~/.config`, or `$HOME`) `ro` or `overlay` makes your project files readable inside. `rw` is refused. `masen --edit` inside the sandbox cannot change the host's project files.
 - **Imported text.** Whoever controls a template decides what it grants. masen shows the text in the editor and does not judge it.
 - **The starter template's `GitHub CLI` part.** It mounts `~/.config/gh/`, whose `hosts.yml` may hold your GitHub token in plain text; the program can read it and send it to every allowed host.
-- **A moved folder.** Profiles belong to a folder's path. After a move the new path has none, and the old file stays under its old name.
+- **A moved directory.** Project files belong to a directory's path. After a move the new path has none, and the old file stays under its old name.
 - **Terminal escape sequences.** The program's output reaches your terminal unchanged. Depending on the emulator it can write to the clipboard (OSC 52), set the window title, show misleading hyperlinks (OSC 8), trigger notifications or exploit emulator bugs. Disable OSC 52 clipboard writes in your terminal if you can. masen does not filter output.
 - **A NAT64 prefix chosen by the network.** On a network whose NAT64 uses an operator-chosen prefix, an allowed name can resolve to an address that the translator maps to an internal IPv4 address. masen recognises only the well-known prefix and refuses the local-use one. The name must still be allowed.
 - **Bugs in masen's proxy and relay,** which run on the host with your rights.
@@ -44,10 +44,10 @@ The proxy checks the destination of each request, not its content.
 
 - Only programs that honour `HTTP_PROXY` and `HTTPS_PROXY`, or use ssh, get network. masen's tests cover curl and git over HTTP and HTTPS and ssh through the proxy. Other tools (pip, npm, go, Node `fetch`) are not tested; they should work if they honour the proxy variables.
 - Agents that need credentials work only if you mount them, which makes them readable inside.
-- Toolchains, caches and everything outside the default folders are invisible until mounted.
+- Toolchains, caches and everything outside the default directories are invisible until mounted.
 - Port 3128 cannot be exposed, and exposed ports are fixed at start.
 - Devices must exist when masen starts.
-- masen does not run directly in the home folder, or from inside the folder it sandboxes.
+- masen does not run directly in the home directory, or from inside the directory it sandboxes.
 - There are no resource limits (CPU, memory, disk, processes).
 - Linux only.
 

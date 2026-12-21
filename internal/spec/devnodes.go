@@ -40,7 +40,7 @@ func IsDevNode(p string) bool {
 func typeName(m fs.FileMode) string {
 	switch {
 	case m.IsDir():
-		return "a folder"
+		return "a directory"
 	case m&fs.ModeSocket != 0:
 		return "a socket"
 	case m&fs.ModeNamedPipe != 0:
@@ -63,13 +63,13 @@ func checkType(e ResolvedMount, fi fs.FileInfo) (device, block bool, err error) 
 	what := typeName(m)
 	switch {
 	case e.Mode == ModeDev && !device && m.IsDir():
-		return false, false, fmt.Errorf("mount %q: dev needs a device node, and this is a folder; add one entry per device, e.g. \"%s/NAME: dev\"", e.Path, e.Dest)
+		return false, false, fmt.Errorf("mount %q: dev needs a device node, and this is a directory; add one entry per device, e.g. \"%s/NAME: dev\"", e.Path, e.Dest)
 	case e.Mode == ModeDev && !device:
 		return false, false, fmt.Errorf("mount %q: dev needs a device node, and this is %s; use ro, rw, overlay or hide", e.Path, what)
 	case e.Mode != ModeDev && device:
 		return false, false, fmt.Errorf("mount %q: %s can only be mounted with dev; write \"%s: dev\"", e.Path, what, e.Path)
 	case e.Mode == ModeOverlay && !m.IsDir() && !m.IsRegular():
-		return false, false, fmt.Errorf("mount %q: overlay needs a regular file or a folder, and this is %s; use ro, rw or hide", e.Path, what)
+		return false, false, fmt.Errorf("mount %q: overlay needs a regular file or a directory, and this is %s; use ro, rw or hide", e.Path, what)
 	}
 	return device, block, nil
 }

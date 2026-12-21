@@ -1,4 +1,4 @@
-package profile
+package project
 
 import (
 	"os"
@@ -35,7 +35,7 @@ func yamlExamples(text string) []string {
 	}
 }
 
-// Each ```yaml block in the manual is a profile or a template. Text that must
+// Each ```yaml block in the manual is a project file or a template. Text that must
 // not parse uses another fence language.
 func TestManualYAMLExamplesParse(t *testing.T) {
 	pages, err := filepath.Glob(filepath.FromSlash(manualGlob))
@@ -81,7 +81,7 @@ func manualPage(t *testing.T, name string) string {
 	return string(data)
 }
 
-// The profile of the ports page and its --port command use different host ports.
+// The project file of the ports page and its --port command use different host ports.
 func TestManualPortsExampleWithPortFlag(t *testing.T) {
 	examples := yamlExamples(manualPage(t, "ports.md"))
 	if len(examples) == 0 {

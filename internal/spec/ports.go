@@ -26,7 +26,7 @@ type Port struct {
 // programs on the host can connect.
 func (p Port) Loopback() bool { return p.Addr.Unmap().IsLoopback() }
 
-// ParsePort parses one profile or --port entry: PORT, HOSTPORT:PORT or
+// ParsePort parses one project file or --port entry: PORT, HOSTPORT:PORT or
 // ADDRESS:HOSTPORT:PORT. It does no I/O. The caller sets the Origin.
 func ParsePort(entry string) (Port, error) {
 	addrText, hostText, portText, ok := splitPort(entry)

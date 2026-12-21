@@ -24,12 +24,12 @@ func TestInspect(t *testing.T) {
 	for i := 1; i <= 24; i++ {
 		fmt.Fprintf(&body, "  - name: run%02d\n    command: [echo, hidden-arg]\n", i)
 	}
-	e.writeProfile(t, body.String())
+	e.writeProject(t, body.String())
 	r := run(t, e, "--inspect")
 	if r.Code != 0 {
 		t.Fatalf("exit %d\nstderr: %s", r.Code, r.Stderr)
 	}
-	for _, want := range []string{"run01, run02", "run24\n", fmt.Sprintf("127.0.0.1:%d -> sandbox 3000", port), "No ports opened. No program started.", "Project rw  " + e.Project + "  profile loaded\n"} {
+	for _, want := range []string{"run01, run02", "run24\n", fmt.Sprintf("127.0.0.1:%d -> sandbox 3000", port), "No ports opened. No program started.", "Working directory rw  " + e.WorkDir + "  project file loaded\n"} {
 		if !strings.Contains(r.Stderr, want) {
 			t.Errorf("stderr lacks %q:\n%s", want, r.Stderr)
 		}
@@ -41,8 +41,8 @@ func TestInspect(t *testing.T) {
 
 func TestInspectNoMarkerAndRefusals(t *testing.T) {
 	e := newEnv(t)
-	marker := filepath.Join(e.Project, "marker")
-	e.writeProfile(t, "entrypoints:\n  - name: only\n    command: [touch, "+marker+"]\n")
+	marker := filepath.Join(e.WorkDir, "marker")
+	e.writeProject(t, "entrypoints:\n  - name: only\n    command: [touch, "+marker+"]\n")
 	if r := run(t, e, "--inspect", "--mount", "..:ro"); r.Code != 0 || !strings.Contains(r.Stderr, "Entrypoints: only") {
 		t.Fatalf("exit %d\nstderr: %s", r.Code, r.Stderr)
 	}
@@ -56,10 +56,10 @@ func TestInspectNoMarkerAndRefusals(t *testing.T) {
 	}
 }
 
-func TestInspectWithoutProfile(t *testing.T) {
+func TestInspectWithoutProject(t *testing.T) {
 	e := newEnv(t)
 	r := run(t, e, "--inspect")
-	if r.Code != 0 || !strings.Contains(r.Stderr, "Project rw  "+e.Project+"  no profile, defaults apply\n") {
+	if r.Code != 0 || !strings.Contains(r.Stderr, "Working directory rw  "+e.WorkDir+"  no project file, defaults apply\n") {
 		t.Fatalf("exit %d\nstderr: %s", r.Code, r.Stderr)
 	}
 }

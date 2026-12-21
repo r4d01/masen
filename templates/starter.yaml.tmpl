@@ -11,26 +11,26 @@
 # Then run "masen true" and read the summary.
 #
 # Modes:
-#   hide    - masen replaces the path with an empty file or folder.
+#   hide    - masen replaces the path with an empty file or directory.
 #   ro      - read-only. This is the default.
 #   overlay - writable. Masen discards the changes at exit.
 #   rw      - the changes reach the host.
 #   dev     - device nodes only.
 mounts:
   # Claude (Claude Code)
-  # The session folder also holds the auto-memory of Claude. Later Claude sessions on the host load it,
+  # The session directory also holds the auto-memory of Claude. Later Claude sessions on the host load it,
   # so the text that the agent writes there reaches them.
   ~/.local/share/claude: ro                                               # the installed program; adapt
   ~/.local/bin/claude: ro                                                 # the launcher; adapt
   ~/.claude/.credentials.json: rw                                         # the credentials; with rw, token refreshes stay; with overlay, they are lost
   ~/.claude.json: overlay                                                 # stops the theme and trust prompts; use overlay because the file holds mcpServers
   ~/.claude/settings.json: overlay                                        # for example permissions.defaultMode; use overlay because the file holds hooks
-  ~/.claude/projects/${masen.ClaudeCodeEscapedWorkingDirectoryPath}: rw   # the sessions and auto-memory of this folder; the folder must exist (use mkdir -p)
+  ~/.claude/projects/${masen.ClaudeCodeEscapedWorkingDirectoryPath}: rw   # the sessions and auto-memory of this directory; the directory must exist (use mkdir -p)
   # VS Code
   # The sandbox cannot decrypt the sign-ins in the desktop keyring of the host (no D-Bus). This is normal.
   /run/user/${masen.UserID}/${masen.WaylandDisplay}: ro                  # the Wayland socket of your session
   ~/.config/Code: overlay                                                 # VS Code writes logs and state here; with ro, VS Code does not start
-  /usr/bin/xdg-open: hide                                                 # a link that you click fails, and no browser starts with an empty profile; delete this line if the host has no xdg-open
+  /usr/bin/xdg-open: hide                                                 # a link that you click fails, and no browser starts with an empty project file; delete this line if the host has no xdg-open
   ~/.vscode/extensions: ro                                                # the extensions of the host, with the Claude Code extension; install them on the host
   # /dev/dri/renderD128: dev                                              # optional GPU; without it, Chromium draws in software
   # Git (git)
@@ -59,7 +59,7 @@ env:
   # - ANTHROPIC_API_KEY                        # or use an API key instead of the credentials file
   # VS Code
   - WAYLAND_DISPLAY                            # the name of the socket, as on the host
-  - XDG_RUNTIME_DIR                            # the folder that contains the socket, as on the host
+  - XDG_RUNTIME_DIR                            # the directory that contains the socket, as on the host
   # GitHub CLI (gh)
   # - GH_TOKEN                                 # use it instead of the mount of ~/.config/gh/
 entrypoints:
