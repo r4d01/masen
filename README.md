@@ -90,7 +90,7 @@ masen opens the template in your editor (`$VISUAL`, else `$EDITOR`, else `vi`) a
 Imported profile has not been modified. Do you want to use it anyway? [y/N]
 ```
 
-Answer `y` to keep it. The source can also be an `https://` URL. Then run it:
+Answer `y` to keep it. The source can also be an `https://` URL, or a different folder that has a masen profile: masen then copies the profile of that folder. Then run it:
 
 ```sh
 masen                       # runs the only entrypoint; with several, shows a menu
