@@ -564,3 +564,50 @@ func TestDecodeFirstIssue(t *testing.T) {
 		}
 	}
 }
+
+// An empty file and a file with only comments have no document node. A document
+// that holds only an alias or a null has no content to check.
+func TestParseWithoutContent(t *testing.T) {
+	for _, text := range []string{"", "\n", "# only a comment\n", "---\n", "~\n", "{}\n"} {
+		p, err := Parse([]byte(text), Variables{})
+		if err != nil || len(p.Mounts)+len(p.Profiles)+len(p.Entrypoints) != 0 {
+			t.Errorf("%q: %+v, %v", text, p, err)
+		}
+	}
+}
+
+// The checks run in this order: strict decode, use names, variables, validation.
+func TestParseErrorOrder(t *testing.T) {
+	const profile = "profiles:\n  - name: git\n"
+	tests := []struct{ name, in, want string }{
+		{"decode before use", "bogus: 1\nentrypoints:\n  - name: a\n    command: [x]\n    use: [nope]\n", "line 1: unknown project file field \"bogus\""},
+		{"use before variable", profile + "mounts:\n  ${masen.Foo}: ro\nentrypoints:\n  - name: a\n    command: [x]\n    use: [nope]\n", `line 8: entrypoint "a" uses profile "nope", which is not in profiles`},
+		{"first bad use", profile + "entrypoints:\n  - name: a\n    command: [x]\n    use: [git, one, two]\n", `line 6: entrypoint "a" uses profile "one", which is not in profiles`},
+		{"variable in profile before command", "profiles:\n  - name: p\n    mounts:\n      ${masen.Foo}: ro\nentrypoints:\n  - name: a\n    command: [\"${masen.Bar}\"]\n", "line 4: unknown variable ${masen.Foo}. Use one of: " + knownVariables},
+		{"two documents", "mounts: {}\n---\nmounts: {}\n", "the project file must contain exactly one YAML document"},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			_, err := Parse([]byte(tt.in), Variables{})
+			if err == nil || err.Error() != tt.want {
+				t.Errorf("got %v, want %q", err, tt.want)
+			}
+		})
+	}
+}
+
+// A use list that is an alias is refused by the decoder, with the line of the alias.
+// An alias inside the profiles section does not change the line of a bad use name.
+func TestParseUseWithAliases(t *testing.T) {
+	tests := []struct{ in, want string }{
+		{"profiles:\n  - name: git\nentrypoints:\n  - name: a\n    command: [x]\n    use: &u [git]\n  - name: b\n    command: [x]\n    use: *u\n", "line 9: entrypoint use must be a list of profile names"},
+		{"profiles:\n  - &p {name: git}\n  - *p\n", "line 3: a profile must be a mapping with name and optional mounts, env, allow and ports"},
+		{"x: &n [git, nope]\n", `line 1: unknown project file field "x"`},
+	}
+	for _, tt := range tests {
+		_, err := Parse([]byte(tt.in), Variables{})
+		if err == nil || err.Error() != tt.want {
+			t.Errorf("%q: got %v, want %q", tt.in, err, tt.want)
+		}
+	}
+}
