@@ -14,6 +14,8 @@ The sandbox has its own user, PID, IPC, UTS, cgroup and network namespaces.
 
 masen writes no state, cache, log or socket file on the host; only an `--import` save creates a file.
 
+Every error masen reports, in any role, starts with a `masen:` line on stderr. masen's own failures exit 125; a program that cannot start exits 127 (not found) or 126; a proxy error after the run keeps the program's code. A program can also exit 125 itself, so scripts check for the `masen:` line as well as the code.
+
 ## Tech stack
 | Area | Choice |
 |---|---|
@@ -45,7 +47,7 @@ Third-party modules are limited to `go.yaml.in/yaml/v3`, `golang.org/x/term` and
 - `internal/sandboxinit`: the `__init` role.
 - `internal/connect`: the `__connect` role.
 - `templates/starter.yaml.tmpl`: the complete, advanced starter (Claude, VS Code, Git, GitHub CLI); tests check its expanded result, not prose or comment order.
-- `README.md`: a short quick start with one minimal, credential-free template. The user manual lives in `manual/`, one page per topic (profiles, mounts, ports, network, entrypoints, import and edit, exit codes and errors, threat model, recipes), apart from the agent files in `docs/`; tests parse their examples.
+- `README.md`: a short quick start with one minimal, credential-free template. The user manual lives in `manual/`, one page per topic (usage, install, profiles, mounts, ports, network, entrypoints, import and edit, exit codes and errors, threat model, recipes), apart from the agent files in `docs/`; tests parse their examples.
 - `Makefile`: `build` uses the static release flags; `test` runs unit tests without `-race`.
 
 ## Test commands
