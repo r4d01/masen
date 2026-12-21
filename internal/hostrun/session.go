@@ -117,6 +117,10 @@ func (s *session) edit(initial []byte) int {
 		return s.abort(sig)
 	}
 	data, err := readCopy(copyPath)
+	if errors.Is(err, errUnreadableCopy) {
+		keep = true
+		return failf(s.env.stderr, "%s; not saved, your text is in %s", summary.Escape(err.Error()), summary.Escape(copyPath))
+	}
 	if err != nil {
 		return failf(s.env.stderr, "%s; %s not changed", summary.Escape(err.Error()), summary.Escape(s.orig.Path))
 	}
@@ -299,12 +303,23 @@ func writeCopy(path string, data []byte) error {
 	return f.Close()
 }
 
+// errUnreadableCopy marks a regular editing copy that masen cannot open or
+// read. The copy can hold the only text of the user, so masen keeps it.
+var errUnreadableCopy = errors.New("cannot read the editing copy")
+
 // readCopy reads the edited copy by path, because editors often replace the
 // file and an earlier descriptor can be old. It reads one byte more than the
 // size limit, so that CheckSize can find a draft that is too large.
+//
+// A copy that is not a regular file, such as a link, gives a plain error. A
+// regular copy that cannot be opened or read gives errUnreadableCopy.
 func readCopy(path string) ([]byte, error) {
 	f, err := os.OpenFile(path, os.O_RDONLY|unix.O_NOFOLLOW|unix.O_NONBLOCK|unix.O_CLOEXEC, 0)
 	if err != nil {
+		// O_NOFOLLOW makes the open of a link fail, so look at the path itself.
+		if st, lerr := os.Lstat(path); lerr == nil && st.Mode().IsRegular() {
+			return nil, fmt.Errorf("%w: %w", errUnreadableCopy, err)
+		}
 		return nil, fmt.Errorf("%s: not a regular file (%v)", path, err)
 	}
 	defer f.Close()
@@ -312,7 +327,11 @@ func readCopy(path string) ([]byte, error) {
 	if err != nil || !st.Mode().IsRegular() {
 		return nil, fmt.Errorf("%s: not a regular file", path)
 	}
-	return io.ReadAll(io.LimitReader(f, 1<<20+1))
+	data, err := io.ReadAll(io.LimitReader(f, 1<<20+1))
+	if err != nil {
+		return nil, fmt.Errorf("%w: %w", errUnreadableCopy, err)
+	}
+	return data, nil
 }
 
 // readLine reads only the answer to the prompt for an unchanged import. It
