@@ -2,6 +2,16 @@
 
 ## Unreleased
 
+- Breaking: masen now checks each profile, also a profile that no entrypoint
+  uses. Before, a project file with an invalid value in an unused profile
+  passed. Now that value stops every run in the directory, also
+  `masen PROGRAM`, until you correct it with `masen --edit`. Examples are
+  `env: [HOME]`, a wrong port or host, a mount that masen refuses, and an
+  `rw` mount of `~/.config`.
+- The error for an invalid value in a profile now starts with the name of the
+  profile, for example `profile spare: env name "HOME" is set by masen itself`.
+  Two profiles can still give the same path different modes, if no entrypoint
+  uses both.
 - If the editor leaves the draft of `--edit` or `--import` unreadable, your
   text is no longer lost. masen keeps the draft and prints the cause and the
   path of the draft.
@@ -29,8 +39,8 @@
 - `masen --inspect` shows the top-level summary and the `use` list of each
   entrypoint. `masen --inspect --entrypoint NAME` shows the summary that a
   run of NAME shows.
-- A save with `--edit` or `--import` checks the top level and every
-  entrypoint, so a conflict shows before a run.
+- A save with `--edit` or `--import` checks the top level, each profile and
+  each entrypoint, so an invalid value or a conflict shows before a run.
 - The starter template has one profile for each tool. The `vscode`
   entrypoint cannot read the Claude Code credentials.
 - New terms: the "working directory" is the directory where masen runs, and

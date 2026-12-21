@@ -84,18 +84,14 @@ func decodeProfile(n *yaml.Node) (Profile, error) {
 	return p, nil
 }
 
-// checkUse refuses a use name that no profile has. data is the text that p came
-// from. It gives the line of each name.
-func (p *File) checkUse(data []byte) error {
-	var doc yaml.Node
-	if err := yaml.Unmarshal(data, &doc); err != nil || len(doc.Content) == 0 {
-		return nil // nothing was decoded, so there is no use list
-	}
+// checkUse refuses a use name that no profile has. root is the top node of the
+// text that p came from. It gives the line of each name.
+func (p *File) checkUse(root *yaml.Node) error {
 	known := map[string]bool{}
 	for _, pr := range p.Profiles {
 		known[pr.Name] = true
 	}
-	eps := mapValue(doc.Content[0], "entrypoints")
+	eps := mapValue(root, "entrypoints")
 	for i, ep := range p.Entrypoints {
 		uses := mapValue(child(eps, i), "use")
 		for j, name := range ep.Use {

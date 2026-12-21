@@ -90,14 +90,9 @@ func (v Variables) expand(s string) (string, error) {
 }
 
 // expandProject expands the variables in the mount paths and the entrypoint
-// commands of p. data is the text that p came from. It gives the line of each
-// value for the errors. Other values stay as written.
-func expandProject(p *File, data []byte, v Variables) error {
-	var doc yaml.Node
-	if err := yaml.Unmarshal(data, &doc); err != nil || len(doc.Content) == 0 {
-		return nil // nothing was decoded, so there are no variables
-	}
-	root := doc.Content[0]
+// commands of p. root is the top node of the text that p came from. It gives the
+// line of each value for the errors. Other values stay as written.
+func expandProject(p *File, root *yaml.Node, v Variables) error {
 	if err := v.expandMounts(p.Mounts, mapValue(root, "mounts")); err != nil {
 		return err
 	}

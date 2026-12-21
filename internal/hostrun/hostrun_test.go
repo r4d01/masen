@@ -821,11 +821,23 @@ func TestRunCheckErrorNamesProject(t *testing.T) {
 	}
 }
 
+// profileErrorQuote returns the error line of a profile as manual/profiles.md
+// quotes it, with a placeholder for the project file path.
+func profileErrorQuote(t *testing.T) string {
+	t.Helper()
+	e := newEnv(t)
+	c := profileCases[0]
+	e.project(t, spareProject(c, false))
+	e.wantErr(t, e.main("true"))
+	return strings.Replace(e.profileLine(c), e.projectFile(), "/home/you/.config/masen/project-0123456789abcdef0123456789abcdef.yaml", 1)
+}
+
 // manual/exit-codes.md and manual/import-edit.md quote the first-error
 // messages and the advice for exit 125.
 func TestProjectErrorMessagesAreQuoted(t *testing.T) {
 	quotes := map[string][]string{
 		"../../manual/import-edit.md": {`line 1: unknown project file field "bogus"; saved`},
+		"../../manual/profiles.md":    {profileErrorQuote(t)},
 		"../../manual/exit-codes.md": {
 			"A script cannot use either the prefix or the exit code to identify the source of the failure with certainty.",
 		},
@@ -1086,17 +1098,143 @@ func TestEntrypointErrorPrefixIsInTheManual(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if !strings.Contains(string(page), "masen: entrypoint build: mount ") {
-		t.Error("manual/profiles.md does not quote the entrypoint error prefix")
+	e := newEnv(t)
+	e.project(t, "mounts:\n  x: ro\nprofiles:\n  - name: git\n    mounts:\n      x: rw\nentrypoints:\n  - name: build\n    command: ['true']\n    use: [git]\n")
+	e.wantErr(t, e.main("true"))
+	line := strings.NewReplacer(e.projectFile(), "/home/you/.config/masen/project-0123456789abcdef0123456789abcdef.yaml", e.proj, "/home/you/src/myproject").Replace(e.errb.String())
+	if !strings.Contains(string(page), line) {
+		t.Errorf("manual/profiles.md does not quote %q", line)
 	}
 }
 
 func TestConflictInEntrypointRefusedBeforeRun(t *testing.T) {
 	e := newEnv(t)
 	e.project(t, "mounts:\n  /data: ro\nprofiles:\n  - name: wide\n    mounts:\n      /data: rw\nentrypoints:\n  - name: ok\n    command: ['true']\n  - name: bad\n    command: ['true']\n    use: [wide]\n")
-	e.wantErr(t, e.main("true"), "entrypoint bad: ")
+	e.wantErr(t, e.main("true"))
+	want := "masen: " + e.projectFile() + ": entrypoint bad: mount \"/data\" (top level, ro) and \"/data\" (profile wide, rw) both resolve to /data with different modes; use one mode\n"
+	if got := e.errb.String(); got != want {
+		t.Errorf("stderr = %q, want %q", got, want)
+	}
 	if len(e.runs) != 0 {
 		t.Error("ran")
+	}
+}
+
+// projectFile returns the path of the project file of the working directory.
+func (e *env) projectFile() string {
+	return filepath.Join(e.home, ".config", "masen", project.FileName(e.proj))
+}
+
+// profileCase is an invalid value of a profile and the error that masen
+// reports for it. In want, {home} stands for the home directory.
+type profileCase struct {
+	name, yaml, want string
+}
+
+var profileCases = []profileCase{
+	{"reserved env name", "env: [HOME]", `env name "HOME" is set by masen itself and can't be listed in the project file`},
+	{"bad port", `ports: ["::3000"]`, `port "::3000": not a port entry; write PORT, HOSTPORT:PORT or ADDRESS:HOSTPORT:PORT, for example 3000, 8080:3000, 127.0.0.1:8080:3000 or [::1]:8080:3000`},
+	{"bad host", `allow: ["bad host"]`, `allow entry "bad host": invalid character ' ' in host (wildcards are not supported)`},
+	{"refused mount", "mounts: {/proc: ro}", `mount "/proc" is refused (/proc): the sandbox has its own /proc`},
+	{"config directory", "mounts: {~/.config: rw}", `{home}/.config: the rw mount {home}/.config overlaps the config directory {home}/.config/masen. Fix: mount ~/.config ro or overlay instead of rw`},
+	{"bad mode", "mounts: {/a: bogus}", `mounts: "/a": unknown mount mode "bogus" (use hide, ro, overlay, rw or dev)`},
+}
+
+// profileLine returns the error line that a run prints for the case.
+func (e *env) profileLine(c profileCase) string {
+	return "masen: " + e.projectFile() + ": profile spare: " + strings.ReplaceAll(c.want, "{home}", e.home) + "\n"
+}
+
+// spareProject returns a project file with the profile "spare" and the
+// entrypoint "go", which uses it only if used is true.
+func spareProject(c profileCase, used bool) string {
+	text := "profiles:\n  - name: spare\n    " + c.yaml + "\nentrypoints:\n  - name: go\n    command: ['true']\n"
+	if used {
+		text += "    use: [spare]\n"
+	}
+	return text
+}
+
+// An invalid value in a profile is an error of that profile, whether or not an
+// entrypoint uses it. A run, --inspect and --entrypoint print the same line.
+func TestProfileValuesAreCheckedAlone(t *testing.T) {
+	for _, c := range profileCases {
+		for _, used := range []bool{false, true} {
+			for _, args := range [][]string{{"true"}, {"--inspect"}, {"--entrypoint", "go"}} {
+				e := newEnv(t)
+				e.project(t, spareProject(c, used))
+				code := e.main(args...)
+				if got, want := e.errb.String(), e.profileLine(c); code != 125 || got != want {
+					t.Errorf("%s, used %v, %v: exit %d, stderr %q, want %q", c.name, used, args, code, got, want)
+				}
+				if len(e.runs) != 0 {
+					t.Errorf("%s: ran", c.name)
+				}
+			}
+		}
+	}
+}
+
+// Two entries of one profile with different modes for one path are an error of
+// that profile.
+func TestProfileRefusesConflictInside(t *testing.T) {
+	e := newEnv(t)
+	e.project(t, "profiles:\n  - name: spare\n    mounts:\n      /a: ro\n      /a/: rw\n")
+	e.wantErr(t, e.main("true"))
+	want := "masen: " + e.projectFile() + ": profile spare: mount \"/a\" (profile spare, ro) and \"/a/\" (profile spare, rw) both resolve to /a with different modes; use one mode\n"
+	if got := e.errb.String(); got != want {
+		t.Errorf("stderr = %q, want %q", got, want)
+	}
+}
+
+// The first error stops the run, in this order: top level, profile, entrypoint.
+func TestPrepareOrderIsTopProfileEntrypoint(t *testing.T) {
+	const top = "env: [HOME]\n"
+	const profile = "profiles:\n  - name: spare\n    allow: [\"bad host\"]\n"
+	const entrypoint = "  - name: other\n    mounts: {/data: ro}\n  - name: third\n    mounts: {/data: rw}\nentrypoints:\n  - name: go\n    command: ['true']\n    use: [other, third]\n"
+	for _, tc := range []struct{ name, text, want string }{
+		{"all", top + profile + entrypoint, `env name "HOME"`},
+		{"profile and entrypoint", profile + entrypoint, `profile spare: allow entry "bad host"`},
+		{"entrypoint", "profiles:\n" + entrypoint, `entrypoint go: `},
+	} {
+		e := newEnv(t)
+		e.project(t, tc.text)
+		e.wantErr(t, e.main("true"))
+		if got := e.errb.String(); !strings.HasPrefix(got, "masen: "+e.projectFile()+": "+tc.want) {
+			t.Errorf("%s: stderr = %q, want it to start with %q", tc.name, got, tc.want)
+		}
+	}
+}
+
+const apartProject = "profiles:\n  - name: ro\n    mounts: {/data: ro}\n  - name: rw\n    mounts: {/data: rw}\nentrypoints:\n  - name: one\n    command: ['true']\n    use: [ro]\n  - name: two\n    command: ['true']\n    use: [rw]\n"
+
+// Two valid profiles that conflict pass when they are used apart.
+func TestProfilesThatConflictPassApart(t *testing.T) {
+	e := newEnv(t)
+	e.project(t, apartProject)
+	if c := e.main("--inspect"); c != 0 {
+		t.Fatalf("exit = %d; stderr:\n%s", c, e.errb)
+	}
+}
+
+// They fail with the name of the entrypoint that combines them.
+func TestProfilesThatConflictFailTogether(t *testing.T) {
+	e := newEnv(t)
+	e.project(t, apartProject+"  - name: both\n    command: ['true']\n    use: [ro, rw]\n")
+	e.wantErr(t, e.main("true"))
+	want := "masen: " + e.projectFile() + ": entrypoint both: mount \"/data\" (profile ro, ro) and \"/data\" (profile rw, rw) both resolve to /data with different modes; use one mode\n"
+	if got := e.errb.String(); got != want {
+		t.Errorf("stderr = %q, want %q", got, want)
+	}
+}
+
+// A path that does not exist in a profile that the run does not use is not an
+// error.
+func TestUnusedProfileWithMissingPathDoesNotStopRun(t *testing.T) {
+	e := newEnv(t)
+	e.project(t, "profiles:\n  - name: spare\n    mounts: {~/missing: ro}\nentrypoints:\n  - name: go\n    command: ['true']\n")
+	if c := e.main("--entrypoint", "go"); c != 7 {
+		t.Fatalf("exit = %d; stderr:\n%s", c, e.errb)
 	}
 }
 

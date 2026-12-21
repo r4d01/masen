@@ -90,10 +90,13 @@ func (pf preparedFile) forEntrypoint(name string) spec.Prepared {
 	return pf.entrypoints[name]
 }
 
-// prepareProject checks a project file before a run and after a save. It prepares
-// the top level and every entrypoint, so a conflict in any entrypoint shows
-// on save. home is the home directory. cwd is the physical working directory.
-// An error of an entrypoint starts with its name.
+// prepareProject checks a project file before a run and after a save. It
+// prepares the top level, each profile alone and each entrypoint, in this
+// order, so an invalid value in a profile shows on save also when no
+// entrypoint uses it. A conflict between sources is an error only of the
+// entrypoint that combines them. home is the home directory. cwd is the
+// physical working directory. The error of a profile starts with "profile
+// NAME: " and the error of an entrypoint with "entrypoint NAME: ".
 func prepareProject(f project.File, home, cwd string) (preparedFile, error) {
 	top := spec.Source{Origin: spec.OriginProject, Mounts: f.Mounts, Ports: f.Ports, Allow: f.Allow, Env: f.Env}
 	pf := preparedFile{entrypoints: map[string]spec.Prepared{}}
@@ -101,15 +104,22 @@ func prepareProject(f project.File, home, cwd string) (preparedFile, error) {
 	if pf.top, err = prepareSources([]spec.Source{top}, home, cwd); err != nil {
 		return preparedFile{}, err
 	}
+	profiles := make(map[string]spec.Source, len(f.Profiles))
+	for _, p := range f.Profiles {
+		src := spec.Source{Origin: spec.ProfileOrigin(p.Name), Mounts: p.Mounts, Ports: p.Ports, Allow: p.Allow, Env: p.Env}
+		if _, err := prepareSources([]spec.Source{src}, home, cwd); err != nil {
+			return preparedFile{}, fmt.Errorf("profile %s: %w", p.Name, err)
+		}
+		profiles[p.Name] = src
+	}
 	for _, ep := range f.Entrypoints {
 		sources := []spec.Source{top}
 		for _, name := range ep.Use {
-			i := slices.IndexFunc(f.Profiles, func(p project.Profile) bool { return p.Name == name })
-			if i < 0 {
+			src, ok := profiles[name]
+			if !ok {
 				return preparedFile{}, fmt.Errorf("entrypoint %s: no profile %q", ep.Name, name)
 			}
-			g := f.Profiles[i].Grants
-			sources = append(sources, spec.Source{Origin: spec.ProfileOrigin(name), Mounts: g.Mounts, Ports: g.Ports, Allow: g.Allow, Env: g.Env})
+			sources = append(sources, src)
 		}
 		if pf.entrypoints[ep.Name], err = prepareSources(sources, home, cwd); err != nil {
 			return preparedFile{}, fmt.Errorf("entrypoint %s: %w", ep.Name, err)

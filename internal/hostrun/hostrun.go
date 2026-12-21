@@ -95,13 +95,6 @@ func hostFor(getenv func(string) string) project.Host {
 	return project.Host{UserID: os.Getuid(), WaylandDisplay: getenv("WAYLAND_DISPLAY")}
 }
 
-// hostVariables returns the values of the project file variables for the working
-// directory cwd.
-func hostVariables(cwd string, getenv func(string) string) project.Variables {
-	h := hostFor(getenv)
-	return project.Variables{WorkingDir: cwd, UserID: h.UserID, WaylandDisplay: h.WaylandDisplay}
-}
-
 // failf prints a masen error line and returns the exit code 125. The callers
 // must escape the values from the project file, the file system or errors.
 func failf(w io.Writer, format string, a ...any) int {

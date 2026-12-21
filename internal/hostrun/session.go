@@ -216,7 +216,7 @@ func (s *session) save(data []byte, copyPath string) (code int, kept bool) {
 
 // checkText returns the first error in the text.
 func (s *session) checkText(data []byte) error {
-	p, err := project.Parse(data, hostVariables(s.cfg.Cwd, s.env.getenv))
+	p, err := project.Parse(data, hostFor(s.env.getenv).Variables(s.cfg.Cwd))
 	if err != nil {
 		return err
 	}
