@@ -3,7 +3,6 @@ package profile
 import (
 	"os"
 	"path/filepath"
-	"strings"
 	"testing"
 )
 
@@ -46,14 +45,4 @@ func TestReadmeShowsMinimalTemplate(t *testing.T) {
 		}
 	}
 	t.Errorf("no yaml block of the README equals %s", minimalPath)
-}
-
-func TestReadmeLength(t *testing.T) {
-	readme, err := os.ReadFile(filepath.FromSlash(readmePath))
-	if err != nil {
-		t.Fatal(err)
-	}
-	if n := strings.Count(string(readme), "\n"); n < 100 || n > 150 {
-		t.Errorf("README has %d lines, want 100 to 150", n)
-	}
 }

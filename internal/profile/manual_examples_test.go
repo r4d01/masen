@@ -8,7 +8,10 @@ import (
 	"testing"
 )
 
-const manualGlob = "../../manual/*.md"
+const (
+	manualGlob = "../../manual/*.md"
+	readmeFile = "../../README.md"
+)
 
 // yamlExamples returns the bodies of the ```yaml fenced blocks of text.
 func yamlExamples(text string) []string {
@@ -40,6 +43,7 @@ func TestManualYAMLExamplesParse(t *testing.T) {
 	if len(pages) == 0 {
 		t.Fatal("no manual pages found")
 	}
+	pages = append(pages, filepath.FromSlash(readmeFile))
 	for _, page := range pages {
 		data, err := os.ReadFile(page)
 		if err != nil {

@@ -4,7 +4,7 @@
 
 - Linux with unprivileged user namespaces.
 - [bubblewrap](https://github.com/containers/bubblewrap) (`bwrap`) on `PATH`, not setuid. The `overlay` mount mode needs bubblewrap 0.11.0 or newer and Linux 5.11 or newer.
-- To build: Go 1.24 or newer. On Debian 13: `apt install golang-go bubblewrap`.
+- To build: Go 1.27.5 or newer (1.27.4 has standard-library vulnerabilities). Debian 13's `golang-go` is older: install Go from go.dev. `apt install bubblewrap` provides bubblewrap.
 
 ## Build and install
 
@@ -24,8 +24,6 @@ Release builds for both targets:
 CGO_ENABLED=0 GOOS=linux GOARCH=amd64 go build -trimpath -o dist/masen-linux-amd64 ./cmd/masen
 CGO_ENABLED=0 GOOS=linux GOARCH=arm64 go build -trimpath -o dist/masen-linux-arm64 ./cmd/masen
 ```
-
-Build releases with Go 1.27.5 or newer: Go 1.27.4 has standard-library vulnerabilities.
 
 ## Why the binary must stay outside the project
 

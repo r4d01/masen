@@ -10,9 +10,19 @@ masen prints this before every run. What to mount is your decision and your resp
 
 The current folder is read-write, `.git` included. The program can read, change or delete all of it, and can change history, hooks and config that later run on your host. Commit or back up first, and review the changes before you run anything from the project on the host. See the [threat model](manual/threat-model.md).
 
+## What works today
+
+- Run any program in the sandbox with a terminal, signals and its exit code.
+- Entrypoints: named commands in the profile, run by name, directly or from a menu.
+- Mounts (`hide`, `ro`, `overlay`, `rw`, `dev`) from the profile or `--mount`.
+- One profile per folder, created with `--import` and changed with `--edit`.
+- Network only through a proxy to allowed hosts, with refused requests listed after the run.
+- Exposed ports with `--port` or `ports:`.
+- A warning and a summary of everything the sandbox can reach, before every run.
+
 ## Install
 
-You need Linux with unprivileged user namespaces, [bubblewrap](https://github.com/containers/bubblewrap) (`bwrap`) on `PATH`, and Go 1.24 or newer to build. On Debian 13: `apt install golang-go bubblewrap`.
+You need Linux with unprivileged user namespaces, [bubblewrap](https://github.com/containers/bubblewrap) (`bwrap`) on `PATH`, and Go 1.27.5 or newer to build (older 1.27 releases have standard-library vulnerabilities). On Debian 13: `apt install bubblewrap`, and install Go from go.dev.
 
 ```sh
 git clone https://github.com/r4d01/masen.git ~/opt/masen-src      # not inside a project you sandbox
