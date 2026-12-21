@@ -668,7 +668,33 @@ func TestEntrypointMenuDoesNotFit(t *testing.T) {
 	e.profile(t, twoEntrypoints)
 	e.d.stdinIsTerminal, e.d.stderrIsTerminal = true, true
 	e.d.chooseEntry = func([]menu.Item) (int, error) { return 0, menu.ErrDoesNotFit }
-	e.wantErr(t, e.main(), "masen: the entrypoint menu doesn't fit the terminal; use --entrypoint NAME or give a program")
+	e.wantErr(t, e.main(), "masen: the entrypoint menu does not fit the terminal; use --entrypoint NAME or give a program\nEntrypoints: one, two\nTo see all names, run masen --inspect\n")
+}
+
+func TestEntrypointMenuRefusalListsTenNames(t *testing.T) {
+	e := newEnv(t)
+	var b strings.Builder
+	b.WriteString("entrypoints:\n")
+	for i := 1; i <= 24; i++ {
+		fmt.Fprintf(&b, "  - name: run%02d\n    command: [echo, hi]\n", i)
+	}
+	e.profile(t, b.String())
+	e.d.stdinIsTerminal, e.d.stderrIsTerminal = true, true
+	e.d.chooseEntry = func([]menu.Item) (int, error) { return 0, menu.ErrDoesNotFit }
+	if got := e.main(); got != 125 {
+		t.Errorf("exit code %d", got)
+	}
+	want := "Entrypoints: run01, run02, run03, run04, run05, run06, run07, run08, run09, run10, and 14 more\nTo see all names, run masen --inspect\n"
+	if !strings.Contains(e.errb.String(), want) {
+		t.Errorf("stderr lacks %q:\n%s", want, e.errb.String())
+	}
+	page, err := os.ReadFile("../../manual/entrypoints.md")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(string(page), strings.TrimSuffix(want, "\n")) {
+		t.Errorf("manual/entrypoints.md does not quote %q", want)
+	}
 }
 
 // A run with a broken profile prints the first error alone: one line and no

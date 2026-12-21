@@ -23,7 +23,7 @@ Daily work has small obstacles. A narrow menu can show two names that look the s
 ## Tasks
 
 ### 01-menu-fit
-- **Status:** to do
+- **Status:** done
 - **Goal:** Refuse a menu whose names do not fit, and use a shorter footer when only the footer does not fit (G2).
 - **Touches:** internal/menu/, internal/hostrun/hostrun.go, internal/hostrun/hostrun_test.go, manual/entrypoints.md
 - **Depends on:** none

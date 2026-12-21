@@ -296,6 +296,9 @@ func chooseProgram(opts options, res profile.Result, d deps) ([]string, string, 
 	if errors.Is(err, menu.ErrCancelled) {
 		return nil, "", failf(d.stderr, "no entrypoint chosen")
 	}
+	if errors.Is(err, menu.ErrDoesNotFit) {
+		return nil, "", failf(d.stderr, "%s\nEntrypoints: %s\nTo see all names, run masen --inspect", err, entrypointNames(eps))
+	}
 	if err != nil {
 		return nil, "", failf(d.stderr, "%s", summary.Escape(err.Error()))
 	}
