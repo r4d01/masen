@@ -80,9 +80,9 @@ entrypoints:
     command: [env, VSCODE_CLI=1, DISABLE_AUTOUPDATER=1, /usr/share/code/code, --ozone-platform=wayland, --password-store=basic, .]   # the Electron binary, not the launcher that detaches
     description: VS Code on Wayland                                    # the menu shows the first line
     use: [vscode, git]                                                 # no Claude Code credentials, no GitHub CLI login
-  - name: gh                                                           # for masen --entrypoint gh
-    command: [gh]
-    description: GitHub CLI with its login                             # the menu shows the first line
+  - name: gh-status                                                    # for masen --entrypoint gh-status
+    command: [gh, auth, status]                                        # an entrypoint runs this fixed command; masen does not add arguments
+    description: GitHub CLI login status                               # the menu shows the first line
     use: [git, gh]
 # Claude Code in the terminal of VS Code connects to the extension through the
 # loopback of the sandbox. You do not need to set anything here.

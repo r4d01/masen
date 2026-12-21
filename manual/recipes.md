@@ -133,7 +133,7 @@ masen true      # check the summary first
 masen --entrypoint vscode
 ```
 
-- **Start.** The `vscode` entrypoint runs the Electron binary directly, because the `code` launcher detaches and exits. `DISABLE_AUTOUPDATER=1` is inherited by `claude` in the terminal. `VSCODE_CLI=1` keeps masen's `PATH`: without it VS Code reads its environment from `$SHELL -i -l -c`, where Debian's `/etc/project file` resets `PATH`, and `claude` isn't found in the integrated terminal. `--password-store=basic` because there is no D-Bus and so no OS keyring. Chromium's own sandbox works inside masen.
+- **Start.** The `vscode` entrypoint runs the Electron binary directly, because the `code` launcher detaches and exits. `DISABLE_AUTOUPDATER=1` is inherited by `claude` in the terminal. `VSCODE_CLI=1` keeps masen's `PATH`: without it VS Code reads its environment from `$SHELL -i -l -c`, where Debian's `/etc/profile` resets `PATH`, and `claude` isn't found in the integrated terminal. `--password-store=basic` because there is no D-Bus and so no OS keyring. Chromium's own sandbox works inside masen.
 - **Desktop theme.** VS Code learns the desktop's dark or light mode from the desktop portal over D-Bus, which the sandbox doesn't have, so with `window.autoDetectColorScheme` it always picks the light theme. On GNOME, set `GTK_THEME` when you start it. An entrypoint can't do this, because `command` runs without a shell and `$(...)` is not expanded, so type the command; the shell on the host reads the mode once, so a later switch shows after a restart:
   ```sh
   masen env VSCODE_CLI=1 DISABLE_AUTOUPDATER=1 GTK_THEME="Adwaita$(gsettings get org.gnome.desktop.interface color-scheme | grep -q dark && echo :dark)" /usr/share/code/code --ozone-platform=wayland --password-store=basic .
@@ -146,7 +146,7 @@ masen --entrypoint vscode
 
 ## The starter template (advanced)
 
-`templates/starter.yaml.tmpl` in the masen repository combines the Claude Code, VS Code, Git and GitHub CLI recipes in one project file, with `claude`, `vscode` and `gh` entrypoints. Import it from your checkout or from its raw URL:
+`templates/starter.yaml.tmpl` in the masen repository combines the Claude Code, VS Code, Git and GitHub CLI recipes in one project file, with `claude`, `vscode` and `gh-status` entrypoints. Import it from your checkout or from its raw URL:
 
 ```sh
 cd ~/src/myproject
@@ -155,17 +155,17 @@ masen --import ~/opt/masen-src/templates/starter.yaml.tmpl
 # masen --import https://raw.githubusercontent.com/r4d01/masen/main/templates/starter.yaml.tmpl
 ```
 
-The template has an empty top level and four profiles: `claude`, `vscode`, `git` and `gh`. Each entrypoint gets only the profiles in its `use` list:
+The template has an empty top level and four profiles: `claude`, `vscode`, `git` and `gh`. Each entrypoint runs a fixed command and gets only the profiles in its `use` list. For example, `gh-status` always runs `gh auth status`: masen does not accept extra arguments for an entrypoint.
 
 | Entrypoint | Profiles | Does not get |
 |---|---|---|
 | `claude` | `claude`, `git` | the GitHub CLI login, the Wayland socket |
 | `vscode` | `vscode`, `git` | the Claude Code credentials, the GitHub CLI login |
-| `gh` | `git`, `gh` | the Claude Code credentials, the Wayland socket |
+| `gh-status` | `git`, `gh` | the Claude Code credentials, the Wayland socket |
 
 A program that you start with plain `masen PROGRAM` gets none of these grants. To use the Claude Code extension in VS Code, add `claude` to the `use` list of `vscode`. Then `vscode` can read the Claude Code credentials. Delete the profiles and entrypoints that you do not need, change the lines marked `adapt`, then run `masen --inspect --entrypoint NAME` and read the summary.
 
-It does not run on a host without the listed tools: with the Claude installation missing, both `masen true` and `masen --entrypoint claude` fail.
+It does not run on a host without the listed tools. `masen true` checks only the top level, so it passes when the Claude files are missing. To check the Claude mounts, run `masen --inspect --entrypoint claude`: it fails when a Claude path does not exist.
 
 A project file can use four variables. The recipes and the starter template use the directory name for Claude Code, the user ID and the Wayland display. The project file keeps the names as written. masen expands them on every run (see [profiles.md](profiles.md#variables)):
 
