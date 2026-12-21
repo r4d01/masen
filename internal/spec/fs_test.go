@@ -9,16 +9,16 @@ import (
 	"strings"
 )
 
-// rootFS reads a file system below root, as tests build it in a temporary
-// folder. Absolute symlink targets are read as inside root.
+// rootFS reads a file system below root, as the tests build it in a temporary
+// folder. It reads an absolute symlink target as a path inside root.
 type rootFS struct{ root string }
 
-// lstat is Lstat for a path whose parents are known to hold no symlinks.
+// lstat is Lstat for a path where no parent is a symlink.
 func (r rootFS) lstat(p string) (fs.FileInfo, error) { return os.Lstat(r.root + p) }
 
-// place maps a virtual path to a real one, resolving the symlinks in the
+// place maps a virtual path to a real path. It resolves the symlinks in the
 // parent folders inside root (the operating system would follow absolute
-// targets out of it).
+// targets out of root).
 func (r rootFS) place(p string) (string, error) {
 	dir, base := path.Split(p)
 	parent, err := r.EvalSymlinks(dir)
@@ -48,7 +48,7 @@ func (r rootFS) Glob(pattern string) ([]string, error) {
 	dir, base := path.Split(pattern)
 	parent, err := r.EvalSymlinks(dir)
 	if err != nil {
-		return nil, nil // a missing folder matches nothing
+		return nil, nil // a missing folder has no match
 	}
 	m, err := filepath.Glob(r.root + path.Join(parent, base))
 	for i := range m {

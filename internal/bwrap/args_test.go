@@ -29,7 +29,7 @@ func args(t *testing.T, s spec.Spec) ([]string, []*os.File) {
 	return argv, files
 }
 
-// has reports whether the words appear consecutively in argv.
+// has reports whether the words appear one after the other in argv.
 func has(argv []string, words ...string) bool { return index(argv, words...) >= 0 }
 
 func index(argv []string, words ...string) int {
@@ -350,8 +350,8 @@ func TestSelfBindDevIsAnError(t *testing.T) {
 	}
 }
 
-// overlayFails runs Args on an overlay file entry within a time limit and
-// checks that it fails naming the path and returns no files.
+// overlayFails runs Args on an overlay file entry within a time limit. It
+// checks that Args fails, names the path and returns no files.
 func overlayFails(t *testing.T, src string) {
 	t.Helper()
 	type result struct {

@@ -6,8 +6,8 @@ import (
 	"path/filepath"
 )
 
-// fsys is the host access spec needs. Tests use a rooted version on
-// temporary directories.
+// fsys is the host access that spec needs. Tests use a rooted version on
+// temporary folders.
 type fsys interface {
 	Lstat(p string) (fs.FileInfo, error)
 	Readlink(p string) (string, error)

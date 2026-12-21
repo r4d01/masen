@@ -9,9 +9,9 @@ import (
 	"strings"
 )
 
-// link is a symlink met while resolving a configured path.
+// link is a symlink that the resolution of a configured path met.
 type link struct {
-	lit    string // its path as written (clean, absolute); empty for a link met inside a target
+	lit    string // its path as written (clean, absolute); empty for a link inside a target
 	phys   string // its place on the host: resolved parent plus name
 	target string
 }
@@ -21,11 +21,11 @@ type notExistError string
 
 func (e notExistError) Error() string { return string(e) + " does not exist" }
 
-// maxLinks is the number of symlinks one resolution may follow (as Linux).
+// maxLinks is the number of symlinks that one resolution can follow (as Linux).
 const maxLinks = 40
 
-// part is a path component still to be resolved. orig marks the components of
-// the configured path itself, as opposed to those of a link's target.
+// part is a path component that masen must still resolve. orig marks the
+// components of the configured path itself, not those of the target of a link.
 type part struct {
 	name string
 	orig bool
@@ -39,10 +39,10 @@ func parts(p string, orig bool) []part {
 	return out
 }
 
-// resolve walks the absolute, clean path p component by component, using only
-// Lstat and Readlink on already resolved paths. It returns the final resolved
-// path, its Lstat result and every symlink met, including those inside
-// targets and in chains.
+// resolve walks the absolute, clean path p component by component. It uses
+// only Lstat and Readlink on paths that are already resolved. It returns the
+// final resolved path, its Lstat result and each symlink that it met, also those
+// inside targets and in chains.
 func resolve(f fsys, p string) (string, fs.FileInfo, []link, error) {
 	var links []link
 	resolved, lit := "/", "/"
@@ -97,9 +97,9 @@ func resolve(f fsys, p string) (string, fs.FileInfo, []link, error) {
 	return resolved, fi, links, nil
 }
 
-// checkLinks refuses a symlink that lies inside one of the writable roots,
-// because the agent could have planted it. dest is the entry's configured
-// path, named for links met inside a target.
+// checkLinks refuses a symlink that is inside a writable root, because the
+// agent could have planted it. dest is the configured path of the entry. The
+// error names it for links in a target.
 func checkLinks(entry, dest string, links []link, roots []string) error {
 	for _, l := range links {
 		for _, r := range roots {

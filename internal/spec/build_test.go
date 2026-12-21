@@ -8,15 +8,15 @@ import (
 	"testing"
 )
 
-// fixture is a fake host below a temporary root. Paths given to it are
-// virtual absolute paths ("/home/u/proj").
+// fixture is a fake host below a temporary root. The paths that the tests give
+// to it are virtual absolute paths ("/home/u/proj").
 type fixture struct {
 	t    *testing.T
 	root string
 }
 
 func newFixture(t *testing.T) *fixture {
-	// A short root keeps Unix socket paths under the length limit.
+	// A short root keeps the Unix socket paths shorter than the length limit.
 	root, err := os.MkdirTemp("", "sp")
 	if err != nil {
 		t.Fatal(err)
@@ -60,7 +60,7 @@ func (f *fixture) input() Input {
 	}
 }
 
-// mustPrepare runs Prepare and stops the test on an error.
+// mustPrepare runs Prepare and stops the test if there is an error.
 func mustPrepare(t *testing.T, home, cwd string, mounts []MountEntry, ports, allow, envKeys []string) Prepared {
 	t.Helper()
 	p, err := Prepare(mounts, ports, allow, envKeys, home, cwd)
@@ -84,9 +84,10 @@ func (f *fixture) build(profile, cli []MountEntry) (Spec, error) {
 	return s, err
 }
 
-// checkSelfBinds checks the self-bind invariant: each self-bind's nearest
-// enclosing non-self-bind folder mount is rw or overlay, the self-bind has its
-// mode, and its source is the parent's source plus the relative path.
+// checkSelfBinds checks the self-bind invariant. The nearest enclosing folder
+// mount of each self-bind, that is not a self-bind, is rw or overlay. The
+// self-bind has the mode of that mount. Its source is the source of the parent
+// plus the relative path.
 func checkSelfBinds(t *testing.T, s Spec) {
 	t.Helper()
 	for _, m := range s.Mounts {
@@ -214,7 +215,7 @@ func TestMountResolution(t *testing.T) {
 	if n := mustFind(t, s, "/home/u/.npmrc"); n.Mode != ModeRO || n.Dir {
 		t.Errorf("%+v", n)
 	}
-	// A symlink shows its target at the symlink's location.
+	// A symlink shows its target at the location of the symlink.
 	if l := mustFind(t, s, "/home/u/dot"); l.Source != "/real/target" {
 		t.Errorf("%+v", l)
 	}
@@ -268,7 +269,7 @@ func TestDuplicates(t *testing.T) {
 			t.Errorf("%s: %v", c.name, err)
 		}
 	}
-	// Different paths are fine, even when one is a symlink to the other.
+	// Different paths are permitted, also when one is a symlink to the other.
 	f.link("/home/u/lx", "/home/u/x")
 	if _, err := f.build([]MountEntry{me("~/x", ModeRO), me("~/lx", ModeRO)}, nil); err != nil {
 		t.Error(err)
@@ -316,7 +317,7 @@ func TestSymlinkCheck(t *testing.T) {
 	f.link("/home/u/viacwd", "/home/u/proj")
 	f.files("/home/u/proj/plain")
 
-	// Planted symlinks in the current folder: refused, from either source.
+	// Planted symlinks in the current folder are refused, from each source.
 	for _, e := range []MountEntry{me(".git/hooks", ModeRO), me("secrets/key", ModeHide), me("/home/u/proj/secrets", ModeRO)} {
 		for _, cli := range []bool{false, true} {
 			var prof, c []MountEntry
@@ -334,17 +335,17 @@ func TestSymlinkCheck(t *testing.T) {
 	_, err = f.build([]MountEntry{me("secrets/key", ModeHide)}, nil)
 	wantErr(t, err, "/home/u/proj/secrets", "/home/u/other")
 
-	// Still applies when the current folder is not rw.
+	// The check also applies when the current folder is not rw.
 	for _, m := range []Mode{ModeRO, ModeOverlay} {
 		_, err = f.build([]MountEntry{me(".", m), me(".git/hooks", ModeRO)}, nil)
 		wantErr(t, err, "symlink")
 	}
 
-	// Inside an rw mount: refused. The same symlink in ro and overlay mounts: allowed.
+	// Inside an rw mount, the check refuses the symlink. In ro and overlay mounts, the same symlink is permitted.
 	_, err = f.build([]MountEntry{me("~/rwdir", ModeRW), me("~/rwdir/l/key", ModeRO)}, nil)
 	wantErr(t, err, "/home/u/rwdir/l")
 	_, err = f.build([]MountEntry{me("~/rwdir/l/key", ModeRO), me("~/rwdir", ModeRW)}, nil)
-	wantErr(t, err, "/home/u/rwdir/l") // order of entries doesn't matter
+	wantErr(t, err, "/home/u/rwdir/l") // the order of the entries does not matter
 	if _, err = f.build([]MountEntry{me("~/ro", ModeRO), me("~/ro/l/key", ModeRO)}, nil); err != nil {
 		t.Error(err)
 	}
@@ -352,12 +353,12 @@ func TestSymlinkCheck(t *testing.T) {
 		t.Error(err)
 	}
 
-	// The check also catches a symlink reached through another symlink into the current folder.
+	// The check also finds a symlink that goes through another symlink into the current folder.
 	f.link("/home/u/proj/inner", "/home/u/other")
 	_, err = f.build([]MountEntry{me("~/viacwd/inner/key", ModeRO)}, nil)
 	wantErr(t, err, "symlink")
 
-	// Outside writable places, symlinks work.
+	// Outside the writable places, symlinks work.
 	s, err := f.build([]MountEntry{me("~/.gitconfig", ModeRO)}, nil)
 	if err != nil {
 		t.Fatal(err)
@@ -365,7 +366,7 @@ func TestSymlinkCheck(t *testing.T) {
 	if m := mustFind(t, s, "/home/u/.gitconfig"); m.Source != "/home/u/dotfiles/gitconfig" {
 		t.Errorf("%+v", m)
 	}
-	// A symlink that is itself the rw mount is fine (the agent can't replace it).
+	// A symlink that is the rw mount itself is permitted, because the agent cannot replace it.
 	if _, err = f.build([]MountEntry{me("~/viacwd", ModeRW)}, nil); err != nil {
 		t.Error(err)
 	}
@@ -433,7 +434,7 @@ func TestOrderAndDefaults(t *testing.T) {
 			t.Errorf("%s in mounts", d)
 		}
 	}
-	// ssh_config is skipped when the host has none.
+	// Without an ssh_config on the host, masen skips it.
 	os.Remove(f.root + "/etc/ssh/ssh_config")
 	s, _ = f.build(nil, nil)
 	if _, ok := find(s, "/etc/ssh/ssh_config"); ok {
@@ -488,13 +489,13 @@ func TestReplacedDefaults(t *testing.T) {
 			}
 		}
 	}
-	// Entries elsewhere are not replacements.
+	// Entries at other paths are not replacements.
 	f.dirs("/home/u/x")
 	s, _ := f.build([]MountEntry{me("~/x", ModeRO)}, nil)
 	if mustFind(t, s, "/home/u/x").Replaced {
 		t.Error("~/x marked replaced")
 	}
-	// Running in $HOME: the current folder wins over the empty home.
+	// When masen runs in $HOME, the current folder wins over the empty home.
 	in := f.input()
 	in.Profile = mustPrepare(t, "/home/u", "/home/u", nil, nil, nil, nil)
 	s, err := Build(in)
@@ -541,17 +542,17 @@ func TestRenameProtection(t *testing.T) {
 	if m := mustFind(t, s, "/home/u/proj/a/b"); m.Mode != ModeRW || m.Source != "/home/u/proj/a/b" || !m.Dir {
 		t.Errorf("%+v", m)
 	}
-	// A direct child needs none.
+	// A direct child needs no self-bind.
 	s, _ = f.build([]MountEntry{me("p", ModeRO)}, nil)
 	if b := binds(s); len(b) != 0 {
 		t.Errorf("binds = %v", b)
 	}
-	// An existing mount in between is not bound twice; only gaps are.
+	// An existing mount in between gets no second bind. Only the gaps get a bind.
 	s, _ = f.build([]MountEntry{me("a", ModeRW), me("a/b/c", ModeHide)}, nil)
 	if b := binds(s); !same(b, []string{"/home/u/proj/a/b"}) {
 		t.Errorf("binds = %v", b)
 	}
-	// A restrictive parent gets no self-bind: it would undo the parent.
+	// A restrictive parent gets no self-bind, because it would undo the parent.
 	s, _ = f.build([]MountEntry{me("a", ModeRO), me("a/b/c", ModeHide)}, nil)
 	if b := binds(s); len(b) != 0 {
 		t.Errorf("a: ro: binds = %v", b)
@@ -566,7 +567,7 @@ func TestRenameProtection(t *testing.T) {
 			t.Errorf("%s: self-bind mode", m)
 		}
 	}
-	// ro and hide parents need none, and neither does a replaced read-only current folder.
+	// ro and hide parents need no self-bind. A replaced read-only current folder also needs none.
 	for _, m := range []Mode{ModeRO, ModeHide} {
 		s, _ = f.build([]MountEntry{me("/w/x", m), me("/w/x/y/z", ModeRO)}, nil)
 		if b := binds(s); len(b) != 0 {
@@ -577,7 +578,7 @@ func TestRenameProtection(t *testing.T) {
 	if b := binds(s); len(b) != 0 {
 		t.Errorf("binds = %v", b)
 	}
-	// The nearest enclosing mount decides, whatever its mode.
+	// The nearest enclosing mount decides, in all modes.
 	f.dirs("/home/u/proj/a/b/c/d/e", "/home/u/proj/a/b/secret")
 	for name, c := range map[string]struct {
 		entries []MountEntry
@@ -608,12 +609,12 @@ func TestRenameProtection(t *testing.T) {
 			}
 		}
 	}
-	// The default empty home (hide) gets none.
+	// The default empty home (hide) gets no self-bind.
 	s, _ = f.build(nil, nil)
 	if b := binds(s); len(b) != 0 {
 		t.Errorf("default: binds = %v", b)
 	}
-	// Self-binds sort before the mounts they protect.
+	// Self-binds come before the mounts that they protect.
 	s, _ = f.build([]MountEntry{me("a/b/c", ModeHide)}, nil)
 	d := dests(s)
 	pos := map[string]int{}
@@ -679,7 +680,7 @@ func TestBuildInputErrors(t *testing.T) {
 }
 
 func TestRealFS(t *testing.T) {
-	// Smoke test of the real file system path, with symlinks in a temp dir.
+	// Smoke test of the real file system path, with symlinks in a temporary folder.
 	dir, _ := filepath.EvalSymlinks(t.TempDir())
 	cwd := filepath.Join(dir, "proj")
 	os.MkdirAll(cwd, 0o755)
@@ -720,7 +721,7 @@ func TestRootFSEvalSymlinks(t *testing.T) {
 	}
 }
 
-// manual/exit-codes.md quotes these messages, with /home/you for /home/u.
+// The file manual/exit-codes.md quotes these messages, with /home/you for /home/u.
 func TestMissingPathMessagesAreQuoted(t *testing.T) {
 	f := newFixture(t)
 	_, err := f.build([]MountEntry{me("~/x", ModeRO)}, nil)

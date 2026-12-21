@@ -8,9 +8,9 @@ import (
 )
 
 // Escape makes s safe to print on a terminal. Printable runes stay. ASCII
-// control bytes and invalid UTF-8 bytes become \xNN, other non-printable or
-// format runes (U+202E, U+200B, C1 controls, ...) become \u{...}, and the
-// backslash becomes \\, so the output is unambiguous.
+// control bytes and invalid UTF-8 bytes become \xNN. Other non-printable or
+// format runes (U+202E, U+200B, C1 controls, ...) become \u{...}. The backslash
+// becomes \\, so the output is not ambiguous.
 func Escape(s string) string {
 	var b strings.Builder
 	for i := 0; i < len(s); {

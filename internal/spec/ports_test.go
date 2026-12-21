@@ -108,7 +108,7 @@ func TestPortsOrderAndDuplicates(t *testing.T) {
 			t.Errorf("%s: got %v, want %s", c.name, err, c.want)
 		}
 	}
-	// The same sandbox port on several host ports is fine.
+	// The same sandbox port on several host ports is permitted.
 	if err := preparePorts([]string{"8080:3000", "8081:3000"}); err != nil {
 		t.Error(err)
 	}

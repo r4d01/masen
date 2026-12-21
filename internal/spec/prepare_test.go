@@ -86,8 +86,8 @@ func TestResolveMounts(t *testing.T) {
 }
 
 func TestPrepareOrder(t *testing.T) {
-	// The first error in this order wins: allow, env names, ports, masen's
-	// env names, mounts.
+	// The first error in this order wins: allow, env names, ports, env names of
+	// masen, mounts.
 	m := []MountEntry{{"/proc/1", ""}}
 	_, err := Prepare(m, []string{"abc"}, []string{"bad host:"}, []string{"HOME"}, "/home/u", "/home/u/proj")
 	if err == nil || !strings.Contains(err.Error(), "allow entry") {
