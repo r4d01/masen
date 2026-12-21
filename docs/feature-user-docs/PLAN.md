@@ -31,7 +31,7 @@ Tasks 01–04 add `manual/` pages from the current README and leave README.md un
 - **Done when:** each page stands alone with a risk next to every granting example; the dev-mount notes are quoted in `mounts.md` and the test comment names it; all test commands pass.
 
 ### 02-network-threat-model
-- **Status:** to do
+- **Status:** done
 - **Goal:** `manual/network.md` (allowlist, refused requests, ssh and `known_hosts`) and `manual/threat-model.md`, qualifying the shared-IP claim, stating that the proxy checks the CONNECT destination, and placing the domain-fronting limit beside it.
 - **Touches:** manual/network.md, manual/threat-model.md
 - **Depends on:** none
