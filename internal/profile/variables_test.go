@@ -106,7 +106,7 @@ func TestVariablesOnlyInMountsAndCommands(t *testing.T) {
 // and is not expanded.
 func TestVariablesStayInAllowAndEnv(t *testing.T) {
 	for _, text := range []string{"allow: [\"${masen.UserID}.example.com\"]\n", "env: [\"${masen.UserID}\"]\n"} {
-		_, err := Parse([]byte(text), Variables{UserID: 7})
+		err := parseAndPrepare(text, Variables{UserID: 7})
 		if err == nil || !strings.Contains(err.Error(), "${masen.UserID}") {
 			t.Errorf("%q: got %v", text, err)
 		}
@@ -118,7 +118,7 @@ func TestVariablesExpandedPathsAreResolved(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err := spec.ResolveMounts(p.Mounts, nil, "/home/you", "/home/you/p"); err != nil {
+	if _, err := spec.Prepare(p.Mounts, nil, nil, nil, "/home/you", "/home/you/p"); err != nil {
 		t.Error(err)
 	}
 }

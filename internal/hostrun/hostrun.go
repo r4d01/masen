@@ -147,7 +147,8 @@ func main(args []string, d deps) int {
 	if err != nil {
 		return fail(err)
 	}
-	if err := checkProfile(res.Profile, home, cwd); err != nil {
+	prepared, err := prepareProfile(res.Profile, home, cwd)
+	if err != nil {
 		if res.Found {
 			return fail(fmt.Errorf("%s: %w", res.Path, err))
 		}
@@ -167,13 +168,9 @@ func main(args []string, d deps) int {
 	}
 
 	in := spec.Input{
-		Profile:  res.Profile.Mounts,
+		Profile:  prepared,
 		CLI:      opts.mounts,
-		Ports:    res.Profile.Ports,
 		CLIPorts: opts.ports,
-		Allow:    res.Profile.Allow,
-		EnvKeys:  res.Profile.Env,
-		Cwd:      cwd,
 		Env:      d.environ(),
 		Masen:    masen,
 	}

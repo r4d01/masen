@@ -55,16 +55,16 @@ func TestBuildEnv(t *testing.T) {
 	}
 }
 
-func TestBuildEnvErrors(t *testing.T) {
+func TestReservedAndInvalidEnvNames(t *testing.T) {
 	for _, n := range []string{"HOME", "MASEN", "HTTP_PROXY", "HTTPS_PROXY", "http_proxy", "https_proxy",
 		"NO_PROXY", "no_proxy", "NODE_USE_ENV_PROXY"} {
-		_, _, err := buildEnv([]string{"HOME=/h", n + "=x"}, []string{n}, "/h")
+		err := checkReservedEnv([]string{n}, "/h")
 		if err == nil || !strings.Contains(err.Error(), "set by masen") {
 			t.Errorf("%s: err = %v", n, err)
 		}
 	}
 	for _, n := range []string{"", "1A", "A-B", "A B", "A=B", "ä"} {
-		if _, _, err := buildEnv(nil, []string{n}, "/h"); err == nil {
+		if err := CheckEnvName(n); err == nil {
 			t.Errorf("name %q accepted", n)
 		}
 	}
@@ -77,15 +77,11 @@ func TestEnvLastAssignmentWins(t *testing.T) {
 	}
 }
 
-func TestCheckEnvKeys(t *testing.T) {
-	if err := checkEnvKeys([]string{"MY_VAR", "LC_X"}, "/home/u"); err != nil {
+func TestCheckReservedEnv(t *testing.T) {
+	if err := checkReservedEnv([]string{"MY_VAR", "LC_X"}, "/home/u"); err != nil {
 		t.Fatal(err)
 	}
-	err := checkEnvKeys([]string{"A-B"}, "/home/u")
-	if err == nil || !strings.Contains(err.Error(), "is not a valid variable name") {
-		t.Errorf("invalid name: %v", err)
-	}
-	err = checkEnvKeys([]string{"HTTP_PROXY"}, "/home/u")
+	err := checkReservedEnv([]string{"HTTP_PROXY"}, "/home/u")
 	if err == nil || !strings.Contains(err.Error(), "set by masen itself") {
 		t.Errorf("masen name: %v", err)
 	}

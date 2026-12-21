@@ -43,19 +43,16 @@ func importStarter(t *testing.T, folder string) string {
 	return string(text)
 }
 
-// parseAndCheck decodes text with Parse, runs spec.Check and resolves the
-// mounts for the project folder.
+// parseAndCheck decodes text with Parse and runs spec.Prepare for the project
+// folder.
 func parseAndCheck(t *testing.T, text, folder string) Profile {
 	t.Helper()
 	p, err := Parse([]byte(text), Variables{WorkingDir: folder, UserID: 1000})
 	if err != nil {
 		t.Fatalf("Parse: %v\n%s", err, text)
 	}
-	if err := spec.Check(p.Ports, p.Allow, p.Env, testHome); err != nil {
-		t.Fatalf("spec.Check: %v", err)
-	}
-	if _, err := spec.ResolveMounts(p.Mounts, nil, testHome, folder); err != nil {
-		t.Fatalf("resolve example mounts: %v", err)
+	if _, err := spec.Prepare(p.Mounts, p.Ports, p.Allow, p.Env, testHome, folder); err != nil {
+		t.Fatalf("spec.Prepare: %v", err)
 	}
 	return p
 }
@@ -184,7 +181,7 @@ func TestMountsRefusedForProject(t *testing.T) {
 		if err != nil {
 			t.Fatalf("Parse %q: %v", text, err)
 		}
-		if _, err := spec.ResolveMounts(p.Mounts, nil, testHome, "/home/you/src/myproject"); err == nil {
+		if _, err := spec.Prepare(p.Mounts, nil, nil, nil, testHome, "/home/you/src/myproject"); err == nil {
 			t.Errorf("%q was accepted", text)
 		}
 	}

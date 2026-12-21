@@ -53,16 +53,30 @@ func (f *fixture) link(p, target string) {
 
 func (f *fixture) input() Input {
 	return Input{
-		Cwd:   "/home/u/proj",
-		Env:   []string{"HOME=/home/u", "PATH=/usr/bin"},
-		Masen: "/opt/masen",
-		fs:    rootFS{f.root},
+		Profile: mustPrepare(f.t, "/home/u", "/home/u/proj", nil, nil, nil, nil),
+		Env:     []string{"HOME=/home/u", "PATH=/usr/bin"},
+		Masen:   "/opt/masen",
+		fs:      rootFS{f.root},
 	}
+}
+
+// mustPrepare runs Prepare and stops the test on an error.
+func mustPrepare(t *testing.T, home, cwd string, mounts []MountEntry, ports, allow, envKeys []string) Prepared {
+	t.Helper()
+	p, err := Prepare(mounts, ports, allow, envKeys, home, cwd)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return p
 }
 
 func (f *fixture) build(profile, cli []MountEntry) (Spec, error) {
 	in := f.input()
-	in.Profile, in.CLI = profile, cli
+	p, err := Prepare(profile, nil, nil, nil, "/home/u", "/home/u/proj")
+	if err != nil {
+		return Spec{}, err
+	}
+	in.Profile, in.CLI = p, cli
 	s, err := Build(in)
 	if err == nil {
 		checkSelfBinds(f.t, s)
@@ -482,7 +496,7 @@ func TestReplacedDefaults(t *testing.T) {
 	}
 	// Running in $HOME: the current folder wins over the empty home.
 	in := f.input()
-	in.Cwd = "/home/u"
+	in.Profile = mustPrepare(t, "/home/u", "/home/u", nil, nil, nil, nil)
 	s, err := Build(in)
 	if err != nil {
 		t.Fatal(err)
@@ -645,26 +659,15 @@ func TestBuildInputErrors(t *testing.T) {
 		t.Error("relative HOME accepted")
 	}
 	in = f.input()
-	in.Cwd = "proj"
-	if _, err := Build(in); err == nil {
-		t.Error("relative cwd accepted")
-	}
+	in.Profile = mustPrepare(t, "/home/other", "/home/other/proj", nil, nil, nil, nil)
+	wantErr(t, func() error { _, e := Build(in); return e }(), "prepared for the home folder")
 	in = f.input()
 	in.Masen = ""
 	if _, err := Build(in); err == nil {
 		t.Error("missing masen path accepted")
 	}
 	in = f.input()
-	in.EnvKeys = []string{"HOME"}
-	wantErr(t, func() error { _, e := Build(in); return e }(), "set by masen")
-	in = f.input()
-	in.Allow = []string{"example.com", "bad:0"}
-	if _, err := Build(in); err == nil {
-		t.Error("bad allow entry accepted")
-	}
-	in = f.input()
-	in.Allow = []string{"example.com", "[::1]:8080"}
-	in.EnvKeys = []string{"UNSET_ONE"}
+	in.Profile = mustPrepare(t, "/home/u", "/home/u/proj", nil, nil, []string{"example.com", "[::1]:8080"}, []string{"UNSET_ONE"})
 	s, err := Build(in)
 	if err != nil {
 		t.Fatal(err)
@@ -683,8 +686,8 @@ func TestRealFS(t *testing.T) {
 	os.MkdirAll(filepath.Join(dir, "real"), 0o755)
 	os.Symlink(filepath.Join(dir, "real"), filepath.Join(dir, "lnk"))
 	s, err := Build(Input{
-		Cwd: cwd, Env: []string{"HOME=" + dir}, Masen: "/opt/masen",
-		Profile: []MountEntry{me("~/lnk", ModeRO)},
+		Env: []string{"HOME=" + dir}, Masen: "/opt/masen",
+		Profile: mustPrepare(t, dir, cwd, []MountEntry{me("~/lnk", ModeRO)}, nil, nil, nil),
 	})
 	if err != nil {
 		t.Fatal(err)

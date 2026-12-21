@@ -58,17 +58,13 @@ func CheckEnvName(name string) error {
 	return nil
 }
 
-// checkEnvKeys refuses profile env names that are not valid variable names
-// or that masen sets itself. Build and Check both use it.
-func checkEnvKeys(keys []string, home string) error {
+// checkReservedEnv refuses profile env names that masen sets itself.
+func checkReservedEnv(keys []string, home string) error {
 	masen := map[string]bool{}
 	for _, v := range masenEnv(home) {
 		masen[v.Name] = true
 	}
 	for _, k := range keys {
-		if err := CheckEnvName(k); err != nil {
-			return err
-		}
 		if masen[k] {
 			return fmt.Errorf("env name %q is set by masen itself and can't be listed in the profile", k)
 		}
@@ -77,9 +73,6 @@ func checkEnvKeys(keys []string, home string) error {
 }
 
 func buildEnv(env, keys []string, home string) (vars []EnvVar, unset []string, err error) {
-	if err := checkEnvKeys(keys, home); err != nil {
-		return nil, nil, err
-	}
 	masen := masenEnv(home)
 	seen := map[string]bool{}
 	for _, v := range masen {

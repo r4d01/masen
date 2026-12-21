@@ -24,7 +24,7 @@ func TestDevNodesRefused(t *testing.T) {
 			for _, mode := range []Mode{ModeRO, ModeDev} {
 				_, err := f.build(nil, []MountEntry{me(p, mode)})
 				wantErr(t, err, "refused", "own /dev node")
-				_, err = ResolveMounts([]MountEntry{me(p, mode)}, nil, "/home/u", "/home/u/proj")
+				_, err = resolveMounts(nil, []MountEntry{me(p, mode)}, OriginProfile, "/home/u", "/home/u/proj")
 				wantErr(t, err, "refused")
 			}
 		}
@@ -44,7 +44,7 @@ func realInput(t *testing.T) (in Input, dir string) {
 	dir, _ = filepath.EvalSymlinks(t.TempDir())
 	cwd := filepath.Join(dir, "proj")
 	os.MkdirAll(cwd, 0o755)
-	return Input{Cwd: cwd, Env: []string{"HOME=" + dir}, Masen: "/opt/masen"}, dir
+	return Input{Profile: mustPrepare(t, dir, cwd, nil, nil, nil, nil), Env: []string{"HOME=" + dir}, Masen: "/opt/masen"}, dir
 }
 
 func TestDeviceModes(t *testing.T) {
@@ -73,7 +73,7 @@ func TestDeviceModes(t *testing.T) {
 	}
 	// A symlink to a device inside the current folder is the symlink check's.
 	in.CLI = []MountEntry{me("devlink", ModeDev)}
-	os.Symlink("/dev/null", filepath.Join(in.Cwd, "devlink"))
+	os.Symlink("/dev/null", filepath.Join(in.Profile.Cwd, "devlink"))
 	if _, err := Build(in); err == nil {
 		t.Error("symlink to a device inside the current folder accepted")
 	}

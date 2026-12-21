@@ -17,7 +17,8 @@ import (
 // Mounts keeps the order of the file. After validation, no mode is empty.
 type Mounts []spec.MountEntry
 
-// Profile is a decoded and validated profile.
+// Profile holds the decoded YAML. The checks of the allow entries, ports and
+// env names run later, in spec.Prepare.
 type Profile struct {
 	Mounts      Mounts      `yaml:"mounts"`
 	Ports       []string    `yaml:"ports"`
@@ -59,7 +60,8 @@ func (m *Mounts) UnmarshalYAML(n *yaml.Node) error {
 	return nil
 }
 
-// validate checks every value and normalises empty modes to "ro".
+// validate checks every mount path and mode, and normalises empty modes to
+// "ro".
 func (p *Profile) validate() error {
 	for i, m := range p.Mounts {
 		if m.Path == "" || strings.ContainsRune(m.Path, 0) {
@@ -70,16 +72,6 @@ func (p *Profile) validate() error {
 			return fmt.Errorf("mounts: %q: %w", m.Path, err)
 		}
 		p.Mounts[i].Mode = mode
-	}
-	for _, a := range p.Allow {
-		if _, err := spec.ParseAllow(a); err != nil {
-			return err
-		}
-	}
-	for _, e := range p.Env {
-		if err := spec.CheckEnvName(e); err != nil {
-			return err
-		}
 	}
 	return nil
 }
