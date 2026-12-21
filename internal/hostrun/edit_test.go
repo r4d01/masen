@@ -3,9 +3,6 @@ package hostrun
 import (
 	"reflect"
 	"testing"
-
-	"github.com/r4d01/masen/internal/profile"
-	"github.com/r4d01/masen/internal/spec"
 )
 
 func TestEditorCommand(t *testing.T) {
@@ -27,17 +24,6 @@ func TestEditorCommand(t *testing.T) {
 		if !reflect.DeepEqual(argv, tt.argv) || source != tt.source {
 			t.Errorf("%s: got %q, %q", tt.name, argv, source)
 		}
-	}
-}
-
-func TestSpecMounts(t *testing.T) {
-	got := specMounts([]profile.Mount{{Path: "a", Mode: "rw"}, {Path: "b", Mode: "ro"}})
-	want := []spec.MountEntry{{Path: "a", Mode: spec.ModeRW}, {Path: "b", Mode: spec.ModeRO}}
-	if !reflect.DeepEqual(got, want) {
-		t.Errorf("got %+v", got)
-	}
-	if specMounts(nil) != nil {
-		t.Error("nil mounts not nil")
 	}
 }
 

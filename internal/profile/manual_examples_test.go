@@ -55,7 +55,7 @@ func TestManualYAMLExamplesParse(t *testing.T) {
 				if err != nil {
 					t.Fatalf("import: %v\n%s", err, example)
 				}
-				parseAndCheck(t, string(text))
+				parseAndCheck(t, string(text), "/home/you/src/myproject")
 			})
 		}
 	}
