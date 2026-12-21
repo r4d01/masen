@@ -45,7 +45,7 @@ A profile keeps its `${masen.*}` variables, so it works in another folder after 
 - **Done when:** Allow, ports and mount destinations are parsed only once for each load. The errors come in the same order as before. The FEEDBACK E2 checks pass: `env: [HOME]` still wins over a duplicate mount, a missing tool still lets you save, a duplicate from `--mount` names both origins, and the proxy defaults for HTTP and CONNECT do not change.
 
 ### 04-import-folder
-- **Status:** to do
+- **Status:** done
 - **Goal:** `masen --import <folder>` copies the profile of that folder, after the same file checks as a run. A folder without a profile is refused.
 - **Touches:** internal/hostrun/import.go, internal/hostrun/flags.go, internal/source/, internal/profile/edit.go or load.go (only to export the checked read), e2e/import_test.go, manual/import-edit.md, manual/usage.md
 - **Depends on:** 02-variables

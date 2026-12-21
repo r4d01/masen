@@ -1,6 +1,11 @@
 package hostrun
 
 import (
+	"fmt"
+	"os"
+	"path/filepath"
+	"strings"
+
 	"github.com/r4d01/masen/internal/profile"
 	"github.com/r4d01/masen/internal/source"
 	"github.com/r4d01/masen/internal/summary"
@@ -11,13 +16,17 @@ func importProfile(cfg editConfig, src string) int {
 	return importWith(cfg, src, defaultEditEnv())
 }
 
-// importWith checks the source's name and the folder, reads the template and
-// adds the first line, in that order, before the signals are caught: until the
-// text is ready nothing exists that needs cleaning up. Then it hands the text to the
-// editing session shared with --edit.
+// importWith checks the source, checks the current folder, reads the template
+// and adds the first line, in that order, before the signals are caught: until
+// the text is ready nothing exists that needs cleaning up. Then it hands the
+// text to the editing session shared with --edit. A source that is a folder
+// gives the text of its profile, read with the checks of a run.
 func importWith(cfg editConfig, src string, env editEnv) int {
-	if err := source.Check(src); err != nil {
-		return failf(env.stderr, "%s", summary.Escape(err.Error()))
+	folder := isFolder(src)
+	if !folder {
+		if err := source.Check(src); err != nil {
+			return failf(env.stderr, "%s", summary.Escape(err.Error()))
+		}
 	}
 	orig, err := profile.ReadForEdit(cfg.Home, cfg.Cwd)
 	if err != nil {
@@ -29,7 +38,15 @@ func importWith(cfg editConfig, src string, env editEnv) int {
 	if err := profile.CheckOverlap(cfg.Home, cfg.Cwd, nil); err != nil {
 		return failf(env.stderr, "%s", summary.Escape(err.Error()))
 	}
-	template, err := env.readSource(src)
+	var template []byte
+	if folder {
+		template, err = folderProfile(cfg.Home, src)
+		if err != nil {
+			return failf(env.stderr, "%s", summary.Escape(err.Error()))
+		}
+	} else {
+		template, err = env.readSource(src)
+	}
 	if err != nil {
 		return failf(env.stderr, "cannot read %s: %s; %s not created", summary.Escape(src), summary.Escape(err.Error()), summary.Escape(orig.Path))
 	}
@@ -41,4 +58,34 @@ func importWith(cfg editConfig, src string, env editEnv) int {
 	defer stop()
 	s.imported = true
 	return s.edit(text)
+}
+
+// isFolder tells whether src is a folder. A source with "://" is a URL, and a
+// name that ends in .yaml.tmpl is always a template.
+func isFolder(src string) bool {
+	if strings.Contains(src, "://") || strings.HasSuffix(src, ".yaml.tmpl") {
+		return false
+	}
+	info, err := os.Stat(src)
+	return err == nil && info.IsDir()
+}
+
+// folderProfile returns the text of the profile of the folder dir. The file
+// checks are the checks of a run. A folder without a profile is an error.
+func folderProfile(home, dir string) ([]byte, error) {
+	abs, err := filepath.Abs(dir)
+	if err == nil {
+		abs, err = filepath.EvalSymlinks(abs)
+	}
+	if err != nil {
+		return nil, err
+	}
+	orig, err := profile.ReadForEdit(home, abs)
+	if err != nil {
+		return nil, err
+	}
+	if !orig.Exists {
+		return nil, fmt.Errorf("%s has no masen profile; --import needs a folder that has one", abs)
+	}
+	return orig.Data, nil
 }
