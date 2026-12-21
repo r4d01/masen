@@ -23,7 +23,7 @@ The README is about 700 lines, and a new user has to dig through repeated explan
 Tasks 01–04 add `manual/` pages from the current README and leave README.md unchanged; 05 rewrites it.
 
 ### 01-profiles-mounts-ports
-- **Status:** to do
+- **Status:** done
 - **Goal:** `manual/profiles.md`, `manual/mounts.md` (with devices) and `manual/ports.md`, with the review's corrections: schema with `ports`, empty profiles accepted, `env` holds names but entrypoint arguments can hold literal values (keep secrets out), `"~": ro` with its warning, literal `$HOME` not expanded, overlay version check vs `--bind-data` for files, the three port forms and uniqueness.
 - **Touches:** manual/profiles.md, manual/mounts.md, manual/ports.md, internal/summary/summary_test.go
 - **Depends on:** none
