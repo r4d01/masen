@@ -806,8 +806,8 @@ func TestEditOversizedKeepsWholeDraft(t *testing.T) {
 	wantKeptDraft(t, f, msg, strings.Repeat("#", 1100000))
 }
 
-// wantKeptDraft checks that one editing folder is left, that msg names its
-// file and that the file holds want.
+// wantKeptDraft checks that one editing folder stays, that msg gives the path
+// of its file and that the file holds want.
 func wantKeptDraft(t *testing.T, f *editFixture, msg, want string) {
 	t.Helper()
 	dirs := f.tmpEntries()

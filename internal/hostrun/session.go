@@ -135,8 +135,8 @@ func (s *session) edit(initial []byte) int {
 	return code
 }
 
-// runEditor runs the editor on the copy and waits for it. It returns 0 when
-// the editor succeeded, otherwise masen's exit code.
+// runEditor runs the editor on the copy and waits for it. It returns 0 if the
+// editor succeeds. If not, it returns the exit code of masen.
 func (s *session) runEditor(copyPath string) int {
 	if sig, ok := s.pending(); ok {
 		return s.abort(sig)
@@ -169,10 +169,10 @@ func (s *session) runEditor(copyPath string) int {
 	return 0
 }
 
-// save writes the text to the profile, valid or not, and then reports the
-// first error the next run would report, with exit code 125. It is never interrupted once started. kept reports
-// that the editing copy must stay, because it holds the only copy of the
-// user's text.
+// save writes the text to the profile, valid or not. Then it reports the
+// first error that the next run reports, with exit code 125. A signal does
+// not stop it after it starts. kept is true when the editing copy must stay,
+// because it holds the only copy of the text of the user.
 func (s *session) save(data []byte, copyPath string) (code int, kept bool) {
 	if sig, ok := s.pending(); ok {
 		return s.abort(sig), false
@@ -291,8 +291,8 @@ func writeCopy(path string, data []byte) error {
 }
 
 // readCopy reads the edited copy by path: editors often replace the file, so
-// an earlier descriptor could be stale. It reads one byte more than the size
-// limit, so CheckSize can detect an oversized draft.
+// an earlier descriptor could be old. It reads one byte more than the size
+// limit, so CheckSize can find a draft that is too large.
 func readCopy(path string) ([]byte, error) {
 	f, err := os.OpenFile(path, os.O_RDONLY|unix.O_NOFOLLOW|unix.O_NONBLOCK|unix.O_CLOEXEC, 0)
 	if err != nil {
@@ -306,8 +306,8 @@ func readCopy(path string) ([]byte, error) {
 	return io.ReadAll(io.LimitReader(f, 1<<20+1))
 }
 
-// readLine reads only the answer to the unchanged-import prompt: up to a
-// newline, one byte at a time, so no later input is consumed.
+// readLine reads only the answer to the prompt for an unchanged import. It
+// reads one byte at a time up to a newline, so it does not take later input.
 func readLine(r io.Reader) string {
 	var line []byte
 	b := make([]byte, 1)

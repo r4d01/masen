@@ -46,9 +46,9 @@ func readForEdit(home, physicalCwd string, uid int) (Original, error) {
 // (existing profile) or link (new profile). A new profile has mode 0600; an
 // existing one keeps its permission bits.
 //
-// Rename can overwrite a change made after the last comparison, which
+// Rename can overwrite a change that is made after the last comparison. This
 // includes the time to write and sync the temporary file. For a new profile,
-// Link detects a competing creation and returns a *Conflict.
+// Link finds a profile that another program creates and returns a *Conflict.
 //
 // If it fails before publishing, nothing is left behind. If opening or syncing
 // the folder fails after publishing, the new profile is in place and Save

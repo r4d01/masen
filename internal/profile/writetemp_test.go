@@ -9,8 +9,8 @@ import (
 	"testing"
 )
 
-// A failed write leaves no partial file in the folder. The write limit is set
-// in a child process only.
+// A failed write leaves no partial file in the folder. Only a child process
+// sets the write limit.
 func TestWriteTempFailureLeavesNothing(t *testing.T) {
 	if dir := os.Getenv("MASEN_WRITETEMP_DIR"); dir != "" {
 		signal.Ignore(syscall.SIGXFSZ)
