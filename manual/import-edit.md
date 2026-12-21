@@ -108,7 +108,7 @@ masen: editor exited with status 1; /home/you/.config/masen/project-0123456789ab
 
 If you did not change the text, nothing is written and the exit code is 0 (the `no changes` line shown above).
 
-**Checks on save.** The text is saved as you typed it, valid or not. Right after the save masen runs the checks the next run starts with: the project file format, `~user` paths, mount paths masen refuses, a repeated YAML key, two mount entries for the same path with different modes (once `~` and relative paths are expanded; entries with the same mode merge), `env` names masen sets itself, and the overlap of the working directory or an `rw` mount with the config directory. The checks that depend on the host (missing paths, symlinks, sockets, devices, executables) are left to the run.
+**Checks on save.** The text is saved as you typed it, valid or not. Right after the save masen runs the checks the next run starts with. It checks the top level, each profile alone and each entrypoint, in this order (see [Profiles](profiles.md#what-a-run-gets)). The checks are: the project file format, `~user` paths, mount paths masen refuses, a repeated YAML key, two mount entries for the same path with different modes (once `~` and relative paths are expanded; entries with the same mode merge), `env` names masen sets itself, and the overlap of the working directory or an `rw` mount with the config directory. The checks that depend on the host (missing paths, symlinks, sockets, devices, executables) are left to the run.
 
 If the text fails a check, masen prints the first error, ending in `; saved`, and exits 125. The project file holds your text, and the next run prints the same error without `; saved`:
 

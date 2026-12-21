@@ -105,11 +105,25 @@ The top level always applies. An entrypoint adds the profiles of its `use` list,
 
 If two sources give the same entry, the entries merge and the first source keeps it. Two mounts for the same path with different modes, or two ports with the same host port and different values, are an error that names both sources. The summary shows the source of each mount, port, allowed host and `env` name: `top level`, `profile NAME` or `command line`.
 
-masen prepares the top level and every entrypoint when you run it, and when `--edit` or `--import` saves. So a conflict in any entrypoint is an error at once. The error of an entrypoint starts with its name:
+masen checks the project file when you run it, and when `--edit` or `--import` saves. The checks run in this order. The first error stops masen.
+
+1. The top level.
+2. Each profile, alone. An invalid value in a profile is an error also when no entrypoint uses the profile. The error starts with the name of the profile.
+3. Each entrypoint, with the top level and the profiles of its `use` list.
+
+A profile has the same value rules as the top level. For example, `env: [HOME]`, a wrong port, an `allow` entry that is not a host name, a mount that masen refuses, and an `rw` mount of `~/.config` are errors:
+
+```
+masen: /home/you/.config/masen/project-0123456789abcdef0123456789abcdef.yaml: profile spare: env name "HOME" is set by masen itself and can't be listed in the project file
+```
+
+Two profiles can give the same path different modes. This is an error only of an entrypoint that uses both. The error of that entrypoint starts with its name and names both sources:
 
 ```
 masen: entrypoint build: mount "x" (top level, ro) and "x" (profile git, rw) both resolve to /home/you/src/myproject/x with different modes; use one mode
 ```
+
+Two entries of one profile that give the same path different modes are an error of that profile, also if no entrypoint uses it. masen checks that a host path exists only for the run or the preview that uses it.
 
 ## Required permissions
 

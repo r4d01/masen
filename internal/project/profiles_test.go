@@ -51,7 +51,7 @@ func TestParseProfileErrors(t *testing.T) {
 		{"duplicate field", "profiles:\n  - name: a\n    name: b\n", `line 3: profile field "name" is given twice`},
 		{"use in profile", "profiles:\n  - name: a\n    use: [b]\n", "line 3: a profile cannot have use"},
 		{"unknown field", "profiles:\n  - name: a\n    x: 1\n", `line 3: field "x" not allowed in a profile`},
-		{"bad mode", "profiles:\n  - name: a\n    mounts:\n      /x: bad\n", `profile "a": mounts: "/x"`},
+		{"bad mode", "profiles:\n  - name: a\n    mounts:\n      /x: bad\n", `profile a: mounts: "/x": unknown mount mode "bad" (use hide, ro, overlay, rw or dev)`},
 		{"bad mounts", "profiles:\n  - name: a\n    mounts: [x]\n", "line 3: mounts must be a mapping"},
 		{"bad env", "profiles:\n  - name: a\n    env: x\n", "line 3"},
 		{"bad variable", "profiles:\n  - name: a\n    mounts:\n      ${masen.Foo}: ro\n", "line 4: unknown variable"},

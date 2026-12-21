@@ -721,6 +721,22 @@ func TestEditRelativeAndAbsoluteDuplicate(t *testing.T) {
 	}
 }
 
+// An invalid value in a profile is reported on save, with the name of the
+// profile and also if no entrypoint uses it.
+func TestEditReportsInvalidProfile(t *testing.T) {
+	for _, use := range []string{"", "    use: [spare]\n"} {
+		f := newProjectFixture(t)
+		f.use(f.editor(`printf '%s' "$BAD" > "$f"`))
+		t.Setenv("BAD", "profiles:\n  - name: spare\n    env: [HOME]\nentrypoints:\n  - name: go\n    command: ['true']\n"+use)
+		code, msg := f.simple("")
+		wantCode(t, code, 125, msg)
+		want := "masen: " + f.projectPath + ": profile spare: env name \"HOME\" is set by masen itself and can't be listed in the project file; saved\n"
+		if msg != want {
+			t.Errorf("use %q: stderr = %q, want %q", use, msg, want)
+		}
+	}
+}
+
 // An rw entry that contains the config directory is saved and reported.
 func TestEditRWOverlapsProjectDir(t *testing.T) {
 	f := newProjectFixture(t)
