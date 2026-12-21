@@ -36,7 +36,7 @@ masen finds an invalid value in a profile only when an entrypoint uses the profi
   - The package comment of `project` starts with `Package project locates, checks`.
 
 ### 02-simplify-loading
-- **Status:** to do
+- **Status:** done
 - **Goal:** Remove repeated work and copies in the code that loads and imports a project file. The behavior does not change.
 - **Touches:** internal/project/load.go, internal/project/profiles.go, internal/project/variables.go, internal/project/project_test.go, internal/project/variables_test.go, internal/hostrun/hostrun.go, internal/hostrun/session.go, internal/hostrun/import.go, internal/hostrun/import_integration_test.go
 - **Depends on:** 01-check-profiles

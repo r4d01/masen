@@ -520,3 +520,47 @@ func TestImportUnreadableCopyIsKept(t *testing.T) {
 	wantIn(t, msg, "masen: cannot read the editing copy: open "+draft+": permission denied; not saved, your text is in "+draft+"\n")
 	wantKeptDraft(t, f, msg, "allow: [new.example]\n")
 }
+
+// A source that is not a directory and not a template gets the template
+// message of the source check. A path that os.Stat cannot read is not a missing
+// path, so it gets the same message and not the missing-directory message.
+func TestImportSourceRefusals(t *testing.T) {
+	dir := t.TempDir()
+	plain := filepath.Join(dir, "notes.txt")
+	if err := os.WriteFile(plain, []byte("x"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	locked := filepath.Join(dir, "locked")
+	if err := os.Mkdir(locked, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	hidden := filepath.Join(locked, "d")
+	if err := os.Chmod(locked, 0); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { os.Chmod(locked, 0o700) })
+	tests := []struct{ name, src, want string }{
+		{"local file", plain, plain + " is not a project file template: --import takes a .yaml.tmpl file"},
+		{"http URL", "http://example.com/a.yaml.tmpl", "--import takes a local file or an https:// URL, not http://example.com/a.yaml.tmpl"},
+		{"https URL, not a template", "https://example.com/a.txt", "https://example.com/a.txt is not a project file template: --import takes a .yaml.tmpl file"},
+		{"unreadable path", hidden, hidden + " is not a project file template: --import takes a .yaml.tmpl file"},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			if tt.name == "unreadable path" {
+				if _, err := os.Stat(hidden); !errors.Is(err, os.ErrPermission) {
+					t.Skip("os.Stat can read the path (running as root?)")
+				}
+			}
+			f := newEditFixture(t)
+			f.importSrc = tt.src
+			f.use(f.editor(`:`))
+			code, msg := f.simple("")
+			wantCode(t, code, 125, msg)
+			if want := "masen: " + tt.want + "\n"; msg != want {
+				t.Errorf("stderr = %q, want %q", msg, want)
+			}
+			f.wantNoProject()
+		})
+	}
+}

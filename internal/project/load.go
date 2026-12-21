@@ -42,7 +42,7 @@ func load(home, physicalCwd string, uid int, host Host) (Result, error) {
 	if !c.exists {
 		return res, nil
 	}
-	p, err := Parse(c.data, host.variables(physicalCwd))
+	p, err := Parse(c.data, host.Variables(physicalCwd))
 	if err != nil {
 		return res, fmt.Errorf("%s: %w", path, err)
 	}
@@ -155,7 +155,8 @@ type Host struct {
 	WaylandDisplay string
 }
 
-func (h Host) variables(physicalCwd string) Variables {
+// Variables returns the values of the variables for the working directory physicalCwd.
+func (h Host) Variables(physicalCwd string) Variables {
 	return Variables{WorkingDir: physicalCwd, UserID: h.UserID, WaylandDisplay: h.WaylandDisplay}
 }
 
@@ -171,11 +172,20 @@ func Parse(data []byte, vars Variables) (File, error) {
 	if err != nil {
 		return File{}, err
 	}
-	if err := p.checkUse(data); err != nil {
+	// An empty file and a file with only comments have no document node, and
+	// nothing to check.
+	var doc yaml.Node
+	if err := yaml.Unmarshal(data, &doc); err != nil {
 		return File{}, err
 	}
-	if err := expandProject(&p, data, vars); err != nil {
-		return File{}, err
+	if len(doc.Content) > 0 {
+		root := doc.Content[0]
+		if err := p.checkUse(root); err != nil {
+			return File{}, err
+		}
+		if err := expandProject(&p, root, vars); err != nil {
+			return File{}, err
+		}
 	}
 	if err := p.validate(); err != nil {
 		return File{}, err

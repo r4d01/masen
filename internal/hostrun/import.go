@@ -25,11 +25,14 @@ func importProject(cfg editConfig, src string) int {
 // If the source is a directory, the text is the text of its project file. It reads
 // the project file with the checks of a run.
 func importWith(cfg editConfig, src string, env editEnv) int {
-	directory := isDir(src)
+	directory, err := dirSource(src)
+	if errors.Is(err, os.ErrNotExist) {
+		// The name can be a directory that the user mistyped.
+		return failf(env.stderr, "%s does not exist; --import needs a .yaml.tmpl template file, an https:// URL or a directory that has a project file", summary.Escape(src))
+	}
+	// Another stat error (for example, permission denied) is not handled here:
+	// the source is then not a directory, and source.Check reports it.
 	if !directory {
-		if missingDir(src) {
-			return failf(env.stderr, "%s does not exist; --import needs a .yaml.tmpl template file, an https:// URL or a directory that has a project file", summary.Escape(src))
-		}
 		if err := source.Check(src); err != nil {
 			return failf(env.stderr, "%s", summary.Escape(err.Error()))
 		}
@@ -66,25 +69,18 @@ func importWith(cfg editConfig, src string, env editEnv) int {
 	return s.edit(text)
 }
 
-// isDir tells whether src is a directory. A source with "://" is a URL. A
-// name that ends in .yaml.tmpl is always a template.
-func isDir(src string) bool {
+// dirSource tells whether src is a directory. A source with "://" is a URL, and
+// a name that ends in .yaml.tmpl is always a template, so neither is a
+// directory. The error is the error of os.Stat.
+func dirSource(src string) (bool, error) {
 	if strings.Contains(src, "://") || strings.HasSuffix(src, ".yaml.tmpl") {
-		return false
+		return false, nil
 	}
 	info, err := os.Stat(src)
-	return err == nil && info.IsDir()
-}
-
-// missingDir tells whether src is a local name that does not exist and
-// is not a template name. Such a name can be a directory that the user
-// mistyped.
-func missingDir(src string) bool {
-	if strings.Contains(src, "://") || strings.HasSuffix(src, ".yaml.tmpl") {
-		return false
+	if err != nil {
+		return false, err
 	}
-	_, err := os.Stat(src)
-	return errors.Is(err, os.ErrNotExist)
+	return info.IsDir(), nil
 }
 
 // dirProject returns the text of the project file of the directory dir. The file
