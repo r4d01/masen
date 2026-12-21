@@ -2,17 +2,20 @@
 
 A program in the sandbox has only its own loopback, so a dev server it starts cannot be reached from the host. An exposed port is opened on the host by masen, and every connection to it is passed into the sandbox, to the program listening there. Set ports in the profile with `ports:` or for one run with `--port`; both can be used together.
 
+If the server listens on port 3000 in the sandbox, add this entry to the profile. It opens host port 8080:
+
 ```yaml
 ports:
-  - "3000"
   - "8080:3000"
 ```
+
+To open host port 3000 as well for one run, use this command:
 
 ```sh
 masen --port 3000 npm run dev
 ```
 
-Then open `http://localhost:3000` in the host browser.
+When both host ports are free, `http://localhost:8080` and `http://localhost:3000` reach the same server.
 
 Risk: anything that can reach the host port can talk to the program in the sandbox. On the default address `127.0.0.1` that is every program of every user on your machine.
 
@@ -34,7 +37,7 @@ Risk: an address that is not loopback, such as `0.0.0.0`, opens the program to e
 - Only TCP is exposed.
 - Quote every entry in YAML. An unquoted `[::1]:8080:3000` starts a YAML list, and an unquoted `8080:3000` can be read as a number in some YAML versions.
 - The program must listen on the sandbox's `127.0.0.1`, `::1` or all addresses, on a port from 1024 up. masen tries `127.0.0.1` first, then `::1`. Ports below 1024 and port 3128 (masen's own relay) cannot be exposed.
-- Two entries cannot use the same host address and port, from the profile, from `--port` or both.
+- Each host port can occur only once, in the profile and in `--port` together, also when the addresses are different.
 - The ports are opened before the summary and closed when masen exits. They are fixed at start: a port the program opens later is not exposed.
 - At most 256 connections are open at once, over all ports. A connection over the cap is closed at once and counted; after the run it is listed as `- exposed ports  inbound connection dropped (over 256 open at once)`, with the count.
 - A connection to a port where the program does not listen is closed at once.

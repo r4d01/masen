@@ -12,7 +12,7 @@
 
 `masen --help` prints the usage to stdout and exits 0.
 
-`masen --edit` exits 0 after a save and when there are no changes, and 125 for everything else. `masen --import` exits 0 after a save and when you decline to keep an unchanged template, and 125 for everything else. See [import-edit.md](import-edit.md).
+`--edit` and `--import` can return 125 also after they write the profile. See [editing outcomes](import-edit.md#exit-codes) to find your text.
 
 ## 125 is not proof of a masen failure
 

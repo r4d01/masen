@@ -130,3 +130,11 @@ func preparePorts(ports []string) error {
 	_, err := Prepare(nil, ports, nil, nil, "/home/u", "/home/u/proj")
 	return err
 }
+
+// A profile entry 8080:3000 and the command line entry 3000 use different host ports.
+func TestPortsProfileAndFlagCombine(t *testing.T) {
+	ports, err := appendPorts([]Port{{Entry: "8080:3000", HostPort: 8080, SandboxPort: 3000, Origin: OriginProfile}}, []string{"3000"}, OriginCLI)
+	if err != nil || len(ports) != 2 || ports[1].HostPort != 3000 {
+		t.Fatalf("ports = %+v, error = %v", ports, err)
+	}
+}
