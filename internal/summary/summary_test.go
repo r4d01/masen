@@ -406,6 +406,7 @@ func TestPrintPlan(t *testing.T) {
 	want := `Entrypoints:
   build  top level only
   te\x1bst  uses a, b
+To preview an entrypoint, run masen --inspect --entrypoint NAME
 No ports opened. No program started.
 `
 	if b.String() != want {
@@ -430,5 +431,21 @@ func TestPrintProfileSource(t *testing.T) {
 		if !strings.Contains(b.String(), want) {
 			t.Errorf("missing %q in:\n%s", want, b.String())
 		}
+	}
+}
+
+func TestPrintPlanOneEntrypointNamesIt(t *testing.T) {
+	var b bytes.Buffer
+	PrintPlan(&b, []PlanEntry{{Name: "te\x1bst"}}, false)
+	if want := "To preview an entrypoint, run masen --inspect --entrypoint te\\x1bst\n"; !strings.Contains(b.String(), want) {
+		t.Errorf("got:\n%s", b.String())
+	}
+}
+
+func TestPrintPreviewLabel(t *testing.T) {
+	var b bytes.Buffer
+	PrintPreviewLabel(&b)
+	if b.String() != "Preview for masen PROGRAM (top level only).\n" {
+		t.Errorf("got %q", b.String())
 	}
 }

@@ -31,7 +31,7 @@ An external review found a loss of data: `--edit` and `--import` delete an unrea
   - The manual names this case in the exit code table and in the list of cases where the editing directory stays.
 
 ### 02-inspect-scope
-- **Status:** to do
+- **Status:** done
 - **Goal:** Say which command `--inspect` previews and how to preview an entrypoint. Tell the user how to see all names when a list is truncated.
 - **Touches:** internal/hostrun/hostrun.go, internal/hostrun/flags.go, internal/hostrun/hostrun_test.go, internal/summary/, e2e/inspect_test.go, e2e/profiles_test.go, README.md, manual/usage.md, manual/entrypoints.md
 - **Depends on:** none

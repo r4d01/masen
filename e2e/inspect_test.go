@@ -29,7 +29,7 @@ func TestInspect(t *testing.T) {
 	if r.Code != 0 {
 		t.Fatalf("exit %d\nstderr: %s", r.Code, r.Stderr)
 	}
-	for _, want := range []string{"  run01  top level only\n", "  run24  top level only\n", fmt.Sprintf("127.0.0.1:%d -> sandbox 3000", port), "No ports opened. No program started.", "Working directory rw  " + e.WorkDir + "  project file loaded\n"} {
+	for _, want := range []string{"Preview for masen PROGRAM (top level only).\n", "To preview an entrypoint, run masen --inspect --entrypoint NAME\n", "  run01  top level only\n", "  run24  top level only\n", fmt.Sprintf("127.0.0.1:%d -> sandbox 3000", port), "No ports opened. No program started.", "Working directory rw  " + e.WorkDir + "  project file loaded\n"} {
 		if !strings.Contains(r.Stderr, want) {
 			t.Errorf("stderr lacks %q:\n%s", want, r.Stderr)
 		}
@@ -43,7 +43,7 @@ func TestInspectNoMarkerAndRefusals(t *testing.T) {
 	e := newEnv(t)
 	marker := filepath.Join(e.WorkDir, "marker")
 	e.writeProject(t, "entrypoints:\n  - name: only\n    command: [touch, "+marker+"]\n")
-	if r := run(t, e, "--inspect", "--mount", "..:ro"); r.Code != 0 || !strings.Contains(r.Stderr, "  only  top level only") {
+	if r := run(t, e, "--inspect", "--mount", "..:ro"); r.Code != 0 || !strings.Contains(r.Stderr, "  only  top level only") || !strings.Contains(r.Stderr, "To preview an entrypoint, run masen --inspect --entrypoint only\n") {
 		t.Fatalf("exit %d\nstderr: %s", r.Code, r.Stderr)
 	}
 	if _, err := os.Stat(marker); err == nil {
