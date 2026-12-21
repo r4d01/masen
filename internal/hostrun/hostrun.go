@@ -12,6 +12,7 @@ import (
 	"path/filepath"
 	"strings"
 	"syscall"
+	"time"
 
 	"golang.org/x/term"
 
@@ -72,17 +73,20 @@ func Main(args []string) int {
 
 // endBySignal gives sig its default action and sends it to this process, so
 // that the parent sees masen end by that signal. It does not return when the
-// signal ends the process. SIGQUIT is not sent: the Go runtime would answer
-// it with a stack dump and exit code 2, so it returns and masen exits 131.
+// signal ends the process. It returns at once for SIGQUIT (the Go runtime
+// would answer it with a stack dump and exit code 2), for a signal that is
+// ignored and for a signal that cannot be sent. It returns after one second
+// when the signal does not end the process. The caller then exits 128+N.
 func endBySignal(sig os.Signal) {
-	if sig == syscall.SIGQUIT {
+	s, ok := sig.(syscall.Signal)
+	if !ok || s == syscall.SIGQUIT {
 		return
 	}
-	signal.Reset(sig)
-	if s, ok := sig.(syscall.Signal); ok {
-		syscall.Kill(os.Getpid(), s)
+	signal.Reset(s)
+	if signal.Ignored(s) || syscall.Kill(os.Getpid(), s) != nil {
+		return
 	}
-	select {} // the signal is on its way; do not exit with another code
+	time.Sleep(time.Second) // the signal is on its way
 }
 
 // failf prints a masen error line and returns the exit code 125. Callers

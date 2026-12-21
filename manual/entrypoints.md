@@ -59,7 +59,7 @@ When the rows and the footer are taller than the screen, the menu is not shown:
 masen: the entrypoint menu doesn't fit the terminal; use --entrypoint NAME or give a program
 ```
 
-`SIGINT`, `SIGTERM`, `SIGHUP` or `SIGQUIT` sent to masen while the menu is shown clear it, restore the terminal and end masen by that signal (`SIGQUIT`: exit code 131).
+`SIGINT`, `SIGTERM`, `SIGHUP` or `SIGQUIT` sent to masen while the menu is shown clear it, restore the terminal and end masen by that signal. If a launcher ignored the signal, masen cannot end by it and the exit code is 128 plus the signal number. `SIGQUIT` always gives exit code 131.
 
 The menu needs stdin and stderr to be terminals. Otherwise:
 
