@@ -48,7 +48,7 @@ masen finds an invalid value in a profile only when an entrypoint uses the profi
   - One function with one `os.Stat` replaces `isDir` and `missingDir`. Tests cover a directory, a missing path, a URL, a template and a local file that is not a template, with the current messages.
 
 ### 03-env-and-starter
-- **Status:** to do
+- **Status:** done
 - **Goal:** Remove an error that cannot occur, correct a test name, and test that the starter entrypoints keep their credentials apart.
 - **Touches:** internal/spec/env.go, internal/spec/build.go, internal/spec/env_test.go, cmd/masen/main_test.go, e2e/import_test.go
 - **Depends on:** none
