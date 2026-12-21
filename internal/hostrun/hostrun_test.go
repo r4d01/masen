@@ -1158,9 +1158,6 @@ func TestInspectLabelAndNextCommand(t *testing.T) {
 
 func TestInspectOneEntrypointNamesItAndKeepsGrantsApart(t *testing.T) {
 	e := newEnv(t)
-	if err := os.Mkdir(filepath.Join(e.proj, "extra"), 0o755); err != nil {
-		t.Fatal(err)
-	}
 	e.project(t, "profiles:\n  - name: wide\n    env: [WIDE_VAR]\n    allow: [wide.example.com]\nentrypoints:\n  - name: only\n    use: [wide]\n    command: [echo, secret-arg]\n")
 	if c := e.main("--inspect"); c != 0 {
 		t.Fatalf("exit = %d; stderr:\n%s", c, e.errb)
@@ -1204,15 +1201,13 @@ func TestInspectHelpAndManualQuoteTheLines(t *testing.T) {
 	if !strings.Contains(e.out.String()+e.errb.String(), "Without it, show what masen PROGRAM") {
 		t.Errorf("help lacks the scope of --inspect:\n%s%s", e.out, e.errb)
 	}
-	for _, f := range []string{"../../manual/usage.md"} {
-		page, err := os.ReadFile(f)
-		if err != nil {
-			t.Fatal(err)
-		}
-		for _, want := range []string{strings.TrimSuffix(previewLabel, "\n"), "To preview an entrypoint, run masen --inspect --entrypoint NAME"} {
-			if !strings.Contains(string(page), want) {
-				t.Errorf("%s does not quote %q", f, want)
-			}
+	page, err := os.ReadFile("../../manual/usage.md")
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, want := range []string{strings.TrimSuffix(previewLabel, "\n"), "To preview an entrypoint, run masen --inspect --entrypoint NAME"} {
+		if !strings.Contains(string(page), want) {
+			t.Errorf("manual/usage.md does not quote %q", want)
 		}
 	}
 }
