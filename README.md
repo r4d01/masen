@@ -19,6 +19,7 @@ The current folder is read-write, `.git` included. The program can read, change 
 - Network only through a proxy to allowed hosts, with refused requests listed after the run.
 - Exposed ports with `--port` or `ports:`.
 - A warning and a summary of everything the sandbox can reach, before every run.
+- A quick start here and a user manual in `manual/`, one page per topic.
 
 ## Install
 
