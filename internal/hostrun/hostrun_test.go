@@ -688,7 +688,7 @@ func TestEntrypointMenuRefusalListsTenNames(t *testing.T) {
 	if !strings.Contains(e.errb.String(), want) {
 		t.Errorf("stderr lacks %q:\n%s", want, e.errb.String())
 	}
-}	page, err := os.ReadFile("../../manual/entrypoints.md")
+	page, err := os.ReadFile("../../manual/entrypoints.md")
 	if err != nil {
 		t.Fatal(err)
 	}
