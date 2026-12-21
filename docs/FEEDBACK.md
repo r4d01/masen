@@ -1,10 +1,47 @@
-# masen feedback V2
+# masen review and change plan
 
-Review of `89f9bac` · 2026-12-21 · Companion to [the reassessment](FEEFBACK.md).
+Review of `89f9bac` · 2026-12-21 · Compared with the first review of `db9765f` (`git show 130cf7e:docs/FEEFBACK.md`).
 
-**Fix draft recovery first.** A failed save can discard a finished edit. The examples below are proposals. Source line numbers refer to the reviewed revision.
+**Fix draft recovery first.** A failed save can discard a finished edit. The quick start and everyday launches work well. Recovery and scripting need the most attention. The main remaining simplification is to stop parsing the same profile several times per run.
 
-The quick start and everyday launches work well. Recovery and scripting need the most attention. Preserve the current editing policy. A completed save can contain invalid text. In that case masen reports the first error with exit 125, and `--edit` can repair it. Update tests and manual examples together whenever a message changes.
+The code examples below are proposals. Source line numbers refer to the reviewed revision. Update examples, manual quotes and message assertions in the same patch as any change to user-visible behavior.
+
+## Who decides what
+
+| Section | Kind | Route to |
+|---|---|---|
+| A, B, C, D, F | Bug fixes, error messages, documentation, cleanup within current behavior | Planner |
+| E | Internal refactoring, E2 is a design sketch | Planner, with the architect if component boundaries change |
+| G1–G3 | Visible changes to the summary, menu and help output | Product manager to confirm, then planner |
+| G4 | New `--inspect` option, optional | Product manager decides |
+
+Keep the current policy of **saving invalid text and reporting exit 125**. This follows the project's [architecture](ARCHITECTURE.md) and tests. Launch refuses the profile until repaired, and `--edit` can repair it. Missing tools and mount sources can still be resolved later.
+
+## Usability at this revision
+
+| Workflow | Assessment | What a user experiences |
+|---|---|---|
+| First run | Good | The README went from 683 to 138 lines. Both smoke tests work without a profile. The minimal template runs without agent credentials. |
+| Daily use | Good | Named launches, menu controls, available names on mistakes and the selected name in the summary make the next step clear. See B for one hang. |
+| Editing and recovery | Mixed | Invalid text can be repaired with `--edit`. A failed disk write can discard the user's only complete draft. |
+| Scripts | Mixed | Stdout stays clean for piped commands. Exit 125 has several meanings and the promised error prefix can appear mid-line. |
+
+These are judgments from code review and hands-on CLI checks. There was no user study.
+
+## What changed since the first review
+
+| Original task | Result at this revision |
+|---|---|
+| 1. Terminal | Fixed the original split-arrow and terminal restoration cases. Added a footer, size checks and signal tests. |
+| 2. Save checks | Project-relative duplicates and profile-folder overlap are detected. Import refuses an overlapping project before reading the template. The save policy changed intentionally, as described above. |
+| 3. Commands and ports | Rechecked empty executables, NUL, malformed brackets and `::3000`. All report errors. An empty later argument still works. |
+| 4. First use | Minimal and advanced templates are separate. Missing profiles, empty lists and unknown names get distinct guidance. Mount hints identify the source. |
+| 5. Rule ownership | `spec` owns the value rules. The two old allowlist disagreements, `a..b` and `a:080`, are rejected consistently. See E for repeated calls. |
+| 6. Dead code | All five targets addressed, including the test-only filesystem, provenance and unused wrapper. |
+| 7. Bookkeeping | Simpler flags, grouped mount metadata, distinct writable sources and deferred relay cleanup are in place. |
+| 8. Saving | Checked reads are shared. Writing, publishing and syncing are separate. A sync failure reports that the profile is in place. See A. |
+| 9. Documentation | Short README, 11 manual pages and tests of YAML examples. See D for instructions that still fail in practice. |
+| 10. Tests and comments | Original stale comments, developer-home dependency, fixed test ports, descriptor cleanup and build defaults addressed. See F for smaller follow-ups. |
 
 ## Suggested order
 
@@ -266,6 +303,8 @@ masen --import ~/opt/masen-src/templates/starter.yaml.tmpl
 
 ## E. Reduce repeated profile validation
 
+Production Go in `cmd` and `internal` grew by 139 lines including comments since the first review. [menu.go](../internal/menu/menu.go) accounts for 166 added lines net; the rest shrank by 27. Keep the terminal handling. Concentrate further simplification on how a profile becomes a launch configuration: a future rule change currently has to account for three parsing stages.
+
 ### E1. Remove the mount conversion first
 
 [profile](../internal/profile/profile.go#L17) already imports `spec`. Keep `Mounts` as a named slice so it can still implement `UnmarshalYAML`. Delete the two-field `profile.Mount` struct. These are separate edits in the same file.
@@ -343,6 +382,8 @@ if _, err := spec.ResolveMounts(p.Mounts, nil, testHome, folder); err != nil {
 Pass the loop folder in `TestStarterTemplateImports` and `starterFolders[0]` in the remaining starter calls, including [the commented ports block](../internal/profile/starter_template_test.go#L166). Use `"/home/you/src/myproject"` for the minimal and manual examples. When E2 lands, replace both checks with the shared preparation call. Test `mounts: {x: ro, ./x: rw}` and `mounts: {/proc: ro}` as refusals. Keep published recipes independent of installed programs.
 
 ## F. Remove obsolete control flow, comments and test waits
+
+There are no further clear candidates for deleting entire production functions. Keep methods called through Go interfaces, including `editFlag.IsBoolFlag` and `SyncError.Unwrap`.
 
 ### F1. Reduce editor state and handle large imports explicitly
 
@@ -564,14 +605,31 @@ This is proposed output, shortened here. Reuse the normal profile checks, mount 
 
 **Check** two profiles, one with an occupied host port and 24 names, the other with a single entrypoint that would create a marker file. Inspection must leave the port alone, show all 24 names in the large profile, and never create the marker in the single-entrypoint case.
 
-## Verification of the examples
+## Verification
 
-I checked the proposed edits in A–F in a disposable copy of `89f9bac` on Linux arm64 with Go 1.27.5. The repository implementation is unchanged. E2 is a design sketch. For G, I tested the existing CLI. The proposed changes in G have not been implemented.
+### Baseline at `89f9bac`
+
+Linux arm64, Go 1.27.5, bubblewrap 0.12.0. Formatting, all three vet modes, static Linux arm64 and amd64 builds, and the following tests passed.
+
+```sh
+go test -count=1 ./...
+go test -count=1 -tags integration ./internal/...
+go test -count=1 -tags e2e -v ./e2e/...
+go test -count=20 ./internal/menu
+```
+
+The end-to-end suite ran with real bubblewrap. 66 top-level tests passed. Two `TestRefOwnership` subtests skipped because the account could not change file or folder ownership.
+
+In temporary homes and projects the reviewer ran `masen true`, `masen --mount .:ro ls`, minimal import, plain and named `hello`, unchanged edit, repair of invalid text and a child returning 125. On a pseudo-terminal both split arrow encodings selected the second entry and normal signal handling restored the terminal. Race detection, vulnerability scanning, desktop sessions and third-party agent compatibility were outside this review.
+
+### Proposed examples
+
+The reviewer checked the proposed edits in A–F in a disposable copy of `89f9bac` on Linux arm64 with Go 1.27.5. The repository implementation is unchanged. E2 is a design sketch. For G, only the existing CLI was tested. The proposed changes in G have not been implemented.
 
 - The four packages below passed with the integration tag. Vet passed for the same packages. The menu suite passed 20 consecutive runs.
 - A forced partial write left the original intact, retained all 728 draft bytes and left no partial config file. The editor also saved an intentionally empty replacement and retained an oversized expanded import in full.
 - On a pseudo-terminal, inherited ignored HUP and INT exited 129 and 130. Default HUP, INT and TERM ended by signal. QUIT exited 131. Each restored the terminal.
-- I compared diagnostics for a malformed port, unknown YAML fields and reserved `HOME`. I also checked the port combination, recipe expansion with a different UID and display, and rejection of duplicate and refused example paths.
+- Diagnostics were compared for a malformed port, unknown YAML fields and reserved `HOME`, along with the port combination, recipe expansion with a different UID and display, and rejection of duplicate and refused example paths.
 
 ```sh
 go test -count=1 -tags integration ./internal/profile ./internal/spec ./internal/menu ./internal/hostrun
@@ -579,7 +637,7 @@ go vet -tags integration ./internal/profile ./internal/spec ./internal/menu ./in
 go test -count=20 ./internal/menu
 ```
 
-After implementation, also run the complete suites. The earlier assessment covers the original revision. The example checks above do not cover a full end-to-end run or third-party applications.
+After implementation, also run the complete suites. The baseline above covers the unchanged revision. The example checks above do not cover a full end-to-end run or third-party applications.
 
 ```sh
 go test -count=1 ./...
