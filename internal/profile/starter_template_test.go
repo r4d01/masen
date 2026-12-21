@@ -36,7 +36,7 @@ func readStarter(t *testing.T) []byte {
 // importStarter imports the starter template for folder and returns the text.
 func importStarter(t *testing.T, folder string) string {
 	t.Helper()
-	text, err := ImportText(readStarter(t), folder, ImportHost{UserID: 1000})
+	text, err := ImportText(readStarter(t), folder)
 	if err != nil {
 		t.Fatalf("import for %s: %v", folder, err)
 	}
@@ -47,7 +47,7 @@ func importStarter(t *testing.T, folder string) string {
 // mounts for the project folder.
 func parseAndCheck(t *testing.T, text, folder string) Profile {
 	t.Helper()
-	p, err := Parse([]byte(text))
+	p, err := Parse([]byte(text), Variables{WorkingDir: folder, UserID: 1000})
 	if err != nil {
 		t.Fatalf("Parse: %v\n%s", err, text)
 	}
@@ -119,7 +119,7 @@ func TestStarterTemplateRules(t *testing.T) {
 	}
 }
 
-func TestImportTextWorkingDirectoryDecodes(t *testing.T) {
+func TestWorkingDirectoryExpandsInMountPaths(t *testing.T) {
 	const tmpl = "mounts:\n" +
 		"  ${masen.WorkingDirectory}: rw   # ${masen.WorkingDirectory}\n" +
 		"  \"${masen.WorkingDirectory}/d\": ro\n" +
@@ -127,15 +127,17 @@ func TestImportTextWorkingDirectoryDecodes(t *testing.T) {
 		"# ${masen.WorkingDirectory}\n"
 	folders := []string{
 		"/home/you/src/myproject", "/home/you/my project", "/home/you/a_b", "/home/you/a.b",
-		"/home/you/a-b", "/home/you/a+b", "/home/you/a@b", "/home/you/ünï-プロジェクト",
+		"/home/you/a-b", "/home/you/a+b", "/home/you/ünï-プロジェクト",
+		"/home/you/a#b", "/home/you/a:b", `/home/you/a"b`, "/home/you/a'b", `/home/you/a\b`,
+		"/home/you/a,b", "/home/you/[a]{b}",
 	}
 	for _, folder := range folders {
 		t.Run(folder, func(t *testing.T) {
-			text, err := ImportText([]byte(tmpl), folder, ImportHost{})
+			text, err := ImportText([]byte(tmpl), folder)
 			if err != nil {
 				t.Fatal(err)
 			}
-			p, err := Parse(text)
+			p, err := Parse(text, Variables{WorkingDir: folder})
 			if err != nil {
 				t.Fatalf("Parse: %v\n%s", err, text)
 			}
@@ -143,8 +145,8 @@ func TestImportTextWorkingDirectoryDecodes(t *testing.T) {
 			if !slices.Equal(p.Mounts, want) {
 				t.Errorf("mounts = %v, want %v", p.Mounts, want)
 			}
-			if !strings.Contains(string(text), "\n# "+folder+"\n") || !strings.Contains(string(text), "# "+folder+"\n  \"") {
-				t.Errorf("comments do not hold the folder:\n%s", text)
+			if !strings.Contains(string(text), "${masen.WorkingDirectory}") {
+				t.Errorf("the text lost its variables:\n%s", text)
 			}
 		})
 	}
@@ -178,7 +180,7 @@ func TestStarterTemplatePorts(t *testing.T) {
 
 func TestMountsRefusedForProject(t *testing.T) {
 	for _, text := range []string{"mounts: {x: ro, ./x: rw}\n", "mounts: {/proc: ro}\n"} {
-		p, err := Parse([]byte(text))
+		p, err := Parse([]byte(text), Variables{})
 		if err != nil {
 			t.Fatalf("Parse %q: %v", text, err)
 		}

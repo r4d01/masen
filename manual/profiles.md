@@ -8,7 +8,7 @@ A profile is one YAML file under `~/.config/masen/`. It holds mounts, the networ
 - If the file does not exist, masen runs with the defaults (the current folder, no extra mounts, no network, no extra environment) and the summary prints the path it expected.
 - `$HOME` must be absolute. `XDG_CONFIG_HOME` is not used.
 - `masen --import` adds the first line `# masen profile for <folder>`, which names the folder the profile belongs to.
-- To move a profile with its folder, run `masen true` in the new folder: it prints the expected path. Rename the file to that, then fix the first line with `masen --edit`. Or import the template again in the new folder.
+- To move a profile with its folder, run `masen true` in the new folder: it prints the expected path. Rename the file to that, then fix the first line with `masen --edit`. The variables (see below) give the new folder its own paths. Paths that you wrote as literal text stay as written. For example, a line for Claude Code's session folder of the old project does not change: use `${masen.ClaudeCodeEscapedWorkingDirectoryPath}` in its place.
 
 ## Format
 
@@ -43,6 +43,25 @@ The file must be exactly one YAML document. These are errors, and masen does not
 - an `env` entry naming a variable masen sets itself: `HOME`, `MASEN`, `HTTP_PROXY`, `HTTPS_PROXY`, `http_proxy`, `https_proxy`, `NO_PROXY`, `no_proxy`, `NODE_USE_ENV_PROXY`.
 
 A name under `env` that is not set on the host is skipped and shown as `(unset)` in the summary.
+
+## Variables
+
+A profile can use four variables. masen expands them each time it reads the profile: on a run, and in the check after `--import` or `--edit` saves. The profile file keeps the variables as written.
+
+- `${masen.WorkingDirectory}`: the physical path of the current folder.
+- `${masen.ClaudeCodeEscapedWorkingDirectoryPath}`: the name Claude Code gives that folder under `~/.claude/projects/`. It is the path with each character that is not an ASCII letter or digit replaced by `-`. masen does not create that folder. If the folder is new, Claude Code may not have made its session folder yet, and the mount is refused until you make it with `mkdir -p`.
+- `${masen.UserID}`: your numeric user id.
+- `${masen.WaylandDisplay}`: `$WAYLAND_DISPLAY`, or `wayland-0` when that is unset or empty. It is a socket name, for example in `/run/user/${masen.UserID}/${masen.WaylandDisplay}`. masen refuses a `$WAYLAND_DISPLAY` that contains a `/`, is `.` or `..`, or contains a control character.
+
+masen expands the variables only in mount paths and in the strings of an entrypoint `command`. It expands them after it reads the YAML, so a folder name with `#`, `:` or `"` is safe. In a comment, in `allow`, `ports`, `env`, an entrypoint name or a description, a variable stays as written. Each value is read once from left to right: an inserted value is not read again. masen never expands environment variables of the host. There is no escape for `${masen.`.
+
+A name that is not known, or a `${masen.` without a `}`, is a profile error (exit 125) with the profile path and the line. Use `masen --edit` to fix it:
+
+```
+masen: /home/you/.config/masen/project-0123456789abcdef0123456789abcdef.yaml: line 12: unknown variable ${masen.Foo}. Use one of: ${masen.WorkingDirectory}, ${masen.ClaudeCodeEscapedWorkingDirectoryPath}, ${masen.UserID}, ${masen.WaylandDisplay}
+masen: /home/you/.config/masen/project-0123456789abcdef0123456789abcdef.yaml: line 12: ${masen. has no closing }
+masen: /home/you/.config/masen/project-0123456789abcdef0123456789abcdef.yaml: line 4: cannot expand ${masen.WaylandDisplay}: WAYLAND_DISPLAY is "/x/y", not a socket name. Write the socket path in the profile instead
+```
 
 ## Secrets
 

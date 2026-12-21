@@ -25,11 +25,11 @@ type Result struct {
 // Load finds, checks and decodes the profile of physicalCwd (see PhysicalCwd).
 // A missing profile returns the empty profile with Found false and the
 // expected path.
-func Load(home, physicalCwd string) (Result, error) {
-	return load(home, physicalCwd, os.Geteuid())
+func Load(home, physicalCwd string, host Host) (Result, error) {
+	return load(home, physicalCwd, os.Geteuid(), host)
 }
 
-func load(home, physicalCwd string, uid int) (Result, error) {
+func load(home, physicalCwd string, uid int, host Host) (Result, error) {
 	path, err := Path(home, physicalCwd)
 	if err != nil {
 		return Result{}, err
@@ -42,7 +42,7 @@ func load(home, physicalCwd string, uid int) (Result, error) {
 	if !c.exists {
 		return res, nil
 	}
-	p, err := Parse(c.data)
+	p, err := Parse(c.data, host.variables(physicalCwd))
 	if err != nil {
 		return res, fmt.Errorf("%s: %w", path, err)
 	}
@@ -145,15 +145,32 @@ func CheckSize(data []byte) error {
 	return nil
 }
 
-// Parse applies the size limit, strict decoding and validation to the text of a
-// profile. Load calls it after reading; hostrun calls it for edited text. Its
-// errors don't name the file.
-func Parse(data []byte) (Profile, error) {
+// Host is what the variables take from the host: the numeric user id and
+// WAYLAND_DISPLAY, empty when unset.
+type Host struct {
+	UserID         int
+	WaylandDisplay string
+}
+
+func (h Host) variables(physicalCwd string) Variables {
+	return Variables{WorkingDir: physicalCwd, UserID: h.UserID, WaylandDisplay: h.WaylandDisplay}
+}
+
+// Parse applies the size limit, strict decoding, the expansion of the
+// variables and validation to the text of a profile. Load calls it after
+// reading; hostrun calls it for edited text. Its errors don't name the file.
+func Parse(data []byte, vars Variables) (Profile, error) {
 	if err := CheckSize(data); err != nil {
 		return Profile{}, err
 	}
 	p, err := decode(bytes.NewReader(data))
 	if err != nil {
+		return Profile{}, err
+	}
+	if err := expandProfile(&p, data, vars); err != nil {
+		return Profile{}, err
+	}
+	if err := p.validate(); err != nil {
 		return Profile{}, err
 	}
 	return p, nil
@@ -240,9 +257,6 @@ func decode(r io.Reader) (Profile, error) {
 			return Profile{}, err
 		}
 		return Profile{}, errors.New("the profile must contain exactly one YAML document")
-	}
-	if err := p.validate(); err != nil {
-		return Profile{}, err
 	}
 	return p, nil
 }

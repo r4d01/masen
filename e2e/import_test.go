@@ -5,7 +5,6 @@ package e2e
 import (
 	"bytes"
 	"context"
-	"fmt"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -86,14 +85,15 @@ func TestImportStarter(t *testing.T) {
 		t.Errorf("first line %q", first)
 	}
 	session := filepath.Join(".claude", "projects", claudeName(e.Project))
-	if !strings.Contains(string(saved), "~/"+filepath.ToSlash(session)+": rw") {
-		t.Errorf("no session line for %s in:\n%s", session, saved)
+	// The saved profile keeps its variables; every run expands them again.
+	if !strings.Contains(string(saved), "~/.claude/projects/${masen.ClaudeCodeEscapedWorkingDirectoryPath}: rw") {
+		t.Errorf("no session line with its variable in:\n%s", saved)
 	}
 
-	// The socket line holds the user id; point it at a file we can create.
-	socket := fmt.Sprintf("/run/user/%d/", os.Getuid())
+	// The socket line keeps its variables; point it at a file we can create.
+	socket := "/run/user/${masen.UserID}/${masen.WaylandDisplay}"
 	if !strings.Contains(string(saved), "\n  "+socket) {
-		t.Errorf("no Wayland socket line under %s in:\n%s", socket, saved)
+		t.Errorf("no Wayland socket line %s in:\n%s", socket, saved)
 	}
 	fakeSocket := filepath.Join(e.Home, "wayland-0")
 	if err := os.WriteFile(fakeSocket, nil, 0o600); err != nil {

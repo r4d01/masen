@@ -84,7 +84,7 @@ Risks:
 
 Notes:
 
-- The session line is the only one that depends on the folder: Claude names a folder's session folder after its path, with every character that isn't an ASCII letter or digit replaced by `-`. masen doesn't create it, so run `mkdir -p` on the host first. Importing the starter template (below) fills the name in.
+- The session line is the only one that depends on the folder: Claude names a folder's session folder after its path, with every character that isn't an ASCII letter or digit replaced by `-`. masen doesn't create it, so run `mkdir -p` on the host first. The starter template (below) uses a variable for the name, so it works in every folder.
 - `DISABLE_AUTOUPDATER=1` is set in the entrypoint command, not the profile, so on the host Claude Code keeps updating. Its updater can't replace the read-only program and would keep reporting "auto update failed".
 - Log in on the host first. A browser login inside the sandbox redirects to a callback on the sandbox's own loopback, which your browser can't reach. If you must log in inside, use a device-code or pasted-code flow.
 - Claude Code talks HTTPS to port 443 through the proxy variables masen sets, so a plain host name in `allow` is enough.
@@ -105,7 +105,7 @@ Requirements: a Wayland desktop; VS Code installed from the `.deb` or `.rpm` pac
 
 ```yaml
 mounts:
-  /run/user/1000/wayland-0: ro       # the Wayland socket of your session; the starter template fills in your user id and $WAYLAND_DISPLAY
+  /run/user/1000/wayland-0: ro       # the Wayland socket of your session; the starter template uses variables for your user id and $WAYLAND_DISPLAY
   ~/.config/Code: overlay            # VS Code writes logs and state here; ro fails at startup
   /usr/bin/xdg-open: hide            # a clicked link fails instead of starting a browser with an empty profile; delete on a host without it
   ~/.vscode/extensions: ro           # host extensions, Claude Code's included; install them on the host
@@ -158,13 +158,11 @@ Use it only when you want all four tools in one folder, and read the first secti
 
 It does not run on a host without the listed tools: with the Claude installation missing, both `masen true` and `masen --entrypoint claude` fail.
 
-The template fills in four variables when you import it; `--edit` does not expand them:
+The template uses four variables. masen expands them on every run (see [profiles.md](profiles.md#variables)):
 
 - `${masen.WorkingDirectory}`: the current folder's physical path.
-- `${masen.ClaudeCodeEscapedWorkingDirectoryPath}`: the name Claude Code gives that folder under `~/.claude/projects/`.
+- `${masen.ClaudeCodeEscapedWorkingDirectoryPath}`: the name Claude Code gives that folder under `~/.claude/projects/`. In a new folder, that folder may not exist yet: make it with `mkdir -p` on the host.
 - `${masen.UserID}`: your numeric user id.
 - `${masen.WaylandDisplay}`: `$WAYLAND_DISPLAY`, or `wayland-0` when that is unset or empty.
-
-Any other `${masen.` name is an error with the line number.
 
 Risk: its GitHub CLI part mounts `~/.config/gh/`, whose `hosts.yml` may hold your GitHub token in plain text. The program can read it and send it to every allowed host.
