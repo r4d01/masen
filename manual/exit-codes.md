@@ -42,4 +42,8 @@ The home folder and every folder above it, `/`, `/usr`, `/etc`, `/proc`, `/dev`,
 - Errors of `--import` and `--edit`, including the profile checks on save: [import-edit.md](import-edit.md).
 - `--import` and `--edit` also take no other option: with `--mount`, `--port`, a program or each other it is a usage error (125) that names the first one, for example `masen: --import takes no other option`. `--import` without a value, or with an empty one, is `masen: --import needs a template file or URL`.
 - A `--mount` value whose last part is not a mode: `masen: --mount "/data/a:b": "b" is not a mount mode (use hide, ro, overlay, rw or dev); a path containing a colon needs an explicit mode, for example PATH:ro`.
-- A configured path that does not exist: `masen: mount "~/x": /home/you/x does not exist; create it, or fix the entry with masen --edit` for a profile entry, or `...; create it, or fix or drop this --mount` for `--mount`. A path written with a trailing `/` also gets `(mkdir -p DIR)`; files and sockets never do.
+- A configured path that does not exist: `masen: mount "~/x": /home/you/x does not exist; create it, or fix the entry with masen --edit` for a profile entry, or `...; create it, or fix or drop this --mount` for `--mount`. A path written with a trailing `/` ends in `; create the directory, or fix ...` instead of `create it`; files and sockets never get that text. Example:
+
+```
+masen: mount "missing files/": /home/you/project/missing files does not exist; create the directory, or fix or drop this --mount
+```
