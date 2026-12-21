@@ -853,7 +853,7 @@ func TestInspectShowsPlanWithoutRunning(t *testing.T) {
 		t.Fatalf("exit = %d; stderr:\n%s", c, e.errb)
 	}
 	out := e.errb.String()
-	for _, want := range []string{"run01, run02", "run23, run24", "127.0.0.1:18080 -> sandbox 3000", "127.0.0.1:19090 -> sandbox 4000", "command line", "Working directory rw  " + e.proj + "  project file loaded\n", "No ports opened. No program started."} {
+	for _, want := range []string{"  run01  top level only\n", "  run24  top level only\n", "127.0.0.1:18080 -> sandbox 3000", "127.0.0.1:19090 -> sandbox 4000", "command line", "Working directory rw  " + e.proj + "  project file loaded\n", "No ports opened. No program started."} {
 		if !strings.Contains(out, want) {
 			t.Errorf("stderr lacks %q:\n%s", want, out)
 		}
@@ -882,7 +882,7 @@ func TestInspectKeepsOccupiedPortAndMarker(t *testing.T) {
 	if _, err := os.Stat(marker); err == nil {
 		t.Error("marker created")
 	}
-	if !strings.Contains(e.errb.String(), "Entrypoints: only") {
+	if !strings.Contains(e.errb.String(), "  only  top level only\n") {
 		t.Errorf("stderr:\n%s", e.errb)
 	}
 }
@@ -905,7 +905,7 @@ func TestInspectRefusals(t *testing.T) {
 		want string
 	}{
 		{[]string{"--inspect", "true"}, "--inspect takes no program"},
-		{[]string{"--inspect", "--entrypoint", "x"}, "--inspect takes no --entrypoint"},
+		{[]string{"--inspect", "--entrypoint", "x"}, "--entrypoint x needs a project file"},
 		{[]string{"--inspect", "--edit"}, "--edit takes no other option"},
 	} {
 		e := newEnv(t)
@@ -930,9 +930,169 @@ func TestInspectMessagesAreInTheManual(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	for _, want := range []string{"masen: --inspect takes no program", "masen: --inspect takes no --entrypoint", "No ports opened. No program started."} {
+	for _, want := range []string{"masen: --inspect takes no program", "No ports opened. No program started."} {
 		if !strings.Contains(string(page), want) {
 			t.Errorf("manual/usage.md does not quote %q", want)
 		}
+	}
+}
+
+// profileFile has a top level, two profiles and three entrypoints. "web" uses
+// no profile, "dev" uses both, and "api" uses one.
+const profileFile = `
+allow: [top.example.com]
+env: [TOP_VAR]
+mounts:
+  top: ro
+profiles:
+  - name: creds
+    allow: [creds.example.com]
+    env: [CREDS_TOKEN]
+    mounts:
+      creds: ro
+  - name: build
+    mounts:
+      build: rw
+    ports: ["18081:3000"]
+entrypoints:
+  - name: web
+    command: [echo, web]
+  - name: dev
+    command: [echo, dev]
+    use: [creds, build]
+  - name: api
+    command: [echo, api]
+    use: [creds]
+`
+
+// profileProject writes profileFile with the directories that it mounts.
+func (e *env) profileProject(t *testing.T) {
+	t.Helper()
+	for _, d := range []string{"top", "creds", "build"} {
+		if err := os.Mkdir(filepath.Join(e.proj, d), 0o755); err != nil {
+			t.Fatal(err)
+		}
+	}
+	e.project(t, profileFile)
+}
+
+// mountDests lists the mounts that a project file gave, as "/dir/origin".
+func (e *env) mountDests(sp spec.Spec) []string {
+	var out []string
+	for _, m := range sp.Mounts {
+		if m.Origin != spec.OriginDefault {
+			out = append(out, strings.TrimPrefix(m.Dest, e.proj)+"/"+m.Origin.String())
+		}
+	}
+	return out
+}
+
+func TestEntrypointGetsItsProfiles(t *testing.T) {
+	e := newEnv(t)
+	e.profileProject(t)
+	if c := e.main("--entrypoint", "dev"); c != 7 {
+		t.Fatalf("exit = %d; stderr:\n%s", c, e.errb)
+	}
+	sp := e.runs[0].Spec
+	got := strings.Join(e.mountDests(sp), " ")
+	if !strings.Contains(got, "/top/top level") || !strings.Contains(got, "/creds/profile creds") || !strings.Contains(got, "/build/profile build") {
+		t.Errorf("mounts: %s", got)
+	}
+	if len(sp.Ports) != 1 || sp.Ports[0].Origin != spec.ProfileOrigin("build") {
+		t.Errorf("ports: %v", sp.Ports)
+	}
+	if len(sp.Allow) != 2 || len(sp.Unset) != 2 {
+		t.Errorf("allow %v, unset %v", sp.Allow, sp.Unset)
+	}
+}
+
+func TestProgramGetsOnlyTopLevel(t *testing.T) {
+	e := newEnv(t)
+	e.profileProject(t)
+	if c := e.main("true"); c != 7 {
+		t.Fatalf("exit = %d; stderr:\n%s", c, e.errb)
+	}
+	sp := e.runs[0].Spec
+	if got := strings.Join(e.mountDests(sp), " "); strings.Contains(got, "creds") || strings.Contains(got, "/build") || !strings.Contains(got, "/top/top level") {
+		t.Errorf("mounts: %s", got)
+	}
+	if len(sp.Ports) != 0 || len(sp.Allow) != 1 {
+		t.Errorf("ports %v, allow %v", sp.Ports, sp.Allow)
+	}
+}
+
+func TestEntrypointWithoutUseGetsOnlyTopLevel(t *testing.T) {
+	e := newEnv(t)
+	e.profileProject(t)
+	if c := e.main("--entrypoint", "web"); c != 7 {
+		t.Fatalf("exit = %d; stderr:\n%s", c, e.errb)
+	}
+	if got := strings.Join(e.mountDests(e.runs[0].Spec), " "); strings.Contains(got, "creds") {
+		t.Errorf("mounts: %s", got)
+	}
+}
+
+func TestInspectEntrypointPrintsRunSummary(t *testing.T) {
+	e := newEnv(t)
+	e.profileProject(t)
+	e.main("--entrypoint", "api")
+	runOut := e.errb.String()
+	e.errb.Reset()
+	runs := len(e.runs)
+	e.d.lookupBwrap = func() (string, error) { t.Error("bwrap looked up"); return "", errors.New("no") }
+	if c := e.main("--inspect", "--entrypoint", "api"); c != 0 {
+		t.Fatalf("exit = %d; stderr:\n%s", c, e.errb)
+	}
+	if e.errb.String() != runOut+"No ports opened. No program started.\n" {
+		t.Errorf("inspect:\n%s\nrun:\n%s", e.errb, runOut)
+	}
+	for _, want := range []string{"  creds.example.com  profile creds\n", "CREDS_TOKEN (profile creds, unset)", "TOP_VAR (top level, unset)", "profile creds\n"} {
+		if !strings.Contains(runOut, want) {
+			t.Errorf("stderr lacks %q:\n%s", want, runOut)
+		}
+	}
+	if len(e.runs) != runs {
+		t.Error("inspect ran")
+	}
+}
+
+func TestInspectListsUseOfEntrypoints(t *testing.T) {
+	e := newEnv(t)
+	e.profileProject(t)
+	if c := e.main("--inspect"); c != 0 {
+		t.Fatalf("exit = %d; stderr:\n%s", c, e.errb)
+	}
+	for _, want := range []string{"  web  top level only\n", "  dev  uses creds, build\n", "  api  uses creds\n"} {
+		if !strings.Contains(e.errb.String(), want) {
+			t.Errorf("stderr lacks %q:\n%s", want, e.errb)
+		}
+	}
+	if strings.Contains(e.errb.String(), "creds.example.com") {
+		t.Errorf("top-level summary shows a profile grant:\n%s", e.errb)
+	}
+}
+
+func TestInspectEntrypointUnknown(t *testing.T) {
+	e := newEnv(t)
+	e.profileProject(t)
+	e.wantErr(t, e.main("--inspect", "--entrypoint", "nope"), `no entrypoint "nope" in the project file`)
+}
+
+func TestEntrypointErrorPrefixIsInTheManual(t *testing.T) {
+	page, err := os.ReadFile("../../manual/profiles.md")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(string(page), "masen: entrypoint build: mount ") {
+		t.Error("manual/profiles.md does not quote the entrypoint error prefix")
+	}
+}
+
+func TestConflictInEntrypointRefusedBeforeRun(t *testing.T) {
+	e := newEnv(t)
+	e.project(t, "mounts:\n  /data: ro\nprofiles:\n  - name: wide\n    mounts:\n      /data: rw\nentrypoints:\n  - name: ok\n    command: ['true']\n  - name: bad\n    command: ['true']\n    use: [wide]\n")
+	e.wantErr(t, e.main("true"), "entrypoint bad: ")
+	if len(e.runs) != 0 {
+		t.Error("ran")
 	}
 }

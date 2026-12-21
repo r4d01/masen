@@ -63,7 +63,7 @@ func (f *fixture) input() Input {
 // mustPrepare runs Prepare and stops the test if there is an error.
 func mustPrepare(t *testing.T, home, cwd string, mounts []MountEntry, ports, allow, envKeys []string) Prepared {
 	t.Helper()
-	p, err := Prepare(mounts, ports, allow, envKeys, home, cwd)
+	p, err := prepareTop(mounts, ports, allow, envKeys, home, cwd)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -72,7 +72,7 @@ func mustPrepare(t *testing.T, home, cwd string, mounts []MountEntry, ports, all
 
 func (f *fixture) build(project, cli []MountEntry) (Spec, error) {
 	in := f.input()
-	p, err := Prepare(project, nil, nil, nil, "/home/u", "/home/u/proj")
+	p, err := prepareTop(project, nil, nil, nil, "/home/u", "/home/u/proj")
 	if err != nil {
 		return Spec{}, err
 	}

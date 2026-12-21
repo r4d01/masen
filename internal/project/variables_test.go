@@ -7,8 +7,6 @@ import (
 	"testing"
 
 	"go.yaml.in/yaml/v3"
-
-	"github.com/r4d01/masen/internal/spec"
 )
 
 func TestExpandVariables(t *testing.T) {
@@ -119,7 +117,7 @@ func TestVariablesExpandedPathsAreResolved(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err := spec.Prepare(p.Mounts, nil, nil, nil, "/home/you", "/home/you/p"); err != nil {
+	if _, err := prepareTop(Grants{Mounts: p.Mounts}, "/home/you", "/home/you/p"); err != nil {
 		t.Error(err)
 	}
 }

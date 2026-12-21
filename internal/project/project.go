@@ -18,7 +18,7 @@ import (
 type Mounts []spec.MountEntry
 
 // Grants is what a sandbox gets from one source: the top level of the project
-// file or one profile. The later spec.Prepare call checks the allow entries,
+// file or one profile. The later spec.PrepareSources call checks the allow entries,
 // the ports and the env names.
 type Grants struct {
 	Mounts Mounts   `yaml:"mounts"`

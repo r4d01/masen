@@ -19,7 +19,7 @@ func TestBuildEnv(t *testing.T) {
 		"TERM=xterm", "LANG=C", "LC_ALL=C", "LC_TIME=de", "PATH=/bin", "USER=u", "SHELL=/bin/sh",
 		"HOME=/home/u", "SECRET=x", "AWS_TOKEN=y", "HTTP_PROXY=evil", "MY_VAR=1", "MASEN=0",
 	}
-	vars, unset, err := buildEnv(host, []string{"MY_VAR", "NOT_SET", "NOT_SET", "TERM", "LC_MISSING"}, "/home/u")
+	vars, unset, err := buildEnv(host, envNames("MY_VAR", "NOT_SET", "NOT_SET", "TERM", "LC_MISSING"), "/home/u")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -45,7 +45,7 @@ func TestBuildEnv(t *testing.T) {
 	if len(vars) != len(want) {
 		t.Errorf("got %d variables, want %d: %v", len(vars), len(want), vars)
 	}
-	if !reflect.DeepEqual(unset, []string{"NOT_SET", "LC_MISSING"}) {
+	if !reflect.DeepEqual(unset, envNames("NOT_SET", "LC_MISSING")) {
 		t.Errorf("unset = %v", unset)
 	}
 	for i := 1; i < len(vars); i++ {
@@ -58,7 +58,7 @@ func TestBuildEnv(t *testing.T) {
 func TestReservedAndInvalidEnvNames(t *testing.T) {
 	for _, n := range []string{"HOME", "MASEN", "HTTP_PROXY", "HTTPS_PROXY", "http_proxy", "https_proxy",
 		"NO_PROXY", "no_proxy", "NODE_USE_ENV_PROXY"} {
-		err := checkReservedEnv([]string{n}, "/h")
+		err := checkReservedEnv(envNames(n), "/h")
 		if err == nil || !strings.Contains(err.Error(), "set by masen") {
 			t.Errorf("%s: err = %v", n, err)
 		}
@@ -78,11 +78,32 @@ func TestEnvLastAssignmentWins(t *testing.T) {
 }
 
 func TestCheckReservedEnv(t *testing.T) {
-	if err := checkReservedEnv([]string{"MY_VAR", "LC_X"}, "/home/u"); err != nil {
+	if err := checkReservedEnv(envNames("MY_VAR", "LC_X"), "/home/u"); err != nil {
 		t.Fatal(err)
 	}
-	err := checkReservedEnv([]string{"HTTP_PROXY"}, "/home/u")
+	err := checkReservedEnv(envNames("HTTP_PROXY"), "/home/u")
 	if err == nil || !strings.Contains(err.Error(), "set by masen itself") {
 		t.Errorf("masen name: %v", err)
+	}
+}
+
+// envNames lists names that the top level of the project file gives.
+func envNames(names ...string) []EnvName {
+	var out []EnvName
+	for _, n := range names {
+		out = append(out, EnvName{Name: n, Origin: OriginProject})
+	}
+	return out
+}
+
+func TestEnvOriginOfListedNames(t *testing.T) {
+	keys := []EnvName{{"MY_VAR", ProfileOrigin("p")}, {"TERM", OriginProject}, {"NOT_SET", ProfileOrigin("p")}}
+	vars, unset, _ := buildEnv([]string{"MY_VAR=1", "TERM=x"}, keys, "/h")
+	m := envMap(vars)
+	if m["MY_VAR"].Origin != ProfileOrigin("p") || m["TERM"].Origin != OriginProject || m["HOME"].Origin != OriginDefault {
+		t.Errorf("origins: %v", vars)
+	}
+	if len(unset) != 1 || unset[0].Origin != ProfileOrigin("p") {
+		t.Errorf("unset: %v", unset)
 	}
 }

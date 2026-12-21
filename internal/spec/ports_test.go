@@ -99,7 +99,7 @@ func TestPortsOrderAndDuplicates(t *testing.T) {
 	}
 	for _, c := range cases {
 		in := f.input()
-		p, err := Prepare(nil, c.project, nil, nil, "/home/u", "/home/u/proj")
+		p, err := prepareTop(nil, c.project, nil, nil, "/home/u", "/home/u/proj")
 		if err == nil {
 			in.Prepared, in.CLIPorts = p, c.cli
 			_, err = Build(in)
@@ -127,7 +127,7 @@ func TestPortsOrderAndDuplicates(t *testing.T) {
 }
 
 func preparePorts(ports []string) error {
-	_, err := Prepare(nil, ports, nil, nil, "/home/u", "/home/u/proj")
+	_, err := prepareTop(nil, ports, nil, nil, "/home/u", "/home/u/proj")
 	return err
 }
 

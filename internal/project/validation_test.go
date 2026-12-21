@@ -9,7 +9,7 @@ import (
 	"github.com/r4d01/masen/internal/spec"
 )
 
-// accepted reports whether a project file text passes project.Parse and spec.Prepare.
+// accepted reports whether a project file text passes project.Parse and spec.PrepareSources.
 // Each of them can refuse a value.
 func accepted(t *testing.T, text string) bool {
 	t.Helper()
@@ -18,7 +18,7 @@ func accepted(t *testing.T, text string) bool {
 		return false
 	}
 	return func() bool {
-		_, err := spec.Prepare(p.Mounts, p.Ports, p.Allow, p.Env, "/home/u", "/home/u/proj")
+		_, err := spec.PrepareSources([]spec.Source{{Origin: spec.OriginProject, Mounts: p.Mounts, Ports: p.Ports, Allow: p.Allow, Env: p.Env}}, "/home/u", "/home/u/proj")
 		return err == nil
 	}()
 }
