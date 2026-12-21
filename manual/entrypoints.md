@@ -93,6 +93,6 @@ All of these exit with 125. Lists of names show at most 10, then `and N more`.
 | `--entrypoint` twice | `masen: --entrypoint can be given only once` |
 | no name | `masen: --entrypoint needs a name` |
 | plain `masen`, profile without entrypoints | `masen: no program and no entrypoint in the profile. Try masen --edit to add entrypoints, or masen --help` |
-| plain `masen`, no profile | `masen: no program or profile here. Try masen --mount .:ro ls or masen --help` |
+| plain `masen`, no profile | `masen: no program or profile here. Try masen --mount .:ro ls, masen --import TEMPLATE, or masen --help` |
 
 Usage errors print one line with a correction and no help text. See [usage.md](usage.md).

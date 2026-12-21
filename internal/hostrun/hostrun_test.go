@@ -126,12 +126,12 @@ func TestUsageErrors(t *testing.T) {
 		args []string
 		want string
 	}{
-		{[]string{"--bogus", "x"}, "masen: unknown option -bogus. Try masen --help\n"},
-		{[]string{}, "masen: no program or profile here. Try masen --mount .:ro ls or masen --help\n"},
+		{[]string{"--bogus", "x"}, "masen: unknown option --bogus. Try masen --help\n"},
+		{[]string{}, "masen: no program or profile here. Try masen --mount .:ro ls, masen --import TEMPLATE, or masen --help\n"},
 		{[]string{"--mount", "", "x"}, "masen: --mount needs a path. Try masen --mount .:ro ls\n"},
 		{[]string{"--mount"}, "masen: --mount needs a path. Try masen --mount .:ro ls\n"},
-		{[]string{"--port", "", "x"}, "masen: --port needs a mapping such as --port 8080:3000\n"},
-		{[]string{"--port"}, "masen: --port needs a mapping such as --port 8080:3000\n"},
+		{[]string{"--port", "", "x"}, "masen: --port needs a mapping such as --port 8080:3000. Try masen --help\n"},
+		{[]string{"--port"}, "masen: --port needs a mapping such as --port 8080:3000. Try masen --help\n"},
 	} {
 		e := newEnv(t)
 		if c := e.main(tt.args...); c != 125 || e.errb.String() != tt.want {
@@ -157,8 +157,8 @@ func TestUsageMessagesAreInTheManual(t *testing.T) {
 		t.Fatal(err)
 	}
 	for _, want := range []string{
-		"masen: unknown option -bogus. Try masen --help",
-		"masen: no program or profile here. Try masen --mount .:ro ls or masen --help",
+		"masen: unknown option --bogus. Try masen --help",
+		"masen: no program or profile here. Try masen --mount .:ro ls, masen --import TEMPLATE, or masen --help",
 		"masen: --mount needs a path. Try masen --mount .:ro ls",
 		"masen: --port needs a mapping such as --port 8080:3000",
 		"masen: no program and no entrypoint in the profile. Try masen --edit to add entrypoints, or masen --help",
@@ -632,7 +632,7 @@ func TestEntrypointSingleRunsDirectly(t *testing.T) {
 
 func TestEntrypointNone(t *testing.T) {
 	e := newEnv(t)
-	e.wantErr(t, e.main(), "masen: no program or profile here. Try masen --mount .:ro ls or masen --help\n")
+	e.wantErr(t, e.main(), "masen: no program or profile here. Try masen --mount .:ro ls, masen --import TEMPLATE, or masen --help\n")
 	e = newEnv(t)
 	e.profile(t, "allow: [a.example]\n")
 	e.wantErr(t, e.main("--mount", "x"), "masen: no program and no entrypoint in the profile. Try masen --edit to add entrypoints, or masen --help\n")

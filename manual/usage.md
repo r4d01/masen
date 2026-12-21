@@ -26,11 +26,11 @@ A usage error prints one line with a correction on stderr and exits 125. It does
 
 | Mistake | Message |
 |---|---|
-| unknown option | `masen: unknown option -bogus. Try masen --help` |
-| no program and no profile | `masen: no program or profile here. Try masen --mount .:ro ls or masen --help` |
+| unknown option | `masen: unknown option --bogus. Try masen --help` |
+| no program and no profile | `masen: no program or profile here. Try masen --mount .:ro ls, masen --import TEMPLATE, or masen --help` |
 | profile without entrypoints | `masen: no program and no entrypoint in the profile. Try masen --edit to add entrypoints, or masen --help` |
 | `--mount` without a path | `masen: --mount needs a path. Try masen --mount .:ro ls` |
-| `--port` without a mapping | `masen: --port needs a mapping such as --port 8080:3000` |
+| `--port` without a mapping | `masen: --port needs a mapping such as --port 8080:3000. Try masen --help` |
 | `--edit` or `--import` with other options | `masen: --edit takes no other option. Try masen --help` |
 
 Other messages for wrong usage are in [exit-codes.md](exit-codes.md).

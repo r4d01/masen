@@ -133,13 +133,20 @@ type options struct {
 
 var errHelp = flag.ErrHelp
 
-// The messages of these errors end with their own correction.
+// usageErr is a usage error with its own correction.
+type usageErr struct{ msg, hint string }
+
+func (e *usageErr) Error() string { return e.msg }
+
 var (
-	errMountNeedsPath     = errors.New("--mount needs a path. Try masen --mount .:ro ls")
-	errPortNeedsMapping   = errors.New("--port needs a mapping such as --port 8080:3000")
-	errNoProgramNoProfile = errors.New("no program or profile here. Try masen --mount .:ro ls or masen --help")
-	errNoProgramNoEntry   = errors.New("no program and no entrypoint in the profile. Try masen --edit to add entrypoints, or masen --help")
+	errMountNeedsPath     = &usageErr{"--mount needs a path", "Try masen --mount .:ro ls"}
+	errPortNeedsMapping   = &usageErr{"--port needs a mapping such as --port 8080:3000", defaultHint}
+	errNoProgramNoProfile = &usageErr{"no program or profile here", "Try masen --mount .:ro ls, masen --import TEMPLATE, or masen --help"}
+	errNoProgramNoEntry   = &usageErr{"no program and no entrypoint in the profile", "Try masen --edit to add entrypoints, or masen --help"}
 )
+
+// defaultHint is the correction of a usage error that has no own correction.
+const defaultHint = "Try masen --help"
 
 // parseFlags parses args (without the program name). Parsing stops at the
 // first argument that is not an option.
@@ -194,7 +201,7 @@ func parseFlags(args []string) (options, error) {
 			return o, errors.New(errImportNeedsSource)
 		}
 		if name, ok := strings.CutPrefix(err.Error(), "flag provided but not defined: -"); ok {
-			return o, fmt.Errorf("unknown option -%s", name)
+			return o, fmt.Errorf("unknown option %s", typedOption(args, name))
 		}
 		return o, err
 	}
@@ -260,12 +267,27 @@ func parseMount(v string) (spec.MountEntry, error) {
 	return spec.MountEntry{Path: v[:i], Mode: mode}, nil
 }
 
-// usageError prints a short message with a correction on stderr. A message
-// that has no correction of its own gets "Try masen --help".
-func usageError(stderr io.Writer, err error) int {
-	msg := summary.Escape(err.Error())
-	if !strings.Contains(msg, ". Try ") && !strings.Contains(msg, "such as") {
-		msg += ". Try masen --help"
+// typedOption returns the option NAME as the user wrote it, with its dashes.
+// The flag package reports every option with one dash.
+func typedOption(args []string, name string) string {
+	for _, a := range args {
+		if !strings.HasPrefix(a, "-") {
+			break
+		}
+		typed, _, _ := strings.Cut(a, "=")
+		if strings.TrimLeft(typed, "-") == name {
+			return typed
+		}
 	}
-	return failf(stderr, "%s", msg)
+	return "-" + name
+}
+
+// usageError prints a short message with its correction on stderr.
+func usageError(stderr io.Writer, err error) int {
+	hint := defaultHint
+	var u *usageErr
+	if errors.As(err, &u) {
+		hint = u.hint
+	}
+	return failf(stderr, "%s. %s", summary.Escape(err.Error()), hint)
 }
