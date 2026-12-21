@@ -2,6 +2,17 @@
 
 ## Unreleased
 
+- If the entrypoint menu cannot show a full name, masen does not show the menu.
+  It lists up to ten names and tells you to use `masen --inspect` to see all
+  of them. If only the footer does not fit, the menu uses a shorter footer.
+- `masen --help` starts with two examples for a folder without a profile. A
+  usage error now prints one short line with a correction, not the full help.
+- If the path for `--import` does not exist, the message names all the
+  sources that `--import` accepts: a template file, a URL or a folder.
+- `--inspect` shows each port one time, in the "Ports:" section of the summary.
+- Manual fixes: the ports example no longer uses the same host port two
+  times, `--edit` and `--import` have one table of outcomes, and the recipes
+  use `${masen.*}` variables in place of fixed paths.
 - The comments in the starter and minimal templates now use simpler English.
   The templates grant the same access as before.
 - Profiles keep their `${masen.*}` variables. masen expands them each time it
