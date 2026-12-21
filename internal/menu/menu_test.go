@@ -199,7 +199,7 @@ func TestRefusalIsQuotedInTheManual(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	for _, want := range []string{"masen: " + ErrDoesNotFit.Error(), footer} {
+	for _, want := range []string{"masen: " + ErrDoesNotFit.Error(), footer, shortFooter} {
 		if !strings.Contains(string(page), want) {
 			t.Errorf("manual/entrypoints.md does not quote %q", want)
 		}
@@ -437,5 +437,66 @@ func TestParseKey(t *testing.T) {
 				t.Fatalf("got %v, %d; want %v, %d", k, n, tc.key, tc.bytes)
 			}
 		})
+	}
+}
+
+func TestNamesThatDoNotFitAreRefused(t *testing.T) {
+	same := []Item{
+		{Name: "deploy-catalog-service-europe-staging"},
+		{Name: "deploy-catalog-service-europe-production"},
+	}
+	master, slave := openPty(t, 24, 32)
+	before, err := term.GetState(int(slave.Fd()))
+	if err != nil {
+		t.Fatal(err)
+	}
+	master.WriteString(enter) // lets a menu that is shown in error return
+	i, err := Choose(slave, slave, same)
+	if !errors.Is(err, ErrDoesNotFit) {
+		t.Errorf("Choose = %d, %v; want ErrDoesNotFit", i, err)
+	}
+	after, _ := term.GetState(int(slave.Fd()))
+	if !reflect.DeepEqual(before, after) {
+		t.Error("terminal settings changed")
+	}
+}
+
+func TestNameFitsAtTheBoundary(t *testing.T) {
+	// "[x] " and 27 characters are 31 columns, which is width 32 minus one.
+	for _, tc := range []struct {
+		name string
+		fits bool
+	}{{strings.Repeat("a", 27), true}, {strings.Repeat("a", 28), false}} {
+		master, slave := openPty(t, 24, 32)
+		master.WriteString(enter)
+		_, err := Choose(slave, slave, []Item{{Name: tc.name}})
+		if got := errors.Is(err, ErrDoesNotFit); got == tc.fits {
+			t.Errorf("%d characters: err = %v, fits = %v", len(tc.name), err, tc.fits)
+		}
+	}
+}
+
+func TestLongDescriptionIsCutAndFooterIsShort(t *testing.T) {
+	// At width 40 the names fit, the footer does not and the description is cut.
+	long := []Item{{Name: "a", Description: strings.Repeat("d", 100)}, {Name: "b"}}
+	_, drawing, err := runKeys(t, long, 40, 0, sendEOF, enter)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(drawing, "[x] a  ddd") || strings.Contains(drawing, strings.Repeat("d", 40)) {
+		t.Errorf("description not cut: %q", drawing)
+	}
+	if !strings.Contains(drawing, shortFooter+"\r\n") || strings.Contains(drawing, "masen --edit") {
+		t.Errorf("short footer not used: %q", drawing)
+	}
+}
+
+func TestNormalSelectionAt80Columns(t *testing.T) {
+	i, drawing, err := runKeys(t, items, 80, 0, sendEOF, down+enter)
+	if err != nil || i != 1 {
+		t.Fatalf("Choose = %d, %v", i, err)
+	}
+	if !strings.Contains(drawing, footer+"\r\n") {
+		t.Errorf("full footer missing: %q", drawing)
 	}
 }

@@ -68,7 +68,7 @@ Options go before the program. Everything after the program is passed to it unch
 
 ## A profile and an entrypoint
 
-A profile holds the mounts, network hosts, environment variable names, ports and named commands (entrypoints) for one folder. This one is credential-free and grants no access, only a command:
+A profile holds the mounts, network hosts, environment variable names, ports and named commands (entrypoints) for one folder. This one has one command and gives the program no extra access. The project, with `.git`, is still writable by default:
 
 ```yaml
 # This is a minimal masen profile. It has one entrypoint, no extra mounts, no network and no credentials.
@@ -99,7 +99,7 @@ masen --edit                # change this folder's profile
 masen --inspect             # show what a run gets, without a run
 ```
 
-`--edit` saves your text as you typed it and reports the first error the next run would give. Profiles are kept in `~/.config/masen/`, one per folder, outside the sandbox: the program cannot reach them unless you mount that folder.
+`--edit` saves your text as you typed it, also when the profile has errors. A message that ends in `; saved` means your text is in the profile: run `masen --edit` again to fix it. See the [editing outcomes](manual/import-edit.md#exit-codes) for other cases. Profiles are kept in `~/.config/masen/`, one per folder, outside the sandbox: the program cannot reach them unless you mount that folder.
 
 To give the program more, add lines to the profile, each with a risk:
 

@@ -7,6 +7,7 @@ import (
 	"net"
 	"os"
 	"path/filepath"
+	"slices"
 	"strconv"
 	"strings"
 	"syscall"
@@ -113,16 +114,61 @@ func TestHelp(t *testing.T) {
 		if c := e.main(a); c != 0 {
 			t.Errorf("%s exit = %d", a, c)
 		}
-		if !strings.Contains(e.out.String(), "usage: masen") || e.errb.Len() != 0 {
+		out := e.out.String()
+		if !strings.HasPrefix(out, "First run in a folder without a profile:") || !strings.Contains(out, "usage: masen") || e.errb.Len() != 0 {
 			t.Errorf("%s: stdout %q stderr %q", a, e.out, e.errb)
 		}
 	}
 }
 
 func TestUsageErrors(t *testing.T) {
-	for _, args := range [][]string{{"--bogus", "x"}, {}, {"--mount", "", "x"}, {"--port", "", "x"}} {
+	for _, tt := range []struct {
+		args []string
+		want string
+	}{
+		{[]string{"--bogus", "x"}, "masen: unknown option --bogus. Try masen --help\n"},
+		{[]string{"--mount", ".:ro", "--bogus", "x"}, "masen: unknown option --bogus. Try masen --help\n"},
+		{[]string{"--mount", "bogus", "--bogus", "x"}, "masen: unknown option --bogus. Try masen --help\n"},
+		{[]string{}, "masen: no program or profile here. Try masen --mount .:ro ls, masen --import TEMPLATE, or masen --help\n"},
+		{[]string{"--mount", "", "x"}, "masen: --mount needs a path. Try masen --mount .:ro ls\n"},
+		{[]string{"--mount"}, "masen: --mount needs a path. Try masen --mount .:ro ls\n"},
+		{[]string{"--port", "", "x"}, "masen: --port needs a mapping such as --port 8080:3000. Try masen --help\n"},
+		{[]string{"--port"}, "masen: --port needs a mapping such as --port 8080:3000. Try masen --help\n"},
+	} {
 		e := newEnv(t)
-		e.wantErr(t, e.main(args...), "usage: masen")
+		if c := e.main(tt.args...); c != 125 || e.errb.String() != tt.want {
+			t.Errorf("%q: exit %d, stderr %q, want %q", tt.args, c, e.errb, tt.want)
+		}
+	}
+}
+
+func TestProgramArgumentsAreNotOptions(t *testing.T) {
+	e := newEnv(t)
+	e.main("echo", "--mount", ".:ro")
+	if len(e.runs) == 1 && !slices.Contains(e.runs[0].Argv, "echo") {
+		t.Errorf("argv %q", e.runs[0].Argv)
+	}
+	if got := strings.Join(e.lastArgs(t), " "); got != "--mount .:ro" {
+		t.Errorf("ran %q", got)
+	}
+}
+
+func TestUsageMessagesAreInTheManual(t *testing.T) {
+	page, err := os.ReadFile("../../manual/usage.md")
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, want := range []string{
+		"masen: unknown option --bogus. Try masen --help",
+		"masen: no program or profile here. Try masen --mount .:ro ls, masen --import TEMPLATE, or masen --help",
+		"masen: --mount needs a path. Try masen --mount .:ro ls",
+		"masen: --port needs a mapping such as --port 8080:3000",
+		"masen: no program and no entrypoint in the profile. Try masen --edit to add entrypoints, or masen --help",
+		"masen: --edit takes no other option. Try masen --help",
+	} {
+		if !strings.Contains(string(page), want) {
+			t.Errorf("manual/usage.md does not quote %q", want)
+		}
 	}
 }
 
@@ -362,7 +408,7 @@ func TestExclusiveUsageErrors(t *testing.T) {
 		{[]string{"--port=3000", "--import", "a.yaml.tmpl"}, "import"},
 	} {
 		e := newEnv(t)
-		e.wantErr(t, e.main(tt.args...), "masen: --"+tt.name+" takes no other option\nusage: masen")
+		e.wantErr(t, e.main(tt.args...), "masen: --"+tt.name+" takes no other option. Try masen --help")
 		if len(e.edits)+len(e.imports) != 0 {
 			t.Errorf("%q reached a command", tt.args)
 		}
@@ -588,10 +634,10 @@ func TestEntrypointSingleRunsDirectly(t *testing.T) {
 
 func TestEntrypointNone(t *testing.T) {
 	e := newEnv(t)
-	e.wantErr(t, e.main(), "masen: no program to run and no profile;", "masen --import <file or URL>", "usage: masen")
+	e.wantErr(t, e.main(), "masen: no program or profile here. Try masen --mount .:ro ls, masen --import TEMPLATE, or masen --help\n")
 	e = newEnv(t)
 	e.profile(t, "allow: [a.example]\n")
-	e.wantErr(t, e.main("--mount", "x"), "masen: no program to run and no entrypoint in the profile; give a program, or add entrypoints with masen --edit", "usage: masen")
+	e.wantErr(t, e.main("--mount", "x"), "masen: no program and no entrypoint in the profile. Try masen --edit to add entrypoints, or masen --help\n")
 }
 
 func TestEntrypointMenu(t *testing.T) {
@@ -668,7 +714,33 @@ func TestEntrypointMenuDoesNotFit(t *testing.T) {
 	e.profile(t, twoEntrypoints)
 	e.d.stdinIsTerminal, e.d.stderrIsTerminal = true, true
 	e.d.chooseEntry = func([]menu.Item) (int, error) { return 0, menu.ErrDoesNotFit }
-	e.wantErr(t, e.main(), "masen: the entrypoint menu doesn't fit the terminal; use --entrypoint NAME or give a program")
+	e.wantErr(t, e.main(), "masen: the entrypoint menu does not fit the terminal; use --entrypoint NAME or give a program\nEntrypoints: one, two\nTo see all names, run masen --inspect\n")
+}
+
+func TestEntrypointMenuRefusalListsTenNames(t *testing.T) {
+	e := newEnv(t)
+	var b strings.Builder
+	b.WriteString("entrypoints:\n")
+	for i := 1; i <= 24; i++ {
+		fmt.Fprintf(&b, "  - name: run%02d\n    command: [echo, hi]\n", i)
+	}
+	e.profile(t, b.String())
+	e.d.stdinIsTerminal, e.d.stderrIsTerminal = true, true
+	e.d.chooseEntry = func([]menu.Item) (int, error) { return 0, menu.ErrDoesNotFit }
+	if got := e.main(); got != 125 {
+		t.Errorf("exit code %d", got)
+	}
+	want := "Entrypoints: run01, run02, run03, run04, run05, run06, run07, run08, run09, run10, and 14 more\nTo see all names, run masen --inspect\n"
+	if !strings.Contains(e.errb.String(), want) {
+		t.Errorf("stderr lacks %q:\n%s", want, e.errb.String())
+	}
+	page, err := os.ReadFile("../../manual/entrypoints.md")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(string(page), strings.TrimSuffix(want, "\n")) {
+		t.Errorf("manual/entrypoints.md does not quote %q", want)
+	}
 }
 
 // A run with a broken profile prints the first error alone: one line and no
@@ -781,7 +853,7 @@ func TestInspectShowsPlanWithoutRunning(t *testing.T) {
 		t.Fatalf("exit = %d; stderr:\n%s", c, e.errb)
 	}
 	out := e.errb.String()
-	for _, want := range []string{"run01, run02", "run23, run24", "Planned port: 127.0.0.1:18080 -> sandbox 3000", "Planned port: 127.0.0.1:19090 -> sandbox 4000", "command line", "Project rw  " + e.proj + "  profile loaded\n", "No ports opened. No program started."} {
+	for _, want := range []string{"run01, run02", "run23, run24", "127.0.0.1:18080 -> sandbox 3000", "127.0.0.1:19090 -> sandbox 4000", "command line", "Project rw  " + e.proj + "  profile loaded\n", "No ports opened. No program started."} {
 		if !strings.Contains(out, want) {
 			t.Errorf("stderr lacks %q:\n%s", want, out)
 		}
@@ -820,7 +892,7 @@ func TestInspectWithoutProfile(t *testing.T) {
 	if c := e.main("--inspect"); c != 0 {
 		t.Fatalf("exit = %d; stderr:\n%s", c, e.errb)
 	}
-	for _, want := range []string{"Project rw  " + e.proj + "  no profile, defaults apply\n", "Entrypoints: none", "Planned ports: none"} {
+	for _, want := range []string{"Project rw  " + e.proj + "  no profile, defaults apply\n", "Entrypoints: none"} {
 		if !strings.Contains(e.errb.String(), want) {
 			t.Errorf("stderr lacks %q:\n%s", want, e.errb)
 		}

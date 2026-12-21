@@ -9,8 +9,9 @@ A profile is one file per folder, `~/.config/masen/project-<hash>.yaml`. A run o
 ```sh
 cd ~/src/myproject
 masen --import ./agents.yaml.tmpl
-masen --import https://raw.githubusercontent.com/r4d01/masen/main/templates/starter.yaml.tmpl
-masen --import ~/src/otherproject
+# Other sources: use only one command. Each one creates the profile.
+# masen --import https://raw.githubusercontent.com/r4d01/masen/main/templates/starter.yaml.tmpl
+# masen --import ~/src/otherproject
 ```
 
 The source is a file whose name ends in `.yaml.tmpl`, a local path or an `https://` URL. The source can also be a folder that has a masen profile. Import copies that profile as it copies a template: the text stays as written, the first line is replaced, and the prompt and the outcomes are the same. The profile of the folder must pass the file checks of a run (owner, mode, links, size), or masen refuses it. Import creates the profile and never changes one that exists: use `--edit` for that.
@@ -41,6 +42,12 @@ masen: x.yaml is not a profile template: --import takes a .yaml.tmpl file
 masen: /home/you/.config/masen/project-0123456789abcdef0123456789abcdef.yaml already exists; edit it with masen --edit, or remove it to import again
 masen: /home/you/.config/masen/work: the current folder overlaps the profile folder /home/you/.config/masen. Fix: run masen from a folder that doesn't contain or lie inside /home/you/.config/masen
 masen: cannot read ./missing.yaml.tmpl: open ./missing.yaml.tmpl: no such file or directory; /home/you/.config/masen/project-0123456789abcdef0123456789abcdef.yaml not created
+```
+
+This message is for a source that does not exist and is not a `.yaml.tmpl` name, for example a folder with a wrong name. It ends the command with exit code 125 and creates nothing:
+
+```
+masen: ~/src/no-such-folder does not exist; --import needs a .yaml.tmpl template file, an https:// URL or a folder that has a profile
 ```
 
 These messages are for a folder source. They end the command with exit code 125 and create nothing:
@@ -115,7 +122,7 @@ For a YAML error, masen shows only the first issue. For example, if line 1 has t
 masen: /home/you/.config/masen/project-0123456789abcdef0123456789abcdef.yaml: line 1: unknown profile field "bogus"; saved
 ```
 
-The 1 MiB limit also applies to the expanded profile, including its header. A text over the limit is not saved: masen skips the confirmation prompt, prints the size error and the path of the editing copy, which stays, and exits 125. Shorten the draft before you try again:
+The 1 MiB limit also applies to the profile text with its header. A text over the limit is not saved: masen skips the confirmation prompt, prints the size error and the path of the editing copy, which stays, and exits 125. Shorten the draft before you try again:
 
 ```
 masen: /home/you/.config/masen/project-0123456789abcdef0123456789abcdef.yaml: the profile is larger than 1048576 bytes. Fix: shorten the profile to 1 MiB or less; not saved, your text is in /tmp/masen-edit-1234567890/project-0123456789abcdef0123456789abcdef.yaml
@@ -155,7 +162,17 @@ masen: /home/you/.config/masen: input/output error; /home/you/.config/masen/proj
 
 ## Exit codes
 
-For both commands: 0 after a save, and 0 when there are no changes or you decline the unchanged template; 125 for everything else, including every refusal. See [exit-codes.md](exit-codes.md).
+Both commands return one of these exit codes. See also [exit-codes.md](exit-codes.md).
+
+| Outcome | Exit | Where is the text? |
+|---|---:|---|
+| Saved and the checks passed | 0 | In the profile |
+| Edit with no changes | 0 | In the original profile, also when it is not valid |
+| Unchanged import declined, or end of input at the prompt | 0 | No profile is created |
+| Saved and a check failed | 125 | In the profile. Run `masen --edit` to fix it |
+| The profile folder could not be synced | 125 | In the profile. A crash can lose it |
+| Conflict, text over 1 MiB, or a write failed before the profile was in place | 125 | In the draft at the printed path. The existing profile is not changed |
+| The editor failed, or masen refused to start | 125 | No profile change. No copy is kept |
 
 ## Inside the sandbox
 

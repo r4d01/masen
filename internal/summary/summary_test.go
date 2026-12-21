@@ -402,18 +402,16 @@ func TestLastLine(t *testing.T) {
 
 func TestPrintPlan(t *testing.T) {
 	var b bytes.Buffer
-	ports := []spec.Port{{Addr: netip.MustParseAddr("127.0.0.1"), HostPort: 8080, SandboxPort: 3000}}
-	PrintPlan(&b, []string{"build", "te\x1bst"}, ports, false)
+	PrintPlan(&b, []string{"build", "te\x1bst"}, false)
 	want := `Entrypoints: build, te\x1bst
-Planned port: 127.0.0.1:8080 -> sandbox 3000  default
 No ports opened. No program started.
 `
 	if b.String() != want {
 		t.Errorf("got:\n%s\nwant:\n%s", b.String(), want)
 	}
 	b.Reset()
-	PrintPlan(&b, nil, nil, false)
-	if !strings.HasPrefix(b.String(), "Entrypoints: none\nPlanned ports: none\n") {
+	PrintPlan(&b, nil, false)
+	if b.String() != "Entrypoints: none\nNo ports opened. No program started.\n" {
 		t.Errorf("got %q", b.String())
 	}
 }

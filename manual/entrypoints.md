@@ -53,13 +53,23 @@ The menu shows one row per entrypoint: `[x]` marks the current row, `[ ]` the ot
 ↑/↓ move · Enter run · Esc cancel · masen --edit changes the list
 ```
 
-Up and Down move, Enter runs, Esc or Ctrl-C cancels with `masen: no entrypoint chosen` (exit code 125). Rows are cut to the screen width minus one column; a character outside ASCII counts as two columns. The menu is cleared before the summary.
-
-When the rows and the footer are taller than the screen, the menu is not shown:
+Up and Down move, Enter runs, Esc or Ctrl-C cancels with `masen: no entrypoint chosen` (exit code 125). Masen cuts a row to the screen width minus one column; a character outside ASCII counts as two columns. Masen cuts the description first. If the footer is too wide, masen shows this shorter footer:
 
 ```
-masen: the entrypoint menu doesn't fit the terminal; use --entrypoint NAME or give a program
+↑/↓  Enter run  Esc cancel
 ```
+
+Masen clears the menu before the summary.
+
+Masen never shows a cut name, because two cut names can look the same. When a complete name does not fit the screen width, or when the rows and the footer are taller than the screen, masen does not show the menu. It exits with code 125 and lists up to 10 names:
+
+```
+masen: the entrypoint menu does not fit the terminal; use --entrypoint NAME or give a program
+Entrypoints: run01, run02, run03, run04, run05, run06, run07, run08, run09, run10, and 14 more
+To see all names, run masen --inspect
+```
+
+Run one of the names with `masen --entrypoint NAME`, or make the terminal larger.
 
 `SIGINT`, `SIGTERM`, `SIGHUP` or `SIGQUIT` sent to masen while the menu is shown clear it, restore the terminal and end masen by that signal. If a launcher ignored the signal, masen cannot end by it and the exit code is 128 plus the signal number. `SIGQUIT` always gives exit code 131.
 
@@ -82,7 +92,7 @@ All of these exit with 125. Lists of names show at most 10, then `and N more`.
 | `--entrypoint` and `--edit` or `--import` | `masen: --edit takes no other option` (or `--import`) |
 | `--entrypoint` twice | `masen: --entrypoint can be given only once` |
 | no name | `masen: --entrypoint needs a name` |
-| plain `masen`, profile without entrypoints | `masen: no program to run and no entrypoint in the profile; give a program, or add entrypoints with masen --edit` |
-| plain `masen`, no profile | `masen: no program to run and no profile; give a program, or create a profile with masen --import <file or URL>` |
+| plain `masen`, profile without entrypoints | `masen: no program and no entrypoint in the profile. Try masen --edit to add entrypoints, or masen --help` |
+| plain `masen`, no profile | `masen: no program or profile here. Try masen --mount .:ro ls, masen --import TEMPLATE, or masen --help` |
 
-Usage errors are followed by the usage text on stderr.
+Usage errors print one line with a correction and no help text. See [usage.md](usage.md).

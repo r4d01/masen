@@ -186,10 +186,10 @@ func lastLine(st style, info Info) string {
 	return line
 }
 
-// PrintPlan writes what --inspect adds to the summary: all entrypoint names
-// and the ports that a run would open. It says that masen opened and started
-// nothing.
-func PrintPlan(w io.Writer, entrypoints []string, ports []spec.Port, color bool) {
+// PrintPlan writes what --inspect adds to the summary: all entrypoint
+// names. The summary already lists the ports. It says that masen opened and
+// started nothing.
+func PrintPlan(w io.Writer, entrypoints []string, color bool) {
 	st := style{color}
 	p := func(format string, a ...any) { fmt.Fprintf(w, format+"\n", a...) }
 	names := "none"
@@ -201,12 +201,6 @@ func PrintPlan(w io.Writer, entrypoints []string, ports []spec.Port, color bool)
 		names = strings.Join(esc, ", ")
 	}
 	p("%s %s", st.bold("Entrypoints:"), names)
-	if len(ports) == 0 {
-		p("%s none", st.bold("Planned ports:"))
-	}
-	for _, port := range ports {
-		p("%s %s", st.bold("Planned port:"), portLine(st, port))
-	}
 	p("No ports opened. No program started.")
 }
 

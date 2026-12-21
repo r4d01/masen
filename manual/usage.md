@@ -16,9 +16,24 @@ masen --import FILE.yaml.tmpl|https://URL.yaml.tmpl|FOLDER
 | `--inspect` | Show what a run gets, without a run. Takes no program and no `--entrypoint`. See "Inspect" below. |
 | `--edit` | Edit the current folder's profile. Takes no other option. See [import-edit.md](import-edit.md). |
 | `--import SOURCE` | Create the current folder's profile from a template or from the profile of another folder. Takes no other option. See [import-edit.md](import-edit.md). |
-| `-h`, `--help` | Show usage, exit 0. |
+| `-h`, `--help` | Show the examples and all options on stdout, exit 0. |
 
-Parsing stops at the first argument that is not an option, so everything after `PROGRAM` goes to it unchanged: `masen ls --import x` runs `ls`. Only mounts and ports have a command-line form. The allowlist and environment variables are set only in the profile, so network and environment access is always written down. The messages for wrong usage are in [exit-codes.md](exit-codes.md).
+Parsing stops at the first argument that is not an option, so everything after `PROGRAM` goes to it unchanged: `masen ls --import x` runs `ls`. Only mounts and ports have a command-line form. The allowlist and environment variables are set only in the profile, so network and environment access is always written down. 
+
+## Usage errors
+
+A usage error prints one line with a correction on stderr and exits 125. It does not print the help text. `masen --help` shows the full help.
+
+| Mistake | Message |
+|---|---|
+| unknown option | `masen: unknown option --bogus. Try masen --help` |
+| no program and no profile | `masen: no program or profile here. Try masen --mount .:ro ls, masen --import TEMPLATE, or masen --help` |
+| profile without entrypoints | `masen: no program and no entrypoint in the profile. Try masen --edit to add entrypoints, or masen --help` |
+| `--mount` without a path | `masen: --mount needs a path. Try masen --mount .:ro ls` |
+| `--port` without a mapping | `masen: --port needs a mapping such as --port 8080:3000. Try masen --help` |
+| `--edit` or `--import` with other options | `masen: --edit takes no other option. Try masen --help` |
+
+Other messages for wrong usage are in [exit-codes.md](exit-codes.md).
 
 Output of masen itself (warning, summary, refusals, errors) goes to stderr, so the program's stdout stays clean. It is coloured on a terminal and respects `NO_COLOR`. Strings that come from the sandbox or the profile are printed escaped.
 
@@ -73,15 +88,14 @@ A profile applies only to the folder where you created it. In a subfolder, masen
 
 ## Inspect
 
-`masen --inspect` shows what a run in this folder gets. It loads and checks the profile, resolves the mounts and prints the full summary with the last line. Then it prints the names of all entrypoints and the planned ports:
+`masen --inspect` shows what a run in this folder gets. It loads and checks the profile, resolves the mounts and prints the full summary with the last line. Then it prints the names of all entrypoints:
 
 ```
 Entrypoints: build, test, review
-Planned port: 127.0.0.1:8080 -> sandbox 3000  profile
 No ports opened. No program started.
 ```
 
-It shows no entrypoint arguments and no environment values. The ports are planned: masen did not test if the host ports are free. `--inspect` shows no menu, opens no port and starts no program. Use `masen true` to test that the sandbox starts.
+It shows no entrypoint arguments and no environment values. The ports in the `Ports:` section are planned: masen did not test if the host ports are free. `--inspect` shows no menu, opens no port and starts no program. Use `masen true` to test that the sandbox starts.
 
 `--mount` and `--port` show what a run with the same options gets. Without a profile, `--inspect` shows the defaults. An error exits with 125, as in a run.
 

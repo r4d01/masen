@@ -38,10 +38,34 @@ func (e Interrupted) Error() string { return "interrupted by " + e.Signal.String
 var errWoken = errors.New("woken")
 
 // ErrDoesNotFit is returned, before the terminal changes mode, when the rows
-// and the footer are taller than the screen.
-var ErrDoesNotFit = errors.New("the entrypoint menu doesn't fit the terminal; use --entrypoint NAME or give a program")
+// and the footer are taller than the screen, or when the screen is too narrow
+// to show a complete name. A cut name can look the same as another name, so
+// masen never shows a menu with a cut name.
+var ErrDoesNotFit = errors.New("the entrypoint menu does not fit the terminal; use --entrypoint NAME or give a program")
 
-const footer = "↑/↓ move · Enter run · Esc cancel · masen --edit changes the list"
+const (
+	footer      = "↑/↓ move · Enter run · Esc cancel · masen --edit changes the list"
+	shortFooter = "↑/↓  Enter run  Esc cancel"
+)
+
+// footerFor returns the footer that fits the width. When no footer fits, the
+// short footer is cut.
+func footerFor(width int) string {
+	if cut(footer, width) == footer {
+		return footer
+	}
+	return shortFooter
+}
+
+// row returns the text of a row before it is cut. The description follows the
+// name, so cutting the row cuts the description first.
+func row(mark string, it Item) string {
+	line := mark + " " + summary.Escape(it.Name)
+	if d := firstLine(it.Description); d != "" {
+		line += "  " + summary.Escape(d)
+	}
+	return line
+}
 
 // Choose shows the menu on out, reads keys from in with the terminal in raw mode
 // and returns the index of the chosen item. Both files must be terminals. Choose
@@ -54,6 +78,12 @@ func Choose(in, out *os.File, items []Item) (int, error) {
 		// the screen.
 		if len(items)+1 > h-1 {
 			return 0, ErrDoesNotFit
+		}
+		for _, it := range items {
+			label := "[x] " + summary.Escape(it.Name)
+			if cut(label, w) != label {
+				return 0, ErrDoesNotFit
+			}
 		}
 		width = w
 	}
@@ -271,13 +301,9 @@ func draw(out io.Writer, items []Item, cur, width int, redraw bool) {
 		if i == cur {
 			mark = "[x]"
 		}
-		line := mark + " " + summary.Escape(it.Name)
-		if d := firstLine(it.Description); d != "" {
-			line += "  " + summary.Escape(d)
-		}
-		b.WriteString("\r\x1b[K" + cut(line, width) + "\r\n")
+		b.WriteString("\r\x1b[K" + cut(row(mark, it), width) + "\r\n")
 	}
-	b.WriteString("\r\x1b[K" + cut(footer, width) + "\r\n")
+	b.WriteString("\r\x1b[K" + cut(footerFor(width), width) + "\r\n")
 	io.WriteString(out, b.String())
 }
 

@@ -17,7 +17,7 @@ Everything else is invisible until you mount it. The program has its own user, P
 
 Risk: the current folder is writable and includes `.git`. The program can change history, hooks and config there. Use `.: ro` or `.: overlay` to prevent that.
 
-A run never creates files or folders on the host; only `masen --edit` writes, and only the profile you save. Because the home folder is fresh and in memory, sessions, history and settings written there are lost after the run unless they live in an `rw` mount, and large writes there use RAM.
+A run only reads the profile. `masen --import` creates it and `masen --edit` changes it. A program can change the files in the project and in other writable mounts. Because the home folder is fresh and in memory, sessions, history and settings written there are lost after the run unless they live in an `rw` mount, and large writes there use RAM.
 
 ## Modes
 
