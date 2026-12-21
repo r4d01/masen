@@ -33,8 +33,8 @@ func yamlExamples(text string) []string {
 	}
 }
 
-// Every ```yaml block in the manual is a profile or a template. Text that is
-// not meant to parse must use another fence language.
+// Each ```yaml block in the manual is a profile or a template. Text that must
+// not parse uses another fence language.
 func TestManualYAMLExamplesParse(t *testing.T) {
 	pages, err := filepath.Glob(filepath.FromSlash(manualGlob))
 	if err != nil {

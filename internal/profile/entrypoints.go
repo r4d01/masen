@@ -8,20 +8,20 @@ import (
 	"go.yaml.in/yaml/v3"
 )
 
-// Entrypoint is a named command the profile can start in the sandbox.
+// Entrypoint is a named command that the profile can start in the sandbox.
 type Entrypoint struct {
 	Name        string
-	Command     []string // run without a shell, like a program and its arguments
+	Command     []string // runs without a shell, as a program with its arguments
 	Description string   // optional
 }
 
-// Entrypoints keeps the order of the file; names are unique.
+// Entrypoints keeps the order of the file. The names are unique.
 type Entrypoints []Entrypoint
 
 var entrypointNameRE = regexp.MustCompile(`^[A-Za-z0-9._-]+$`)
 
-// UnmarshalYAML decodes the list through its nodes, so every error names the
-// line of the offending entry or field.
+// UnmarshalYAML decodes the list through its nodes, so that each error names the
+// line of the entry or field with the fault.
 func (e *Entrypoints) UnmarshalYAML(n *yaml.Node) error {
 	if n.Kind == yaml.ScalarNode && n.Tag == "!!null" {
 		return nil

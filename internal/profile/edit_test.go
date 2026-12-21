@@ -102,7 +102,7 @@ func TestReadForEditFIFO(t *testing.T) {
 
 func TestReadForEditResults(t *testing.T) {
 	home, dir := setup(t)
-	// Invalid profile is returned with its bytes.
+	// An invalid profile is returned with its bytes.
 	p := filepath.Join(dir, FileName("/x"))
 	write(t, p, "mount: nonsense\n", 0o640)
 	o, err := ReadForEdit(home, "/x")
@@ -124,7 +124,7 @@ func TestReadForEditResults(t *testing.T) {
 	}
 }
 
-// listing returns the sorted names in dir, or nil when it doesn't exist.
+// listing returns the sorted names in dir, or nil when dir does not exist.
 func listing(t *testing.T, dir string) []string {
 	t.Helper()
 	es, err := os.ReadDir(dir)
@@ -248,8 +248,8 @@ func TestSaveConflicts(t *testing.T) {
 		p := filepath.Join(dir, FileName("/x"))
 		write(t, p, "env: [A]\n", 0o600)
 		o, _ := ReadForEdit(home, "/x")
-		// Same bytes, different inode (the old file is kept alive by a hardlink
-		// elsewhere, so the inode number cannot be reused).
+		// The bytes are the same but the inode is different. A hardlink elsewhere
+		// keeps the old file alive, so the inode number cannot be used again.
 		keep := filepath.Join(home, "keep")
 		os.Rename(p, keep)
 		write(t, p, "env: [A]\n", 0o600)
@@ -307,8 +307,8 @@ func TestSaveConflicts(t *testing.T) {
 		if !errors.As(err, &c) {
 			t.Fatalf("got %v", err)
 		}
-		// The folders were created by this call, but a profile now sits in
-		// them, so Remove leaves them (and the other file) alone.
+		// This call created the folders, but a profile is now in them. Remove leaves
+		// the folders and the other file.
 		if b, _ := os.ReadFile(p); string(b) != "env: [B]\n" {
 			t.Errorf("other file touched: %q", b)
 		}
@@ -412,8 +412,8 @@ func TestSaveSymlinkAfterChecks(t *testing.T) {
 }
 
 func TestSaveFailureLeavesNothing(t *testing.T) {
-	// The checks pass but the temporary file cannot be created: the folders
-	// this call made are removed again.
+	// The checks pass but the call cannot create the temporary file. The call
+	// removes the folders that it made.
 	home := t.TempDir()
 	os.Chmod(home, 0o755)
 	o, _ := ReadForEdit(home, "/x")
@@ -426,7 +426,7 @@ func TestSaveFailureLeavesNothing(t *testing.T) {
 		t.Fatal("accepted")
 	}
 	os.Chmod(dir, 0o700)
-	// Both folders were made by this call, so both are gone again.
+	// This call made both folders, so it removed both.
 	if got := listing(t, filepath.Join(home, ".config")); len(got) != 0 {
 		t.Errorf("left over in ~/.config: %v", got)
 	}

@@ -80,14 +80,15 @@ func TestWaylandDisplayErrors(t *testing.T) {
 			}
 		})
 	}
-	// Characters that YAML reads differently are fine: the value is not YAML.
+	// The value is not YAML, so characters that YAML reads in another way are
+	// accepted.
 	p, err := Parse([]byte("mounts:\n  /run/${masen.WaylandDisplay}: ro\n"), Variables{WaylandDisplay: "a#b:c"})
 	if err != nil || p.Mounts[0].Path != "/run/a#b:c" {
 		t.Errorf("got %v, %v", p.Mounts, err)
 	}
 }
 
-// Only mount paths and entrypoint commands are expanded.
+// The expansion changes only mount paths and entrypoint commands.
 func TestVariablesOnlyInMountsAndCommands(t *testing.T) {
 	const text = "# ${masen.Foo}\nmounts:\n  ${masen.WorkingDirectory}/m: ro # ${masen.Foo}\n" +
 		"entrypoints:\n  - name: n\n    description: ${masen.WorkingDirectory}\n    command: [echo, \"${masen.WorkingDirectory}\", \"${masen.UserID}\"]\n"
@@ -102,8 +103,8 @@ func TestVariablesOnlyInMountsAndCommands(t *testing.T) {
 	}
 }
 
-// allow and env keep their text, so a variable there fails the value check
-// and is not expanded.
+// The allow and env keys keep their text. A variable there fails the value
+// check, and the expansion does not change it.
 func TestVariablesStayInAllowAndEnv(t *testing.T) {
 	for _, text := range []string{"allow: [\"${masen.UserID}.example.com\"]\n", "env: [\"${masen.UserID}\"]\n"} {
 		err := parseAndPrepare(text, Variables{UserID: 7})
@@ -138,8 +139,8 @@ func TestClaudeName(t *testing.T) {
 	}
 }
 
-// The same profile gives each folder its own paths, and the error of a bad
-// variable names the profile file and the line.
+// The same profile gives each folder its own paths. The error of a bad variable
+// names the profile file and the line.
 func TestLoadExpandsForTheFolder(t *testing.T) {
 	home, dir := setup(t)
 	const text = "mounts:\n  ${masen.WorkingDirectory}/x: ro\n  /run/user/${masen.UserID}/${masen.WaylandDisplay}: ro\n"
@@ -159,8 +160,9 @@ func TestLoadExpandsForTheFolder(t *testing.T) {
 	}
 }
 
-// The decoder refuses an alias for a command, a command word or an entrypoint,
-// with a line number and before any expansion. So the expansion never sees one.
+// The decoder refuses an alias for a command, a command word or an entrypoint.
+// The error has a line number. The refusal occurs before the expansion, so the
+// expansion never sees an alias.
 func TestVariablesAliasInEntrypointsIsRefused(t *testing.T) {
 	for text, want := range map[string]string{
 		"entrypoints:\n  - name: a\n    command: &c [echo, \"${masen.Foo}\"]\n  - name: b\n    command: *c\n": "line 5: entrypoint command must be a non-empty list of strings",
@@ -171,15 +173,15 @@ func TestVariablesAliasInEntrypointsIsRefused(t *testing.T) {
 			t.Errorf("%q: got %v, want %q", text, err, want)
 		}
 	}
-	// The same command written in place expands, and its error has a line.
+	// The same command, written in place, expands. Its error has a line.
 	_, err := Parse([]byte("entrypoints:\n  - name: a\n    command: [echo, \"${masen.Foo}\"]\n"), Variables{})
 	if err == nil || !strings.HasPrefix(err.Error(), "line 3: unknown variable") {
 		t.Errorf("got %v", err)
 	}
 }
 
-// A mount section or a value that is an alias is refused by the decoder before
-// any expansion, and the lookup of a line never panics for a missing node.
+// The decoder refuses a mount section or a value that is an alias, before the
+// expansion. The lookup of a line does not panic for a missing node.
 func TestVariablesAliasInMountsAndMissingNodes(t *testing.T) {
 	for _, text := range []string{
 		"mounts: {a: &r ro, b: *r, ${masen.Foo}: ro}\n",

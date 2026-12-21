@@ -9,8 +9,8 @@ import (
 	"github.com/r4d01/masen/internal/spec"
 )
 
-// accepted reports whether a profile text passes both profile.Parse and
-// spec.Prepare. A value is refused if either one refuses it.
+// accepted reports whether a profile text passes profile.Parse and spec.Prepare.
+// Each of them can refuse a value.
 func accepted(t *testing.T, text string) bool {
 	t.Helper()
 	p, err := profile.Parse([]byte(text), profile.Variables{})
