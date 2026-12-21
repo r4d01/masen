@@ -47,7 +47,7 @@ Tasks 01–04 add `manual/` pages from the current README and leave README.md un
 - **Done when:** the menu refusal and footer are quoted in `entrypoints.md` and the sync error in `import-edit.md`, and their tests read those pages; `TestExitCodesAfterStarted` covers 125; all test commands pass.
 
 ### 04-recipes
-- **Status:** to do
+- **Status:** done
 - **Goal:** `manual/recipes.md` with the starter as the advanced choice, after stating that every entrypoint shares every mount, env grant and allowed host; Claude Code and Codex stay marked unverified.
 - **Touches:** manual/recipes.md, internal/profile/starter_template_test.go, a new test file in internal/profile/
 - **Depends on:** none
