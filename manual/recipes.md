@@ -2,7 +2,7 @@
 
 Project files for common tools. Copy one into a project file of your working directory with `masen --import` (a saved `.yaml.tmpl` file or an `https` URL), then read the summary with `masen true` before you run anything.
 
-**Read this first.** A project file has one set of mounts, `env` names and allowed hosts, and every entrypoint of the project file shares all of them. If a project file holds the Claude Code credentials and the GitHub CLI login, then `vscode`, `claude` and any program you start with plain `masen PROGRAM` can read both, and can send them to every allowed host. Give a directory only what its programs need.
+**Read this first.** The recipes below put all grants at the top level of a project file. Then every entrypoint and any program that you start with plain `masen PROGRAM` gets all of them. If one project file holds the Claude Code credentials and the GitHub CLI login, `vscode` and `claude` can read both, and can send them to every allowed host. To limit this, put the grants of each tool in a named profile and list the profiles in the `use` list of each entrypoint (see [profiles.md](profiles.md)). The starter template (below) does this. Give a directory only what its programs need.
 
 Only the VS Code recipe was tried by hand. The Claude Code, Git and GitHub CLI recipes have not been run under masen yet: treat them as a starting point and don't take them as proof that the tool works.
 
@@ -146,7 +146,7 @@ masen --entrypoint vscode
 
 ## The starter template (advanced)
 
-`templates/starter.yaml.tmpl` in the masen repository combines the Claude Code, VS Code, Git and GitHub CLI recipes in one project file, with `claude` and `vscode` entrypoints. Import it from your checkout or from its raw URL:
+`templates/starter.yaml.tmpl` in the masen repository combines the Claude Code, VS Code, Git and GitHub CLI recipes in one project file, with `claude`, `vscode` and `gh` entrypoints. Import it from your checkout or from its raw URL:
 
 ```sh
 cd ~/src/myproject
@@ -155,7 +155,15 @@ masen --import ~/opt/masen-src/templates/starter.yaml.tmpl
 # masen --import https://raw.githubusercontent.com/r4d01/masen/main/templates/starter.yaml.tmpl
 ```
 
-Use it only when you want all four tools in one directory, and read the first section of this page: every entrypoint shares every mount, `env` name and allowed host. So `claude` can read the GitHub CLI login and use the Wayland socket, and `vscode` can read the Claude Code credentials. Delete the parts you don't need, change the lines marked `adapt`, then run `masen true` and read the summary.
+The template has an empty top level and four profiles: `claude`, `vscode`, `git` and `gh`. Each entrypoint gets only the profiles in its `use` list:
+
+| Entrypoint | Profiles | Does not get |
+|---|---|---|
+| `claude` | `claude`, `git` | the GitHub CLI login, the Wayland socket |
+| `vscode` | `vscode`, `git` | the Claude Code credentials, the GitHub CLI login |
+| `gh` | `git`, `gh` | the Claude Code credentials, the Wayland socket |
+
+A program that you start with plain `masen PROGRAM` gets none of these grants. To use the Claude Code extension in VS Code, add `claude` to the `use` list of `vscode`. Then `vscode` can read the Claude Code credentials. Delete the profiles and entrypoints that you do not need, change the lines marked `adapt`, then run `masen --inspect --entrypoint NAME` and read the summary.
 
 It does not run on a host without the listed tools: with the Claude installation missing, both `masen true` and `masen --entrypoint claude` fail.
 
