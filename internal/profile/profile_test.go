@@ -118,7 +118,10 @@ env: [GOFLAGS, _X1]
 	if err != nil || !r.Found {
 		t.Fatal(r, err)
 	}
-	want := Mounts{{"~/go/pkg/mod", "ro"}, {".env", "hide"}, {"~/.cache", "overlay"}, {"out", "ro"}, {"~/w", "rw"}, {"/dev/ttyACM0", "dev"}}
+	want := Mounts{
+		{Path: "~/go/pkg/mod", Mode: "ro"}, {Path: ".env", Mode: "hide"}, {Path: "~/.cache", Mode: "overlay"},
+		{Path: "out", Mode: "ro"}, {Path: "~/w", Mode: "rw"}, {Path: "/dev/ttyACM0", Mode: "dev"},
+	}
 	if len(r.Profile.Mounts) != len(want) {
 		t.Fatalf("mounts %v", r.Profile.Mounts)
 	}

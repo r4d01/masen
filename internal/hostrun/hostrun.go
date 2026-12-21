@@ -155,6 +155,7 @@ func main(args []string, d deps) int {
 	}
 
 	in := spec.Input{
+		Profile:  res.Profile.Mounts,
 		CLI:      opts.mounts,
 		Ports:    res.Profile.Ports,
 		CLIPorts: opts.ports,
@@ -164,7 +165,6 @@ func main(args []string, d deps) int {
 		Env:      d.environ(),
 		Masen:    masen,
 	}
-	in.Profile = specMounts(res.Profile.Mounts)
 	sp, err := spec.Build(in)
 	if err != nil {
 		return fail(err)
@@ -198,15 +198,6 @@ func main(args []string, d deps) int {
 	summary.Print(d.stderr, summary.Info{ProfilePath: res.Path, ProfileFound: res.Found, Entrypoint: entrypoint, Spec: sp}, color)
 
 	return d.run(runConfig{Bwrap: bwrapPath, Argv: argv, Files: files, Forward: fwd, Spec: sp, Color: color})
-}
-
-// specMounts maps a profile's mounts to spec entries.
-func specMounts(mounts []profile.Mount) []spec.MountEntry {
-	var out []spec.MountEntry
-	for _, m := range mounts {
-		out = append(out, spec.MountEntry{Path: m.Path, Mode: spec.Mode(m.Mode)})
-	}
-	return out
 }
 
 // maxListedNames is how many entrypoint names an error lists.

@@ -20,7 +20,7 @@ func TestMinimalTemplateImports(t *testing.T) {
 	if err != nil {
 		t.Fatalf("import: %v", err)
 	}
-	p := parseAndCheck(t, string(text))
+	p := parseAndCheck(t, string(text), "/home/you/src/myproject")
 	if len(p.Entrypoints) != 1 || p.Entrypoints[0].Name != "hello" {
 		t.Errorf("entrypoints = %v, want only hello", p.Entrypoints)
 	}
