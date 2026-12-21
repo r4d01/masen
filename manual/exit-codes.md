@@ -8,7 +8,7 @@
 | 128+N | The program was killed by signal N. |
 | 126 | The program was found but cannot be executed. |
 | 127 | The program was not found on the sandbox's `PATH`. |
-| 125 | masen's own error: usage error, no entrypoint chosen, bad or unsafe project file, missing path, refused mount, unsafe working directory, replaceable executable, missing `bwrap`, or the sandbox could not be set up (bubblewrap's error output is shown). Also every `--edit` and `--import` outcome except a save or no changes, including a refusal. |
+| 125 | masen's own error: usage error, no entrypoint chosen, bad or unsafe project file, missing path, refused mount, unsafe working directory, replaceable executable, missing `bwrap`, or the sandbox could not be set up (bubblewrap's error output is shown). Also every `--edit` and `--import` failure, including a refusal and a save that fails a check. |
 
 `masen --help` prints the examples and the usage to stdout and exits 0.
 

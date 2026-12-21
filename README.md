@@ -41,7 +41,7 @@ Check that `~/.local/bin` is on your `PATH`:
 command -v masen
 ```
 
-If that prints nothing, add `export PATH="$HOME/.local/bin:$PATH"` to your shell's startup file and open a new shell. Keep the binary and its source outside every working directory: masen refuses to run when its own binary lies inside the directory it sandboxes. More in [install.md](manual/install.md).
+If that prints nothing, add `export PATH="$HOME/.local/bin:$PATH"` to your shell's startup file and open a new shell. Keep the `masen` and `bwrap` executables outside the working directory and all writable mounts: masen refuses to run when one of them lies inside. More in [install.md](manual/install.md).
 
 ## First run
 

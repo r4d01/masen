@@ -144,9 +144,9 @@ func TestImportStarter(t *testing.T) {
 		t.Fatal(err)
 	}
 	hosts := map[string][]string{
-		"claude": {"api.anthropic.com", "github.com"},
-		"vscode": {"marketplace.visualstudio.com", "github.com"},
-		"gh":     {"api.github.com", "github.com"},
+		"claude":    {"api.anthropic.com", "github.com"},
+		"vscode":    {"marketplace.visualstudio.com", "github.com"},
+		"gh-status": {"api.github.com", "github.com"},
 	}
 	for name, want := range hosts {
 		d = run(t, e, "--inspect", "--entrypoint", name)
