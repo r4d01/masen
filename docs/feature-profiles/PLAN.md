@@ -43,16 +43,16 @@ Today every entrypoint gets all grants of the project file. So `vscode` can read
 
 ### 04-entrypoints
 - **Status:** to do
-- **Goal:** Prepare the top level and every entrypoint on save. Run an entrypoint with its profiles. Add the two `--inspect` forms.
-- **Touches:** internal/hostrun/, manual/profiles.md, manual/entrypoints.md, manual/usage.md, e2e/
+- **Goal:** Prepare the top level and every entrypoint on save. Run an entrypoint with its profiles. Add the two `--inspect` forms. Show the source of each allow entry and env name, as for mounts and ports. Remove the `spec.Prepare` wrapper and call `spec.PrepareSources` in its place.
+- **Touches:** internal/hostrun/, internal/spec/, internal/summary/, internal/project/ (`Prepare` calls), manual/profiles.md, manual/entrypoints.md, manual/usage.md, e2e/
 - **Depends on:** 02-decode, 03-merge
 - **Architecture:** Overview (Host side, Grants), Components (hostrun), Decisions (one preparation step)
-- **Done when:** a save refuses a conflict in any entrypoint; an e2e test shows that an entrypoint gets its profiles and `masen PROGRAM` gets only the top level; `--inspect --entrypoint NAME` prints the run summary; the manual has no "every entrypoint shares every mount" text.
+- **Done when:** a save refuses a conflict in any entrypoint; an e2e test shows that an entrypoint gets its profiles and `masen PROGRAM` gets only the top level; `--inspect --entrypoint NAME` prints the run summary; the summary and `--inspect` show `top level`, `profile NAME` or `command line` for each allow entry and env name; no code calls `spec.Prepare`; the manual has no "every entrypoint shares every mount" text.
 
 ### 05-templates
 - **Status:** to do
 - **Goal:** Split the starter template into profiles, so each entrypoint gets only its own credentials. Update `manual/recipes.md`.
 - **Touches:** templates/, manual/recipes.md, internal/project/starter_template_test.go
-- **Depends on:** 02-decode, 03-merge (can run at the same time as 04-entrypoints)
+- **Depends on:** 04-entrypoints (both change the `Prepare` calls in starter_template_test.go)
 - **Architecture:** Components (templates, README), Rules
 - **Done when:** the template test prepares every entrypoint; `vscode` gets no Claude Code credentials; `manual/recipes.md` has no "every entrypoint shares every mount" text.
