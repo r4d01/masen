@@ -19,8 +19,8 @@ import (
 	"time"
 )
 
-// portEchoDir builds e2e/testdata/portecho with CGO_ENABLED=0 into a
-// temporary folder and returns the folder, to be mounted read-only.
+// portEchoDir builds e2e/testdata/portecho with CGO_ENABLED=0 in a
+// temporary folder. It returns the folder, which the test mounts read-only.
 func portEchoDir(t *testing.T) string {
 	t.Helper()
 	bin := t.TempDir()
@@ -44,13 +44,13 @@ func freePort(t *testing.T, network, addr string) int {
 	return l.Addr().(*net.TCPAddr).Port
 }
 
-// portRun is a masen run that is still going.
+// portRun is a masen run that continues.
 type portRun struct {
 	cmd    *exec.Cmd
 	stderr *bytes.Buffer
 }
 
-// startPortRun starts masen and returns once the program has printed
+// startPortRun starts masen. It returns after the program prints
 // "listening". The caller ends the run with stop.
 func startPortRun(t *testing.T, e *testEnv, args ...string) *portRun {
 	t.Helper()
@@ -92,8 +92,8 @@ func startPortRun(t *testing.T, e *testEnv, args ...string) *portRun {
 	return r
 }
 
-// stop sends SIGTERM to masen, waits for it and returns its exit code and
-// what it wrote to stderr.
+// stop sends SIGTERM to masen and waits for it. It returns the exit code and
+// the text that masen wrote to stderr.
 func (r *portRun) stop(t *testing.T) (int, string) {
 	t.Helper()
 	r.cmd.Process.Signal(syscall.SIGTERM)
@@ -106,10 +106,10 @@ func (r *portRun) stop(t *testing.T) (int, string) {
 		}
 		code = ee.ExitCode()
 	}
-	return code, r.stderr.String() // Wait has finished the stderr copier
+	return code, r.stderr.String() // Wait ended the stderr copier
 }
 
-// echoOnce sends a line to addr and expects it back.
+// echoOnce sends a line to addr and expects the same line back.
 func echoOnce(t *testing.T, network, addr string) {
 	t.Helper()
 	c, err := net.DialTimeout(network, addr, 10*time.Second)
@@ -142,8 +142,8 @@ func TestPortFlagAddresses(t *testing.T) {
 	tests := []struct {
 		name     string
 		skipV6   bool
-		sandbox  string // address the program listens on in the sandbox
-		flagAddr string // host address in --port, "" for the default
+		sandbox  string // address on which the program listens in the sandbox
+		flagAddr string // host address in --port ("" for the default)
 		dial     func(host int) (network, addr string)
 	}{
 		{name: "127.0.0.1", sandbox: "127.0.0.1:%d", dial: func(h int) (string, string) { return "tcp", fmt.Sprintf("127.0.0.1:%d", h) }},

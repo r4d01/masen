@@ -14,7 +14,7 @@ import (
 	"golang.org/x/sys/unix"
 )
 
-// refRun runs masen like runOptsIn, but in the folder dir instead of the
+// refRun runs masen like runOptsIn, but in the folder dir and not in the
 // project folder.
 func refRun(t *testing.T, e *testEnv, dir string, args ...string) result {
 	t.Helper()
@@ -40,7 +40,7 @@ func refRun(t *testing.T, e *testEnv, dir string, args ...string) result {
 	return result{Code: code, Stdout: so.String(), Stderr: se.String()}
 }
 
-// refWantRefused checks exit 125 and that stderr contains every fragment.
+// refWantRefused checks that the exit code is 125 and that stderr contains every fragment.
 func refWantRefused(t *testing.T, r result, fragments ...string) {
 	t.Helper()
 	if r.Code != 125 {
@@ -60,10 +60,10 @@ func refWantOK(t *testing.T, r result) {
 	}
 }
 
-// refProfileModes is the one way to select a profile: the current folder's.
+// refProfileModes is the one way to select a profile: the profile of the current folder.
 var refProfileModes = []struct {
 	name string
-	// path returns the profile file to plant and the masen arguments that load it.
+	// path returns the profile file to create and the masen arguments that load it.
 	path func(e *testEnv) (string, []string)
 }{
 	{"folder", func(e *testEnv) (string, []string) {
@@ -172,8 +172,8 @@ func TestRefProfileFolders(t *testing.T) {
 	}
 }
 
-// Ownership by another user can't be set up without privileges, so these
-// tests skip unless chown works (running as root).
+// A test cannot set the owner to another user without privileges. These
+// tests skip unless chown works (the user is root).
 func TestRefOwnership(t *testing.T) {
 	const other = 65534
 	t.Run("profile file", func(t *testing.T) {
@@ -256,8 +256,8 @@ func TestRefUnsafeCurrentFolders(t *testing.T) {
 	}
 }
 
-// TestRefFIFOProfile: a FIFO as the profile is refused without being opened,
-// so masen neither hangs nor reads it. A hang fails through run's time limit.
+// TestRefFIFOProfile checks that masen refuses a FIFO as the profile and does not open it.
+// Masen must not hang and must not read the FIFO. The time limit of run fails a hang.
 func TestRefFIFOProfile(t *testing.T) {
 	for _, m := range refProfileModes {
 		t.Run(m.name, func(t *testing.T) {
