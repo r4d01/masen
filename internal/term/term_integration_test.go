@@ -12,8 +12,8 @@ import (
 	"golang.org/x/sys/unix"
 )
 
-// fakeHost returns a pseudo-terminal pair standing in for the host terminal:
-// the slave is what masen would get as stdin/stdout, the master is the test.
+// fakeHost returns a pseudo-terminal pair that replaces the host terminal:
+// masen gets the slave as stdin and stdout, and the test uses the master.
 func fakeHost(t *testing.T) (master, slave *os.File) {
 	t.Helper()
 	m, s, err := OpenPTY()
@@ -33,7 +33,7 @@ func termios(t *testing.T, f *os.File) unix.Termios {
 	return *tio
 }
 
-// readUntil reads from f until it has seen want or the timeout passes.
+// readUntil reads from f until it saw want or the timeout passes.
 func readUntil(t *testing.T, f *os.File, want string) {
 	t.Helper()
 	var got []byte
@@ -285,8 +285,8 @@ func TestRelayStopWithFullInputQueue(t *testing.T) {
 	}
 }
 
-// A relay with a terminal output but a piped stdin must leave descriptor 0
-// of the process alone when it stops.
+// A relay with a terminal output and a piped stdin must not change descriptor 0
+// of the process when it stops.
 func TestRelayStopKeepsDescriptorZeroWhenStdinIsNotTerminal(t *testing.T) {
 	_, hs := fakeHost(t)
 	pr, pw, err := os.Pipe()
@@ -296,7 +296,7 @@ func TestRelayStopKeepsDescriptorZeroWhenStdinIsNotTerminal(t *testing.T) {
 	defer pr.Close()
 	defer pw.Close()
 
-	// Make sure descriptor 0 is open, and restore it afterwards.
+	// Make sure that descriptor 0 is open, and restore it afterwards.
 	saved, err := unix.Dup(0)
 	if err == nil {
 		defer func() { _ = unix.Dup2(saved, 0); _ = unix.Close(saved) }()

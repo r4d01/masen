@@ -24,13 +24,13 @@ const (
 
 type checkedKey struct{}
 
-// checkedFrom returns what ServeHTTP stored in ctx for the request.
+// checkedFrom returns the value that ServeHTTP stored in ctx for the request.
 func checkedFrom(ctx context.Context) (*checked, bool) {
 	c, ok := ctx.Value(checkedKey{}).(*checked)
 	return c, ok && c != nil
 }
 
-// checked is what the allowlist and address checks produced for a request.
+// checked is the result of the allowlist and address checks for a request.
 type checked struct {
 	host  string
 	port  int
@@ -44,9 +44,9 @@ func clip(s string) string {
 	return s
 }
 
-// target returns the host and port a request asks for. A non-empty reason
-// means the request is malformed or unsupported and must be refused; host is
-// then whatever could be read of it.
+// target returns the host and port that a request asks for. A non-empty reason
+// means that the request is malformed or not supported and must be refused.
+// host is then the part that could be read.
 func target(r *http.Request) (host string, port int, reason string) {
 	if r.Method == http.MethodConnect {
 		h, ps, err := net.SplitHostPort(r.Host)
@@ -85,9 +85,9 @@ func (p *Proxy) refuse(w http.ResponseWriter, method, host string, port int, rea
 	http.Error(w, "masen: "+reason, http.StatusForbidden)
 }
 
-// ServeHTTP checks a request against the allowlist and the address filter,
-// then tunnels a CONNECT or forwards a plain HTTP request. Every refusal is
-// recorded; nothing is resolved before the allowlist has passed.
+// ServeHTTP checks a request against the allowlist and the address filter. It
+// then tunnels a CONNECT request or forwards a plain HTTP request. It records
+// each refusal. It resolves no name before the allowlist passes.
 func (p *Proxy) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	host, port, reason := target(r)
 	if reason != "" {
@@ -96,7 +96,7 @@ func (p *Proxy) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	}
 	host = strings.TrimSuffix(strings.ToLower(host), ".")
 
-	// The allowlist comes first: nothing is resolved before this passes.
+	// The allowlist comes first: no name is resolved before this passes.
 	entry, ok := p.match(r.Method, host, port)
 	if !ok {
 		p.refuse(w, r.Method, host, port, fmt.Sprintf("%s:%d is not allowed", strconv.Quote(clip(host)), port))
@@ -120,8 +120,8 @@ func (p *Proxy) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	p.rp.ServeHTTP(w, r.WithContext(context.WithValue(r.Context(), checkedKey{}, c)))
 }
 
-// match applies the allowlist and the method-port rule: an entry without a
-// port permits plain HTTP to 80 and CONNECT to 443 only.
+// match applies the allowlist and the method-port rule: an entry without a port
+// permits plain HTTP to port 80 and CONNECT to port 443 only.
 func (p *Proxy) match(method, host string, port int) (spec.AllowEntry, bool) {
 	for _, e := range p.allow {
 		if !e.Matches(host, port) {
@@ -141,8 +141,8 @@ type resolveError struct{ host string }
 
 func (e resolveError) Error() string { return "could not resolve " + strconv.Quote(clip(e.host)) }
 
-// addresses returns the permitted addresses for host. IP literals aren't
-// resolved.
+// addresses returns the permitted addresses for host. It does not resolve IP
+// literals.
 func (p *Proxy) addresses(ctx context.Context, host string, e spec.AllowEntry) ([]netip.Addr, error) {
 	var all []netip.Addr
 	if a, err := netip.ParseAddr(host); err == nil {
@@ -225,9 +225,9 @@ func (p *Proxy) connect(w http.ResponseWriter, r *http.Request, c *checked) {
 		}
 	}
 	done := make(chan struct{}, 2)
-	// Unlike the sandbox's relay, a failed copy closes both ends: the
-	// tunnel is tracked, and a half-open one would hold the other pipe's
-	// goroutine and the connections until the peer gives up.
+	// Unlike the relay of the sandbox, a failed copy closes both ends. The
+	// tunnel is tracked, and a half-open tunnel would keep the goroutine of the
+	// other pipe and the connections until the peer gives up.
 	pipe := func(dst, src net.Conn) {
 		_, err := io.Copy(dst, src)
 		if cw, ok := dst.(closeWriter); ok && err == nil {
@@ -262,7 +262,7 @@ func newReverseProxy() *httputil.ReverseProxy {
 		Rewrite: func(pr *httputil.ProxyRequest) {
 			c, ok := checkedFrom(pr.In.Context())
 			if !ok {
-				// Without a host the transport fails the request.
+				// Without a host, the transport fails the request.
 				pr.Out.URL.Host = ""
 				return
 			}

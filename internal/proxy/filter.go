@@ -42,8 +42,8 @@ func inAny(a netip.Addr, ps []netip.Prefix) bool {
 	return false
 }
 
-// blocked reports whether the address is in a refused range. IPv6 addresses
-// that embed an IPv4 address are refused if the embedded address is.
+// blocked reports whether the address is in a refused range. An IPv6 address
+// that embeds an IPv4 address is refused if the embedded address is refused.
 func blocked(a netip.Addr) bool {
 	a = a.WithZone("").Unmap()
 	if a.Is4() {
@@ -55,11 +55,11 @@ func blocked(a netip.Addr) bool {
 	b := a.As16()
 	switch {
 	case nat64Loc.Contains(a):
-		// Local-use NAT64 (RFC 8215): the local network picks the prefix
-		// length (/48 to /96), so the embedded IPv4 address can't be read
-		// reliably. 64:ff9b:1:7f00:0:100:808:808 is 8.8.8.8 read as /96 but
-		// 127.0.0.1 read as /48. The whole /48 is refused; only an equal
-		// IP-literal entry lifts it (see allowed).
+		// Local-use NAT64 (RFC 8215): the local network chooses the prefix
+		// length (/48 to /96), so the embedded IPv4 address cannot be read
+		// reliably. 64:ff9b:1:7f00:0:100:808:808 is 8.8.8.8 when read as /96
+		// but 127.0.0.1 when read as /48. The whole /48 is refused. Only an
+		// equal IP-literal entry lifts it (see allowed).
 		return true
 	case nat64.Contains(a):
 		// Well-known prefix (RFC 6052): always the /96 encoding.
@@ -70,9 +70,8 @@ func blocked(a netip.Addr) bool {
 	return inAny(a, blockedV6)
 }
 
-// allowed reports whether a may be dialled for the matched entry e. The
-// filter is lifted only when e is an IP literal equal to a, and never for
-// Teredo.
+// allowed reports whether a can be dialled for the matched entry e. The filter
+// is lifted only if e is an IP literal equal to a, and never for Teredo.
 func allowed(a netip.Addr, e spec.AllowEntry) bool {
 	a = a.WithZone("").Unmap()
 	if a.Is6() && teredo.Contains(a) {

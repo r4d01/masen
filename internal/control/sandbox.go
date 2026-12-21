@@ -8,7 +8,7 @@ import (
 	"golang.org/x/sys/unix"
 )
 
-// Sandbox is the sandbox side of the channel, used by `__init`.
+// Sandbox is the sandbox side of the channel. `__init` uses it.
 type Sandbox struct {
 	conn *net.UnixConn
 }
@@ -47,15 +47,15 @@ func (s *Sandbox) SendConn() (net.Conn, error) {
 	return unixConn(f)
 }
 
-// SendStarted tells the host that the sandbox setup has succeeded.
+// SendStarted tells the host that the sandbox setup succeeded.
 func (s *Sandbox) SendStarted() error {
 	_, err := s.conn.Write([]byte{msgStarted})
 	return err
 }
 
 // Recv waits for the next message from the host: a signal or an inbound
-// connection. Descriptors arrive close-on-exec. It returns an error when the
-// channel closes or sends something malformed.
+// connection. Descriptors arrive as close-on-exec. It returns an error when the
+// channel closes or when it receives a malformed message.
 func (s *Sandbox) Recv() (Message, error) {
 	buf := make([]byte, readBuf)
 	oob := make([]byte, unix.CmsgSpace(4))

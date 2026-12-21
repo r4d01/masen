@@ -6,8 +6,8 @@ import (
 	"os"
 )
 
-// unixConn turns f into a *net.UnixConn and closes f. It fails when f is not
-// a unix socket.
+// unixConn turns f into a *net.UnixConn and closes f. It fails if f is not a
+// unix socket.
 func unixConn(f *os.File) (*net.UnixConn, error) {
 	c, err := net.FileConn(f)
 	f.Close()

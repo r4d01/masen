@@ -1,6 +1,6 @@
-// Package connect is the SSH connect helper (role __connect). It opens an
-// HTTP CONNECT tunnel through the in-sandbox relay and copies stdin and
-// stdout through it.
+// Package connect is the SSH connect helper (role __connect). It opens an HTTP
+// CONNECT tunnel through the relay in the sandbox and copies stdin and stdout
+// through it.
 package connect
 
 import (
@@ -15,7 +15,7 @@ import (
 	"time"
 )
 
-// proxyAddr is the production relay address inside the sandbox.
+// proxyAddr is the production relay address in the sandbox.
 const proxyAddr = "127.0.0.1:3128"
 
 const (
@@ -25,7 +25,7 @@ const (
 )
 
 // Main runs the role and returns the exit code. args is the full os.Args:
-// args[1] is "__connect", args[2] the host and args[3] the port.
+// args[1] is "__connect", args[2] is the host and args[3] is the port.
 func Main(args []string) int {
 	return run(args, os.Stdin, os.Stdout, os.Stderr, proxyAddr)
 }
@@ -68,7 +68,7 @@ func run(args []string, stdin io.Reader, stdout, stderr io.Writer, proxy string)
 	}
 	_ = conn.SetDeadline(time.Time{})
 
-	// Bytes the server sent right after the 200 are already in br.
+	// br already holds the bytes that the server sent right after the 200.
 	go func() {
 		_, _ = io.Copy(conn, stdin)
 		if tc, ok := conn.(*net.TCPConn); ok {
@@ -82,7 +82,7 @@ func run(args []string, stdin io.Reader, stdout, stderr io.Writer, proxy string)
 	return 0
 }
 
-// checkTarget validates the host and port given on the command line.
+// checkTarget validates the host and port from the command line.
 func checkTarget(host, port string) error {
 	if host == "" {
 		return fmt.Errorf("empty host")
@@ -92,7 +92,7 @@ func checkTarget(host, port string) error {
 			return fmt.Errorf("invalid host")
 		}
 	}
-	// Atoi alone would accept a sign, so check for digits first.
+	// Atoi alone accepts a sign, so first check that all characters are digits.
 	for _, c := range port {
 		if c < '0' || c > '9' {
 			return fmt.Errorf("invalid port")
@@ -105,8 +105,8 @@ func checkTarget(host, port string) error {
 	return nil
 }
 
-// escape replaces non-printable ASCII bytes with \xNN. It is a smaller copy
-// of summary.Escape, because connect does not import summary.
+// escape replaces non-printable ASCII bytes with \xNN. It is a smaller copy of
+// summary.Escape, because connect does not import summary.
 func escape(s string) string {
 	var b strings.Builder
 	for i := 0; i < len(s); i++ {

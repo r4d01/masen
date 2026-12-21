@@ -7,8 +7,8 @@ import (
 	"github.com/r4d01/masen/internal/pipe"
 )
 
-// Relay accepts connections on l and hands each one to the host through send
-// (the control channel's SendConn), copying both ways with
+// Relay accepts connections on l and gives each one to the host through send
+// (the SendConn of the control channel). It copies in both directions with
 // half-close. It returns nil when l is closed.
 func Relay(l net.Listener, send func() (net.Conn, error)) error {
 	for {
