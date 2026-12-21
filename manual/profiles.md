@@ -120,7 +120,7 @@ masen: /home/you/.config/masen/project-0123456789abcdef0123456789abcdef.yaml: pr
 Two profiles can give the same path different modes. This is an error only of an entrypoint that uses both. The error of that entrypoint starts with its name and names both sources:
 
 ```
-masen: entrypoint build: mount "x" (top level, ro) and "x" (profile git, rw) both resolve to /home/you/src/myproject/x with different modes; use one mode
+masen: /home/you/.config/masen/project-0123456789abcdef0123456789abcdef.yaml: entrypoint build: mount "x" (top level, ro) and "x" (profile git, rw) both resolve to /home/you/src/myproject/x with different modes; use one mode
 ```
 
 Two entries of one profile that give the same path different modes are an error of that profile, also if no entrypoint uses it. masen checks that a host path exists only for the run or the preview that uses it.

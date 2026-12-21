@@ -1098,18 +1098,25 @@ func TestEntrypointErrorPrefixIsInTheManual(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if !strings.Contains(string(page), "masen: entrypoint build: mount ") {
-		t.Error("manual/profiles.md does not quote the entrypoint error prefix")
+	e := newEnv(t)
+	e.project(t, "mounts:\n  x: ro\nprofiles:\n  - name: git\n    mounts:\n      x: rw\nentrypoints:\n  - name: build\n    command: ['true']\n    use: [git]\n")
+	e.wantErr(t, e.main("true"))
+	line := strings.NewReplacer(e.projectFile(), "/home/you/.config/masen/project-0123456789abcdef0123456789abcdef.yaml", e.proj, "/home/you/src/myproject").Replace(e.errb.String())
+	if !strings.Contains(string(page), line) {
+		t.Errorf("manual/profiles.md does not quote %q", line)
 	}
 }
 
-func TestRunRefusesEntrypointConflict(t *testing.T) {
+func TestConflictInEntrypointRefusedBeforeRun(t *testing.T) {
 	e := newEnv(t)
 	e.project(t, "mounts:\n  /data: ro\nprofiles:\n  - name: wide\n    mounts:\n      /data: rw\nentrypoints:\n  - name: ok\n    command: ['true']\n  - name: bad\n    command: ['true']\n    use: [wide]\n")
 	e.wantErr(t, e.main("true"))
 	want := "masen: " + e.projectFile() + ": entrypoint bad: mount \"/data\" (top level, ro) and \"/data\" (profile wide, rw) both resolve to /data with different modes; use one mode\n"
 	if got := e.errb.String(); got != want {
 		t.Errorf("stderr = %q, want %q", got, want)
+	}
+	if len(e.runs) != 0 {
+		t.Error("ran")
 	}
 }
 
