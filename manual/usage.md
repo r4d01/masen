@@ -98,7 +98,7 @@ Entrypoints:
 No ports opened. No program started.
 ```
 
-`masen --inspect --entrypoint NAME` prints the same summary as a run of that entrypoint, with the line `Entrypoint: NAME`. It does not list the entrypoints.
+`masen --inspect --entrypoint NAME` prints the same summary as a run of that entrypoint, with the line `Entrypoint: NAME`. It does not list the entrypoints. It ends with the line `No ports opened. No program started.`
 
 It shows no entrypoint arguments and no environment values. The ports in the `Ports:` section are planned: masen did not test if the host ports are free. `--inspect` shows no menu, opens no port and starts no program. Use `masen true` to test that the sandbox starts.
 

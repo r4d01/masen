@@ -1043,7 +1043,7 @@ func TestInspectEntrypointPrintsRunSummary(t *testing.T) {
 	if c := e.main("--inspect", "--entrypoint", "api"); c != 0 {
 		t.Fatalf("exit = %d; stderr:\n%s", c, e.errb)
 	}
-	if e.errb.String() != runOut {
+	if e.errb.String() != runOut+"No ports opened. No program started.\n" {
 		t.Errorf("inspect:\n%s\nrun:\n%s", e.errb, runOut)
 	}
 	for _, want := range []string{"  creds.example.com  profile creds\n", "CREDS_TOKEN (profile creds, unset)", "TOP_VAR (top level, unset)", "profile creds\n"} {

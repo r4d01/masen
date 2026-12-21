@@ -42,7 +42,7 @@ Today every entrypoint gets all grants of the project file. So `vscode` can read
 - **Done when:** tests show the merge of identical entries, both conflict errors with both sources, an identical `--mount` and `--port` that merge, and the source labels in the summary; the manual quotes the changed messages.
 
 ### 04-entrypoints
-- **Status:** to do
+- **Status:** done
 - **Goal:** Prepare the top level and every entrypoint on save. Run an entrypoint with its profiles. Add the two `--inspect` forms. Show the source of each allow entry and env name, as for mounts and ports. Remove the `spec.Prepare` wrapper and call `spec.PrepareSources` in its place.
 - **Touches:** internal/hostrun/, internal/spec/, internal/summary/, internal/project/ (`Prepare` calls), manual/profiles.md, manual/entrypoints.md, manual/usage.md, e2e/
 - **Depends on:** 02-decode, 03-merge

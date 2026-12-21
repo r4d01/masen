@@ -214,7 +214,12 @@ func PrintPlan(w io.Writer, entrypoints []PlanEntry, color bool) {
 		}
 		p("  %s  %s", Escape(ep.Name), use)
 	}
-	p("No ports opened. No program started.")
+	PrintNothingRan(w)
+}
+
+// PrintNothingRan tells that --inspect opened no port and started no program.
+func PrintNothingRan(w io.Writer) {
+	fmt.Fprintln(w, "No ports opened. No program started.")
 }
 
 // envName shows an env name with its source. A variable that masen sets or

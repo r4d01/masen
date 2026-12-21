@@ -71,7 +71,7 @@ func TestInspectEntrypointShowsRunSummary(t *testing.T) {
 	e := profilesEnv(t)
 	run1 := run(t, e, "--entrypoint", "cred")
 	insp := run(t, e, "--inspect", "--entrypoint", "cred")
-	if insp.Code != 0 || insp.Stderr != run1.Stderr {
+	if insp.Code != 0 || insp.Stderr != run1.Stderr+"No ports opened. No program started.\n" {
 		t.Errorf("inspect exit %d\nstderr:\n%s\nrun stderr:\n%s", insp.Code, insp.Stderr, run1.Stderr)
 	}
 	list := run(t, e, "--inspect")

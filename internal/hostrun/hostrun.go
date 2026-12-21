@@ -198,6 +198,8 @@ func main(args []string, d deps) int {
 		summary.Print(d.stderr, summary.Info{ProjectPath: res.Path, ProjectFound: res.Found, Entrypoint: entrypoint, WorkDir: cwd, Spec: sp}, color)
 		if entrypoint == "" {
 			summary.PrintPlan(d.stderr, planEntries(res.File.Entrypoints), color)
+		} else {
+			summary.PrintNothingRan(d.stderr)
 		}
 		return 0
 	}
