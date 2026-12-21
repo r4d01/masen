@@ -218,7 +218,7 @@ func TestMissingPath(t *testing.T) {
 		t.Errorf("a file path gets no mkdir hint: %v", err)
 	}
 	_, err = f.build([]MountEntry{me("~/nope/", ModeRO)}, nil)
-	wantErr(t, err, "create it (mkdir -p /home/u/nope), or fix the entry with masen --edit")
+	wantErr(t, err, "create the directory, or fix the entry with masen --edit")
 	f.dirs("/home/u/dir")
 	_, err = f.build([]MountEntry{me("~/dir/sub/x", ModeRO)}, nil)
 	wantErr(t, err, `mount "~/dir/sub/x"`, "/home/u/dir/sub does not exist", "masen --edit")
@@ -228,7 +228,7 @@ func TestMissingPath(t *testing.T) {
 		t.Errorf("a --mount entry is not fixed with --edit: %v", err)
 	}
 	_, err = f.build(nil, []MountEntry{me("/home/u/proj/../cli/", ModeRO)})
-	wantErr(t, err, "/home/u/cli does not exist", "create it (mkdir -p /home/u/cli), or fix or drop this --mount")
+	wantErr(t, err, "/home/u/cli does not exist", "create the directory, or fix or drop this --mount")
 	f.link("/home/u/dangling", "/gone")
 	_, err = f.build([]MountEntry{me("~/dangling", ModeRO)}, nil)
 	if err == nil {
@@ -733,7 +733,7 @@ func TestMissingPathMessagesAreQuoted(t *testing.T) {
 		t.Errorf("--mount error = %v", err)
 	}
 	_, err = f.build([]MountEntry{me("~/x/", ModeRO)}, nil)
-	if err == nil || !strings.Contains(err.Error(), "create it (mkdir -p /home/u/x), or fix") {
+	if err == nil || !strings.Contains(err.Error(), "create the directory, or fix") {
 		t.Errorf("folder error = %v", err)
 	}
 	page, rerr := os.ReadFile("../../manual/exit-codes.md")
@@ -743,7 +743,7 @@ func TestMissingPathMessagesAreQuoted(t *testing.T) {
 	for _, want := range []string{
 		strings.ReplaceAll(profileMsg, "/home/u/", "/home/you/"),
 		"...; create it, or fix or drop this --mount",
-		"(mkdir -p DIR)",
+		`masen: mount "missing files/": /home/you/project/missing files does not exist; create the directory, or fix or drop this --mount`,
 	} {
 		if !strings.Contains(string(page), want) {
 			t.Errorf("manual/exit-codes.md does not quote %q", want)

@@ -247,12 +247,12 @@ func selfBinds(mounts []Mount) []Mount {
 }
 
 // missingHint tells how to fix a mount whose source is missing. The fix
-// depends on where the entry came from, and mkdir -p is suggested only for a
-// path written as a folder (ending in '/').
+// depends on where the entry came from. Suggest a directory only when the
+// original path ends in a slash.
 func missingHint(e ResolvedMount) string {
 	create := "create it"
 	if strings.HasSuffix(e.Path, "/") {
-		create = "create it (mkdir -p " + e.Dest + ")"
+		create = "create the directory"
 	}
 	if e.Origin == OriginCLI {
 		return create + ", or fix or drop this --mount"
