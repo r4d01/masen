@@ -15,6 +15,7 @@ type Info struct {
 	ProfilePath  string // the profile used, or the path where one is expected
 	ProfileFound bool
 	Entrypoint   string // the entrypoint's name, empty for a program of the command line
+	ProjectDir   string // the physical current folder
 	Spec         spec.Spec
 }
 
@@ -146,6 +147,67 @@ func Print(w io.Writer, info Info, color bool) {
 	} else {
 		p("  %s", strings.Join(names, ", "))
 	}
+
+	p("")
+	p("%s", lastLine(st, info))
+}
+
+// projectMode returns the mode of the mount that holds the project folder:
+// the mount at the folder, or else the deepest mount above it.
+func projectMode(s spec.Spec, dir string) spec.Mode {
+	var mode spec.Mode
+	best := -1
+	for _, m := range s.Mounts {
+		if m.SelfBind || m.Symlink != "" {
+			continue
+		}
+		if (m.Dest == dir || m.Dest == "/" || strings.HasPrefix(dir, m.Dest+"/")) && len(m.Dest) >= best {
+			mode, best = m.Mode, len(m.Dest)
+		}
+	}
+	return mode
+}
+
+// lastLine is the one line that ends the summary. The mode of the project
+// mount is first, so that a long path cannot push it out of view.
+func lastLine(st style, info Info) string {
+	mode := string(projectMode(info.Spec, info.ProjectDir))
+	if mode == string(spec.ModeRW) || mode == string(spec.ModeOverlay) {
+		mode = st.yellow(mode)
+	}
+	status := "profile loaded"
+	if !info.ProfileFound {
+		status = "no profile, defaults apply"
+	}
+	line := fmt.Sprintf("Project %s  %s  %s", mode, Escape(info.ProjectDir), status)
+	if info.Entrypoint != "" {
+		line += "  entrypoint " + Escape(info.Entrypoint)
+	}
+	return line
+}
+
+// PrintPlan writes what --inspect adds to the summary: all entrypoint names
+// and the ports that a run would open. It says that nothing was opened or
+// started.
+func PrintPlan(w io.Writer, entrypoints []string, ports []spec.Port, color bool) {
+	st := style{color}
+	p := func(format string, a ...any) { fmt.Fprintf(w, format+"\n", a...) }
+	names := "none"
+	if len(entrypoints) > 0 {
+		esc := make([]string, len(entrypoints))
+		for i, n := range entrypoints {
+			esc[i] = Escape(n)
+		}
+		names = strings.Join(esc, ", ")
+	}
+	p("%s %s", st.bold("Entrypoints:"), names)
+	if len(ports) == 0 {
+		p("%s none", st.bold("Planned ports:"))
+	}
+	for _, port := range ports {
+		p("%s %s", st.bold("Planned port:"), portLine(st, port))
+	}
+	p("No ports opened. No program started.")
 }
 
 func envName(st style, name, suffix string) string {
