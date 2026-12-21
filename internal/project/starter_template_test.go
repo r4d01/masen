@@ -1,6 +1,7 @@
 package project
 
 import (
+	"fmt"
 	"os"
 	"path/filepath"
 	"slices"
@@ -43,8 +44,22 @@ func importStarter(t *testing.T, directory string) string {
 	return string(text)
 }
 
-// parseAndCheck decodes text with Parse and runs spec.PrepareSources for the working
-// directory.
+// prepareEntrypoint prepares the top level and the profiles of one entrypoint, as a run does.
+func prepareEntrypoint(f File, e Entrypoint, directory string) (spec.Prepared, error) {
+	sources := []spec.Source{{Origin: spec.OriginProject, Mounts: f.Mounts, Ports: f.Ports, Allow: f.Allow, Env: f.Env}}
+	for _, name := range e.Use {
+		i := slices.IndexFunc(f.Profiles, func(p Profile) bool { return p.Name == name })
+		if i < 0 {
+			return spec.Prepared{}, fmt.Errorf("no profile %q", name)
+		}
+		g := f.Profiles[i].Grants
+		sources = append(sources, spec.Source{Origin: spec.ProfileOrigin(name), Mounts: g.Mounts, Ports: g.Ports, Allow: g.Allow, Env: g.Env})
+	}
+	return spec.PrepareSources(sources, testHome, directory)
+}
+
+// parseAndCheck decodes text with Parse. It prepares the top level and every entrypoint
+// for the working directory.
 func parseAndCheck(t *testing.T, text, directory string) File {
 	t.Helper()
 	p, err := Parse([]byte(text), Variables{WorkingDir: directory, UserID: 1000})
@@ -54,7 +69,35 @@ func parseAndCheck(t *testing.T, text, directory string) File {
 	if _, err := prepareTop(p.Grants, testHome, directory); err != nil {
 		t.Fatalf("spec.PrepareSources: %v", err)
 	}
+	for _, e := range p.Entrypoints {
+		if _, err := prepareEntrypoint(p, e, directory); err != nil {
+			t.Fatalf("entrypoint %s: %v", e.Name, err)
+		}
+	}
 	return p
+}
+
+// grantedPaths returns the mount paths that the entrypoint gets.
+func grantedPaths(t *testing.T, f File, name string) []string {
+	t.Helper()
+	i := slices.IndexFunc(f.Entrypoints, func(e Entrypoint) bool { return e.Name == name })
+	if i < 0 {
+		t.Fatalf("no entrypoint %s", name)
+	}
+	var paths []string
+	for _, m := range f.Mounts {
+		paths = append(paths, m.Path)
+	}
+	for _, u := range f.Entrypoints[i].Use {
+		for _, p := range f.Profiles {
+			if p.Name == u {
+				for _, m := range p.Mounts {
+					paths = append(paths, m.Path)
+				}
+			}
+		}
+	}
+	return paths
 }
 
 func TestStarterTemplateImports(t *testing.T) {
@@ -66,8 +109,9 @@ func TestStarterTemplateImports(t *testing.T) {
 			}
 			p := parseAndCheck(t, text, directory)
 			want := "~/.claude/projects/" + claudeName(directory)
-			if !slices.ContainsFunc(p.Mounts, func(m spec.MountEntry) bool { return m.Path == want && m.Mode == spec.ModeRW }) {
-				t.Errorf("no rw mount %s in %v", want, p.Mounts)
+			claude := p.Profiles[slices.IndexFunc(p.Profiles, func(q Profile) bool { return q.Name == "claude" })]
+			if !slices.ContainsFunc(claude.Mounts, func(m spec.MountEntry) bool { return m.Path == want && m.Mode == spec.ModeRW }) {
+				t.Errorf("no rw mount %s in %v", want, claude.Mounts)
 			}
 		})
 	}
@@ -88,14 +132,21 @@ func TestStarterTemplateRules(t *testing.T) {
 			t.Errorf("comment contains a variable: %s", line)
 		}
 	}
-	for _, key := range []string{"mounts:", "allow:", "env:"} {
+	for _, key := range []string{"profiles:", "entrypoints:"} {
 		if n := strings.Count(raw, "\n"+key+"\n"); n != 1 {
 			t.Errorf("%s appears %d times, want once", key, n)
 		}
 	}
 
 	p := parseAndCheck(t, importStarter(t, starterDirs[0]), starterDirs[0])
-	for _, m := range p.Mounts {
+	if len(p.Mounts)+len(p.Allow)+len(p.Env)+len(p.Ports) != 0 {
+		t.Errorf("the top level grants something: %+v", p.Grants)
+	}
+	var mounts Mounts
+	for _, profile := range p.Profiles {
+		mounts = append(mounts, profile.Mounts...)
+	}
+	for _, m := range mounts {
 		if !strings.HasPrefix(m.Path, "~/") && m.Path != "/run/user/1000/wayland-0" && m.Path != "/usr/bin/xdg-open" {
 			t.Errorf("mount %s does not start with ~/", m.Path)
 		}
@@ -111,8 +162,39 @@ func TestStarterTemplateRules(t *testing.T) {
 	for _, e := range p.Entrypoints {
 		names = append(names, e.Name)
 	}
-	if want := []string{"claude", "vscode"}; !slices.Equal(names, want) {
+	if want := []string{"claude", "vscode", "gh"}; !slices.Equal(names, want) {
 		t.Errorf("entrypoints = %v, want %v", names, want)
+	}
+}
+
+// Each entrypoint gets only its own credentials.
+func TestStarterTemplateSeparatesCredentials(t *testing.T) {
+	p := parseAndCheck(t, importStarter(t, starterDirs[0]), starterDirs[0])
+	const (
+		claudeLogin = "~/.claude/.credentials.json"
+		ghLogin     = "~/.config/gh/"
+		wayland     = "/run/user/1000/wayland-0"
+	)
+	cases := []struct {
+		entrypoint string
+		has, lacks []string
+	}{
+		{"claude", []string{claudeLogin, "~/.gitconfig"}, []string{ghLogin, wayland}},
+		{"vscode", []string{wayland, "~/.gitconfig"}, []string{claudeLogin, ghLogin}},
+		{"gh", []string{ghLogin, "~/.gitconfig"}, []string{claudeLogin, wayland}},
+	}
+	for _, c := range cases {
+		paths := grantedPaths(t, p, c.entrypoint)
+		for _, want := range c.has {
+			if !slices.Contains(paths, want) {
+				t.Errorf("%s lacks %s", c.entrypoint, want)
+			}
+		}
+		for _, bad := range c.lacks {
+			if slices.Contains(paths, bad) {
+				t.Errorf("%s gets %s", c.entrypoint, bad)
+			}
+		}
 	}
 }
 
@@ -156,8 +238,8 @@ func TestStarterTemplatePorts(t *testing.T) {
 	}
 	lines := strings.Split(raw, "\n")
 	start := slices.Index(lines, "# ports:")
-	if start < 0 || start < slices.Index(lines, "env:") {
-		t.Fatal("commented-out ports block missing after env:")
+	if start < 0 || start < slices.Index(lines, "entrypoints:") {
+		t.Fatal("commented-out ports block missing after entrypoints:")
 	}
 	var block []string
 	for _, l := range lines[start:] {

@@ -87,13 +87,13 @@ func TestImportStarter(t *testing.T) {
 	}
 	session := filepath.Join(".claude", "projects", claudeName(e.WorkDir))
 	// The saved project file keeps its variables. Each run expands them again.
-	if !strings.Contains(string(saved), "~/.claude/projects/${masen.ClaudeCodeEscapedWorkingDirectoryPath}: rw") {
+	if !strings.Contains(string(saved), "      ~/.claude/projects/${masen.ClaudeCodeEscapedWorkingDirectoryPath}: rw") {
 		t.Errorf("no session line with its variable in:\n%s", saved)
 	}
 
 	// The socket line keeps its variables. Point it at a file that the test can create.
 	socket := "/run/user/${masen.UserID}/${masen.WaylandDisplay}"
-	if !strings.Contains(string(saved), "\n  "+socket) {
+	if !strings.Contains(string(saved), "\n      "+socket) {
 		t.Errorf("no Wayland socket line %s in:\n%s", socket, saved)
 	}
 	fakeSocket := filepath.Join(e.Home, "wayland-0")
@@ -101,16 +101,16 @@ func TestImportStarter(t *testing.T) {
 		t.Fatal(err)
 	}
 	// The hidden /usr/bin/xdg-open is a host path that can be absent. Remove it.
-	if !strings.Contains(string(saved), "\n  /usr/bin/xdg-open: hide") {
+	if !strings.Contains(string(saved), "\n      /usr/bin/xdg-open: hide") {
 		t.Errorf("no xdg-open line in:\n%s", saved)
 	}
 	var lines []string
 	for _, l := range strings.Split(string(saved), "\n") {
-		if strings.HasPrefix(l, "  /usr/bin/xdg-open:") {
+		if strings.HasPrefix(l, "      /usr/bin/xdg-open:") {
 			continue
 		}
-		if strings.HasPrefix(l, "  "+socket) {
-			l = "  " + fakeSocket + ": ro"
+		if strings.HasPrefix(l, "      "+socket) {
+			l = "      " + fakeSocket + ": ro"
 		}
 		lines = append(lines, l)
 	}
@@ -134,7 +134,7 @@ func TestImportStarter(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	d := run(t, e, "true")
+	d := run(t, e, "--inspect", "--entrypoint", "claude")
 	if d.Code != 125 || !strings.Contains(d.Stderr, claudeName(e.WorkDir)) || !strings.Contains(d.Stderr, "masen --edit") {
 		t.Errorf("run without the session directory: exit %d, stderr %q", d.Code, d.Stderr)
 	}
@@ -143,13 +143,20 @@ func TestImportStarter(t *testing.T) {
 	if err := os.MkdirAll(filepath.Join(e.Home, session), 0o700); err != nil {
 		t.Fatal(err)
 	}
-	d = run(t, e, "true")
-	if d.Code != 0 {
-		t.Fatalf("run: exit %d, stderr %q", d.Code, d.Stderr)
+	hosts := map[string][]string{
+		"claude": {"api.anthropic.com", "github.com"},
+		"vscode": {"marketplace.visualstudio.com", "github.com"},
+		"gh":     {"api.github.com", "github.com"},
 	}
-	for _, h := range []string{"api.anthropic.com", "marketplace.visualstudio.com", "github.com", "api.github.com"} {
-		if !strings.Contains(d.Stderr, h) {
-			t.Errorf("summary lacks %s: %s", h, d.Stderr)
+	for name, want := range hosts {
+		d = run(t, e, "--inspect", "--entrypoint", name)
+		if d.Code != 0 {
+			t.Fatalf("inspect %s: exit %d, stderr %q", name, d.Code, d.Stderr)
+		}
+		for _, h := range want {
+			if !strings.Contains(d.Stderr, h) {
+				t.Errorf("summary of %s lacks %s: %s", name, h, d.Stderr)
+			}
 		}
 	}
 

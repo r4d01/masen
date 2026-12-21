@@ -50,7 +50,7 @@ Today every entrypoint gets all grants of the project file. So `vscode` can read
 - **Done when:** a save refuses a conflict in any entrypoint; an e2e test shows that an entrypoint gets its profiles and `masen PROGRAM` gets only the top level; `--inspect --entrypoint NAME` prints the run summary; the summary and `--inspect` show `top level`, `profile NAME` or `command line` for each allow entry and env name; no code calls `spec.Prepare`; the manual has no "every entrypoint shares every mount" text.
 
 ### 05-templates
-- **Status:** to do
+- **Status:** done
 - **Goal:** Split the starter template into profiles, so each entrypoint gets only its own credentials. Update `manual/recipes.md`.
 - **Touches:** templates/, manual/recipes.md, internal/project/starter_template_test.go
 - **Depends on:** 04-entrypoints (both change the `Prepare` calls in starter_template_test.go)
