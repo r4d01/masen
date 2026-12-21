@@ -16,9 +16,24 @@ masen --import FILE.yaml.tmpl|https://URL.yaml.tmpl|FOLDER
 | `--inspect` | Show what a run gets, without a run. Takes no program and no `--entrypoint`. See "Inspect" below. |
 | `--edit` | Edit the current folder's profile. Takes no other option. See [import-edit.md](import-edit.md). |
 | `--import SOURCE` | Create the current folder's profile from a template or from the profile of another folder. Takes no other option. See [import-edit.md](import-edit.md). |
-| `-h`, `--help` | Show usage, exit 0. |
+| `-h`, `--help` | Show the examples and all options on stdout, exit 0. |
 
-Parsing stops at the first argument that is not an option, so everything after `PROGRAM` goes to it unchanged: `masen ls --import x` runs `ls`. Only mounts and ports have a command-line form. The allowlist and environment variables are set only in the profile, so network and environment access is always written down. The messages for wrong usage are in [exit-codes.md](exit-codes.md).
+Parsing stops at the first argument that is not an option, so everything after `PROGRAM` goes to it unchanged: `masen ls --import x` runs `ls`. Only mounts and ports have a command-line form. The allowlist and environment variables are set only in the profile, so network and environment access is always written down. 
+
+## Usage errors
+
+A usage error prints one line with a correction on stderr and exits 125. It does not print the help text. `masen --help` shows the full help.
+
+| Mistake | Message |
+|---|---|
+| unknown option | `masen: unknown option -bogus. Try masen --help` |
+| no program and no profile | `masen: no program or profile here. Try masen --mount .:ro ls or masen --help` |
+| profile without entrypoints | `masen: no program and no entrypoint in the profile. Try masen --edit to add entrypoints, or masen --help` |
+| `--mount` without a path | `masen: --mount needs a path. Try masen --mount .:ro ls` |
+| `--port` without a mapping | `masen: --port needs a mapping such as --port 8080:3000` |
+| `--edit` or `--import` with other options | `masen: --edit takes no other option. Try masen --help` |
+
+Other messages for wrong usage are in [exit-codes.md](exit-codes.md).
 
 Output of masen itself (warning, summary, refusals, errors) goes to stderr, so the program's stdout stays clean. It is coloured on a terminal and respects `NO_COLOR`. Strings that come from the sandbox or the profile are printed escaped.
 

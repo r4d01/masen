@@ -9,9 +9,19 @@ import (
 	"strings"
 
 	"github.com/r4d01/masen/internal/spec"
+	"github.com/r4d01/masen/internal/summary"
 )
 
-const usageText = `usage: masen [--mount PATH[:MODE]]... [--port ENTRY]...
+// usageText is the output of --help.
+const usageText = `First run in a folder without a profile:
+
+The current folder is writable by default, including .git.
+Put masen options before the program. No profile is required.
+
+  masen --mount .:ro ls    List the project with a read-only project mount
+  masen true               Show access and run a command that does nothing
+
+usage: masen [--mount PATH[:MODE]]... [--port ENTRY]...
              [PROGRAM [ARGS...] | --entrypoint NAME]
        masen --inspect [--mount PATH[:MODE]]... [--port ENTRY]...
        masen --edit
@@ -123,23 +133,36 @@ type options struct {
 
 var errHelp = flag.ErrHelp
 
+// The messages of these errors end with their own correction.
+var (
+	errMountNeedsPath     = errors.New("--mount needs a path. Try masen --mount .:ro ls")
+	errPortNeedsMapping   = errors.New("--port needs a mapping such as --port 8080:3000")
+	errNoProgramNoProfile = errors.New("no program or profile here. Try masen --mount .:ro ls or masen --help")
+	errNoProgramNoEntry   = errors.New("no program and no entrypoint in the profile. Try masen --edit to add entrypoints, or masen --help")
+)
+
 // parseFlags parses args (without the program name). Parsing stops at the
 // first argument that is not an option.
 func parseFlags(args []string) (options, error) {
 	var o options
 	var mounts, ports []string
+	// valueErr is the error of an empty value, because the flag package
+	// wraps the error that a flag function returns.
+	var valueErr error
 	fs := flag.NewFlagSet("masen", flag.ContinueOnError)
 	fs.SetOutput(io.Discard)
 	fs.Func("mount", "", func(v string) error {
 		if v == "" {
-			return errors.New("--mount needs a path")
+			valueErr = errMountNeedsPath
+			return valueErr
 		}
 		mounts = append(mounts, v)
 		return nil
 	})
 	fs.Func("port", "", func(v string) error {
 		if v == "" {
-			return errors.New("--port needs a port entry")
+			valueErr = errPortNeedsMapping
+			return valueErr
 		}
 		ports = append(ports, v)
 		return nil
@@ -155,14 +178,23 @@ func parseFlags(args []string) (options, error) {
 	fs.Var(imp, "import", "")
 	if err := fs.Parse(args); err != nil {
 		switch {
+		case valueErr != nil:
+			return o, valueErr
 		case imp.err != nil:
 			return o, imp.err
 		case ep.err != nil:
 			return o, ep.err
+		case missingValue(args, err, "mount"):
+			return o, errMountNeedsPath
+		case missingValue(args, err, "port"):
+			return o, errPortNeedsMapping
 		case missingValue(args, err, "entrypoint"):
 			return o, errors.New("--entrypoint needs a name")
 		case missingValue(args, err, "import"):
 			return o, errors.New(errImportNeedsSource)
+		}
+		if name, ok := strings.CutPrefix(err.Error(), "flag provided but not defined: -"); ok {
+			return o, fmt.Errorf("unknown option -%s", name)
 		}
 		return o, err
 	}
@@ -218,7 +250,7 @@ func parseMount(v string) (spec.MountEntry, error) {
 		return spec.MountEntry{Path: v, Mode: spec.ModeRO}, nil
 	}
 	if i == 0 {
-		return spec.MountEntry{}, errors.New("--mount needs a path")
+		return spec.MountEntry{}, errMountNeedsPath
 	}
 	modeName := v[i+1:]
 	mode, err := spec.ParseMode(modeName)
@@ -228,7 +260,12 @@ func parseMount(v string) (spec.MountEntry, error) {
 	return spec.MountEntry{Path: v[:i], Mode: mode}, nil
 }
 
+// usageError prints a short message with a correction on stderr. A message
+// that has no correction of its own gets "Try masen --help".
 func usageError(stderr io.Writer, err error) int {
-	fmt.Fprintf(stderr, "masen: %v\n%s", err, usageText)
-	return 125
+	msg := summary.Escape(err.Error())
+	if !strings.Contains(msg, ". Try ") && !strings.Contains(msg, "such as") {
+		msg += ". Try masen --help"
+	}
+	return failf(stderr, "%s", msg)
 }

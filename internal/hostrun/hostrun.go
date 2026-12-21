@@ -274,9 +274,9 @@ func chooseProgram(opts options, res profile.Result, d deps) ([]string, string, 
 	switch len(eps) {
 	case 0:
 		if res.Found {
-			return nil, "", usageError(d.stderr, errors.New("no program to run and no entrypoint in the profile; give a program, or add entrypoints with masen --edit"))
+			return nil, "", usageError(d.stderr, errNoProgramNoEntry)
 		}
-		return nil, "", usageError(d.stderr, errors.New("no program to run and no profile; give a program, or create a profile with masen --import <file or URL>"))
+		return nil, "", usageError(d.stderr, errNoProgramNoProfile)
 	case 1:
 		return eps[0].Command, eps[0].Name, 0
 	}
