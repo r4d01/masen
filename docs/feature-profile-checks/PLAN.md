@@ -19,7 +19,7 @@ masen finds an invalid value in a profile only when an entrypoint uses the profi
 ## Tasks
 
 ### 01-check-profiles
-- **Status:** to do
+- **Status:** done
 - **Goal:** Check each profile alone on save and load, and name the profile in each error.
 - **Touches:** internal/hostrun/checks.go, internal/hostrun/hostrun_test.go, internal/hostrun/edit_integration_test.go, internal/hostrun/import_integration_test.go, internal/project/project.go, internal/project/profiles_test.go, e2e/profiles_test.go, manual/profiles.md, manual/import-edit.md
 - **Depends on:** none
