@@ -324,7 +324,10 @@ func readCopy(path string) ([]byte, error) {
 	}
 	defer f.Close()
 	st, err := f.Stat()
-	if err != nil || !st.Mode().IsRegular() {
+	if err != nil {
+		return nil, fmt.Errorf("%w: %w", errUnreadableCopy, err)
+	}
+	if !st.Mode().IsRegular() {
 		return nil, fmt.Errorf("%s: not a regular file", path)
 	}
 	data, err := io.ReadAll(io.LimitReader(f, 1<<20+1))

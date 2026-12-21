@@ -396,9 +396,9 @@ func TestEditUnreadableCopyIsKept(t *testing.T) {
 ' > "$f"; chmod 000 "$f"`))
 	code, msg := f.simple("")
 	wantCode(t, code, 125, msg)
-	wantIn(t, msg, "permission denied")
 	f.wantOld()
-	restoreKeptDraft(t, f)
+	draft := restoreKeptDraft(t, f)
+	wantIn(t, msg, "masen: cannot read the editing copy: open "+draft+": permission denied; not saved, your text is in "+draft+"\n")
 	wantKeptDraft(t, f, msg, "allow: [new.example]\n")
 }
 
@@ -409,16 +409,19 @@ func skipAsRoot(t *testing.T) {
 	}
 }
 
-// restoreKeptDraft gives the read permission back, as the user does.
-func restoreKeptDraft(t *testing.T, f *editFixture) {
+// restoreKeptDraft gives the read permission back, as the user does. It
+// returns the path of the draft.
+func restoreKeptDraft(t *testing.T, f *editFixture) (draft string) {
 	t.Helper()
 	dirs := f.tmpEntries()
 	if len(dirs) != 1 {
 		t.Fatalf("expected one recovery directory, got %v", dirs)
 	}
-	if err := os.Chmod(filepath.Join(f.tmp, dirs[0], filepath.Base(f.projectPath)), 0o600); err != nil {
+	draft = filepath.Join(f.tmp, dirs[0], filepath.Base(f.projectPath))
+	if err := os.Chmod(draft, 0o600); err != nil {
 		t.Fatal(err)
 	}
+	return draft
 }
 
 func TestEditRefusedProjectNeverStartsEditor(t *testing.T) {

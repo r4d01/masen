@@ -496,10 +496,10 @@ func TestImportUnreadableCopyIsKept(t *testing.T) {
 	f.use(f.editor(`printf 'allow: [new.example]\n' > "$f"; chmod 000 "$f"`))
 	code, msg := f.simple("")
 	wantCode(t, code, 125, msg)
-	wantIn(t, msg, "permission denied")
 	if _, ok := f.projectText(); ok {
 		t.Error("a project file was created")
 	}
-	restoreKeptDraft(t, f)
+	draft := restoreKeptDraft(t, f)
+	wantIn(t, msg, "masen: cannot read the editing copy: open "+draft+": permission denied; not saved, your text is in "+draft+"\n")
 	wantKeptDraft(t, f, msg, "allow: [new.example]\n")
 }

@@ -151,7 +151,7 @@ masen: disk full; not saved, your text is in /tmp/masen-edit-1234567890/project-
 If the editor leaves the draft unreadable, for example with mode 000, masen cannot read your text. It keeps the draft and prints the cause and the path. Give back the read permission, copy the draft and remove the directory:
 
 ```
-masen: open /tmp/masen-edit-1234567890/project-0123456789abcdef0123456789abcdef.yaml: permission denied; not saved, your text is in /tmp/masen-edit-1234567890/project-0123456789abcdef0123456789abcdef.yaml
+masen: cannot read the editing copy: open /tmp/masen-edit-1234567890/project-0123456789abcdef0123456789abcdef.yaml: permission denied; not saved, your text is in /tmp/masen-edit-1234567890/project-0123456789abcdef0123456789abcdef.yaml
 ```
 
 The editing directory stays in these cases and after `kill -9`: a conflict, a text over 1 MiB, a failed save and a draft that masen cannot read.
