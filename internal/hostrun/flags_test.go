@@ -174,7 +174,7 @@ func TestParseFlagsPort(t *testing.T) {
 			t.Errorf("parseFlags(%q) succeeded", args)
 		}
 	}
-	if _, err := parseFlags([]string{"--port", ""}); err == nil || !strings.Contains(err.Error(), "--port needs a port entry") {
+	if _, err := parseFlags([]string{"--port", ""}); err == nil || !strings.Contains(err.Error(), "--port needs a mapping such as --port 8080:3000") {
 		t.Errorf("empty value: %v", err)
 	}
 	for _, args := range [][]string{{"--edit", "--port", "3000"}, {"--port", "3000", "--edit"}} {

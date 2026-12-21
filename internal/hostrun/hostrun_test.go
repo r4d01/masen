@@ -7,6 +7,7 @@ import (
 	"net"
 	"os"
 	"path/filepath"
+	"slices"
 	"strconv"
 	"strings"
 	"syscall"
@@ -113,16 +114,61 @@ func TestHelp(t *testing.T) {
 		if c := e.main(a); c != 0 {
 			t.Errorf("%s exit = %d", a, c)
 		}
-		if !strings.Contains(e.out.String(), "usage: masen") || e.errb.Len() != 0 {
+		out := e.out.String()
+		if !strings.HasPrefix(out, "First run in a folder without a profile:") || !strings.Contains(out, "usage: masen") || e.errb.Len() != 0 {
 			t.Errorf("%s: stdout %q stderr %q", a, e.out, e.errb)
 		}
 	}
 }
 
 func TestUsageErrors(t *testing.T) {
-	for _, args := range [][]string{{"--bogus", "x"}, {}, {"--mount", "", "x"}, {"--port", "", "x"}} {
+	for _, tt := range []struct {
+		args []string
+		want string
+	}{
+		{[]string{"--bogus", "x"}, "masen: unknown option --bogus. Try masen --help\n"},
+		{[]string{"--mount", ".:ro", "--bogus", "x"}, "masen: unknown option --bogus. Try masen --help\n"},
+		{[]string{"--mount", "bogus", "--bogus", "x"}, "masen: unknown option --bogus. Try masen --help\n"},
+		{[]string{}, "masen: no program or profile here. Try masen --mount .:ro ls, masen --import TEMPLATE, or masen --help\n"},
+		{[]string{"--mount", "", "x"}, "masen: --mount needs a path. Try masen --mount .:ro ls\n"},
+		{[]string{"--mount"}, "masen: --mount needs a path. Try masen --mount .:ro ls\n"},
+		{[]string{"--port", "", "x"}, "masen: --port needs a mapping such as --port 8080:3000. Try masen --help\n"},
+		{[]string{"--port"}, "masen: --port needs a mapping such as --port 8080:3000. Try masen --help\n"},
+	} {
 		e := newEnv(t)
-		e.wantErr(t, e.main(args...), "usage: masen")
+		if c := e.main(tt.args...); c != 125 || e.errb.String() != tt.want {
+			t.Errorf("%q: exit %d, stderr %q, want %q", tt.args, c, e.errb, tt.want)
+		}
+	}
+}
+
+func TestProgramArgumentsAreNotOptions(t *testing.T) {
+	e := newEnv(t)
+	e.main("echo", "--mount", ".:ro")
+	if len(e.runs) == 1 && !slices.Contains(e.runs[0].Argv, "echo") {
+		t.Errorf("argv %q", e.runs[0].Argv)
+	}
+	if got := strings.Join(e.lastArgs(t), " "); got != "--mount .:ro" {
+		t.Errorf("ran %q", got)
+	}
+}
+
+func TestUsageMessagesAreInTheManual(t *testing.T) {
+	page, err := os.ReadFile("../../manual/usage.md")
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, want := range []string{
+		"masen: unknown option --bogus. Try masen --help",
+		"masen: no program or profile here. Try masen --mount .:ro ls, masen --import TEMPLATE, or masen --help",
+		"masen: --mount needs a path. Try masen --mount .:ro ls",
+		"masen: --port needs a mapping such as --port 8080:3000",
+		"masen: no program and no entrypoint in the profile. Try masen --edit to add entrypoints, or masen --help",
+		"masen: --edit takes no other option. Try masen --help",
+	} {
+		if !strings.Contains(string(page), want) {
+			t.Errorf("manual/usage.md does not quote %q", want)
+		}
 	}
 }
 
@@ -362,7 +408,7 @@ func TestExclusiveUsageErrors(t *testing.T) {
 		{[]string{"--port=3000", "--import", "a.yaml.tmpl"}, "import"},
 	} {
 		e := newEnv(t)
-		e.wantErr(t, e.main(tt.args...), "masen: --"+tt.name+" takes no other option\nusage: masen")
+		e.wantErr(t, e.main(tt.args...), "masen: --"+tt.name+" takes no other option. Try masen --help")
 		if len(e.edits)+len(e.imports) != 0 {
 			t.Errorf("%q reached a command", tt.args)
 		}
@@ -588,10 +634,10 @@ func TestEntrypointSingleRunsDirectly(t *testing.T) {
 
 func TestEntrypointNone(t *testing.T) {
 	e := newEnv(t)
-	e.wantErr(t, e.main(), "masen: no program to run and no profile;", "masen --import <file or URL>", "usage: masen")
+	e.wantErr(t, e.main(), "masen: no program or profile here. Try masen --mount .:ro ls, masen --import TEMPLATE, or masen --help\n")
 	e = newEnv(t)
 	e.profile(t, "allow: [a.example]\n")
-	e.wantErr(t, e.main("--mount", "x"), "masen: no program to run and no entrypoint in the profile; give a program, or add entrypoints with masen --edit", "usage: masen")
+	e.wantErr(t, e.main("--mount", "x"), "masen: no program and no entrypoint in the profile. Try masen --edit to add entrypoints, or masen --help\n")
 }
 
 func TestEntrypointMenu(t *testing.T) {

@@ -39,7 +39,7 @@ Daily work has small obstacles. A narrow menu can show two names that look the s
 - **Done when:** A test parses the `ports.md` profile together with `--port 3000` and gets no error. `import-edit.md` has one outcome table, and `exit-codes.md` and the README link to it. The recipe examples decode and expand to `/run/user/1234/wayland-1` for UID 1234 and `WAYLAND_DISPLAY=wayland-1`. No import block runs two imports.
 
 ### 03-usage-hints
-- **Status:** to do
+- **Status:** done
 - **Goal:** Show examples first in `--help`, and show short hints in place of the full help for usage errors (G3).
 - **Touches:** internal/hostrun/flags.go, internal/hostrun/flags_test.go, internal/hostrun/hostrun_test.go, manual/usage.md, manual/exit-codes.md, README.md
 - **Depends on:** 01-menu-fit, 02-manual

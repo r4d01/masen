@@ -10,7 +10,7 @@
 | 127 | The program was not found on the sandbox's `PATH`. |
 | 125 | masen's own error: usage error, no entrypoint chosen, bad or unsafe profile, missing path, refused mount, unsafe current folder, replaceable executable, missing `bwrap`, or the sandbox could not be set up (bubblewrap's error output is shown). Also every `--edit` and `--import` outcome except a save or no changes, including a refusal. |
 
-`masen --help` prints the usage to stdout and exits 0.
+`masen --help` prints the examples and the usage to stdout and exits 0.
 
 `--edit` and `--import` can return 125 also after they write the profile. See [editing outcomes](import-edit.md#exit-codes) to find your text.
 
@@ -40,7 +40,7 @@ The home folder and every folder above it, `/`, `/usr`, `/etc`, `/proc`, `/dev`,
 
 - Entrypoint and usage errors: [entrypoints.md](entrypoints.md).
 - Errors of `--import` and `--edit`, including the profile checks on save: [import-edit.md](import-edit.md).
-- `--import` and `--edit` also take no other option: with `--mount`, `--port`, a program or each other it is a usage error (125) that names the first one, for example `masen: --import takes no other option`. `--import` without a value, or with an empty one, is `masen: --import needs a template file, a URL or a folder`.
+- `--import` and `--edit` also take no other option: with `--mount`, `--port`, a program or each other it is a usage error (125) that names the first one, for example `masen: --import takes no other option. Try masen --help`. `--import` without a value, or with an empty one, is `masen: --import needs a template file, a URL or a folder`.
 - A `--mount` value whose last part is not a mode: `masen: --mount "/data/a:b": "b" is not a mount mode (use hide, ro, overlay, rw or dev); a path containing a colon needs an explicit mode, for example PATH:ro`.
 - A configured path that does not exist: `masen: mount "~/x": /home/you/x does not exist; create it, or fix the entry with masen --edit` for a profile entry, or `...; create it, or fix or drop this --mount` for `--mount`. A path written with a trailing `/` ends in `; create the directory, or fix ...` instead of `create it`; files and sockets never get that text. Example:
 
