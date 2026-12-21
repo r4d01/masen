@@ -13,6 +13,7 @@ import (
 	"syscall"
 
 	"golang.org/x/sys/unix"
+	"golang.org/x/term"
 
 	"github.com/r4d01/masen/internal/profile"
 	"github.com/r4d01/masen/internal/source"
@@ -63,6 +64,11 @@ func (s *session) pending() (os.Signal, bool) {
 // End of input gives the empty string.
 func (s *session) askLine(prompt string) (line string, sig os.Signal) {
 	fmt.Fprint(s.env.stderr, prompt)
+	if !term.IsTerminal(int(s.env.stdin.Fd())) || !term.IsTerminal(int(s.env.stderr.Fd())) {
+		// The answer is not typed here, so end the prompt line. A later
+		// error then starts on its own line.
+		defer fmt.Fprintln(s.env.stderr)
+	}
 	ch := make(chan string, 1)
 	go func() { ch <- readLine(s.env.stdin) }()
 	select {

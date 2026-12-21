@@ -7,6 +7,7 @@ import (
 	"io"
 	"os"
 	"path/filepath"
+	"strings"
 
 	"go.yaml.in/yaml/v3"
 	"golang.org/x/sys/unix"
@@ -219,6 +220,18 @@ func decode(r io.Reader) (Profile, error) {
 	dec.KnownFields(true)
 	var p Profile
 	if err := dec.Decode(&p); err != nil && !errors.Is(err, io.EOF) {
+		// Report only the first issue. The decoder joins all issues with
+		// newlines, and one line is easier to read.
+		var issues *yaml.TypeError
+		if errors.As(err, &issues) && len(issues.Errors) > 0 {
+			first := issues.Errors[0]
+			if head, ok := strings.CutSuffix(first, " not found in type profile.Profile"); ok {
+				if line, field, ok := strings.Cut(head, ": field "); ok {
+					return Profile{}, fmt.Errorf("%s: unknown profile field %q", line, field)
+				}
+			}
+			return Profile{}, errors.New(first)
+		}
 		return Profile{}, err
 	}
 	var extra yaml.Node

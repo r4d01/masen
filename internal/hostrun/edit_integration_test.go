@@ -747,7 +747,7 @@ func TestEditSyncErrorAndInvalidText(t *testing.T) {
 	wantCode(t, code, 125, msg)
 	lines := strings.SplitAfter(msg, "\n")
 	wantSync := "masen: " + filepath.Dir(f.profilePath) + ": sync failed; " + f.profilePath + " saved, but may not survive a crash\n"
-	wantCheck := "masen: " + f.profilePath + `: yaml: unmarshal errors:\x0a  line 1: field bogus not found in type profile.Profile; saved` + "\n"
+	wantCheck := "masen: " + f.profilePath + `: line 1: unknown profile field "bogus"; saved` + "\n"
 	if len(lines) != 3 || lines[0] != wantSync || lines[1] != wantCheck || lines[2] != "" {
 		t.Errorf("stderr = %q, want %q then %q", msg, wantSync, wantCheck)
 	}

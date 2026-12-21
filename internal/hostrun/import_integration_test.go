@@ -354,3 +354,16 @@ func TestImportOversizedSkipsPrompt(t *testing.T) {
 	}
 	wantIn(t, msg, "not saved, your text is in ")
 }
+
+// The answer to the question does not share a line with the error that
+// follows when the input is not a terminal.
+func TestImportUnchangedErrorStartsOnOwnLine(t *testing.T) {
+	f := newImportFixture(t, "env:\n  - HOME\n")
+	f.use(f.editor(`:`))
+	code, msg := f.simple("y\n")
+	wantCode(t, code, 125, msg)
+	want := importPrompt + "\nmasen: " + f.profilePath + ": env name \"HOME\" is set by masen itself and can't be listed in the profile; saved\n"
+	if msg != want {
+		t.Errorf("stderr = %q, want %q", msg, want)
+	}
+}

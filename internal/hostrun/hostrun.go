@@ -136,6 +136,9 @@ func main(args []string, d deps) int {
 		return fail(err)
 	}
 	if err := checkProfile(res.Profile, home, cwd); err != nil {
+		if res.Found {
+			return fail(fmt.Errorf("%s: %w", res.Path, err))
+		}
 		return fail(err)
 	}
 	bwrapPath, err := d.lookupBwrap()
