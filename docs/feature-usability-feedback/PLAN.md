@@ -43,7 +43,7 @@ The review of `89f9bac` found that a failed save can discard the user's only com
 - **Done when:** The FEEDBACK C checks pass: an unchanged import with piped `y`, `n` and EOF; two unknown fields; a reserved `HOME`. The saved line without `; saved` equals the run line. A wrong `--port` on the command line names no profile path. The fallback for other YAML type errors has a test. The manual quotes the new messages and the softer scripting advice for exit 125, and a test checks them.
 
 ### 04-mount-hint
-- **Status:** to do
+- **Status:** done
 - **Goal:** For a missing directory, the hint says `create the directory` and gives no unquoted `mkdir -p` (F4).
 - **Touches:** internal/spec/build.go, internal/spec/build_test.go, manual/mounts.md, manual/exit-codes.md
 - **Depends on:** none
