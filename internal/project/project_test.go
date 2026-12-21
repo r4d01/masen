@@ -566,7 +566,7 @@ func TestDecodeFirstIssue(t *testing.T) {
 }
 
 // An empty file and a file with only comments have no document node. A document
-// that holds only an alias or a null has no content to check.
+// that holds only a null or an empty mapping has no content to check.
 func TestParseWithoutContent(t *testing.T) {
 	for _, text := range []string{"", "\n", "# only a comment\n", "---\n", "~\n", "{}\n"} {
 		p, err := Parse([]byte(text), Variables{})
@@ -597,12 +597,12 @@ func TestParseErrorOrder(t *testing.T) {
 }
 
 // A use list that is an alias is refused by the decoder, with the line of the alias.
-// An alias inside the profiles section does not change the line of a bad use name.
+// A valid alias before a bad use name does not change the line of the name.
 func TestParseUseWithAliases(t *testing.T) {
 	tests := []struct{ in, want string }{
 		{"profiles:\n  - name: git\nentrypoints:\n  - name: a\n    command: [x]\n    use: &u [git]\n  - name: b\n    command: [x]\n    use: *u\n", "line 9: entrypoint use must be a list of profile names"},
 		{"profiles:\n  - &p {name: git}\n  - *p\n", "line 3: a profile must be a mapping with name and optional mounts, env, allow and ports"},
-		{"x: &n [git, nope]\n", `line 1: unknown project file field "x"`},
+		{"allow: &a [example.com]\nprofiles:\n  - name: git\n    allow: *a\nentrypoints:\n  - name: a\n    command: [x]\n    use: [git, nope]\n", `line 8: entrypoint "a" uses profile "nope", which is not in profiles`},
 	}
 	for _, tt := range tests {
 		_, err := Parse([]byte(tt.in), Variables{})
