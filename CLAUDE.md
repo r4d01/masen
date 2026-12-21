@@ -30,5 +30,5 @@ GOTOOLCHAIN=go1.27.5 go run golang.org/x/vuln/cmd/govulncheck@latest ./...
 - Profiles are per folder: `~/.config/masen/project-<hash>.yaml`. They are created with `masen --import <.yaml.tmpl path or https URL>` and changed with `masen --edit`.
 - No backward compatibility (no release yet): no code, message, test or README note exists only to say that something was removed.
 - Never mount masen's own config folder `rw`.
-- Error messages are quoted in the README and checked by tests. Change both together.
+- Error messages are quoted in the README or on their topic's `manual/` page and checked by tests. Change both together.
 - Code, comments and tests never refer to `docs/VISION.md`, `docs/ARCHITECTURE.md`, `docs/IDEAS.md` or `docs/feature-*/`, and no test reads them. Comments state the rule themselves. Tests may read the README.
