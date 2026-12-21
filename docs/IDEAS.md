@@ -1,8 +1,5 @@
 # Ideas
 
-- Feature `everyday-usability` (after `ste-comments`): G2 menu refuses names that do not fit, G3 short usage errors and help examples (both point to `masen --inspect` for all names), and D manual fixes re-checked against run-time expansion (D3/D4 partly obsolete).
-- everyday-usability: a mistyped folder path for `--import` gets the template error "x is not a profile template: --import takes a .yaml.tmpl file"; consider a message that also names folders.
-- everyday-usability: `--inspect` shows the ports two times (the "Ports:" section and the "Planned port:" lines); consider removing one.
 - Should a save message end with "see the result with masen --inspect"?
 - Credential injection by the proxy: secrets stored on the host, bound to hosts by one rule list shared with the allowlist.
 - Claude Code with a long-lived `claude setup-token` token swapped in by the proxy, so no credentials are mounted.
