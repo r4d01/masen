@@ -28,20 +28,20 @@ type session struct {
 	orig profile.Original
 	sigs chan os.Signal
 
-	// imported is set when the text came from a template: an unchanged text
-	// then asks before it is saved.
+	// imported is true when the text came from a template. Masen then asks
+	// before it saves an unchanged text.
 	imported bool
 }
 
-// newSession catches the four signals, which are never restored and never
-// ignored, until the returned stop is called.
+// newSession catches the four signals until the caller calls the returned
+// stop. It never restores the signals and never ignores them.
 func newSession(cfg editConfig, env editEnv, orig profile.Original) (s *session, stop func()) {
 	s = &session{cfg: cfg, env: env, orig: orig, sigs: make(chan os.Signal, 8)}
 	env.notify(s.sigs, syscall.SIGINT, syscall.SIGQUIT, syscall.SIGTERM, syscall.SIGHUP)
 	return s, func() { env.stopNotify(s.sigs) }
 }
 
-// say prints a masen line that doesn't end the command.
+// say prints a masen line that does not end the command.
 func (s *session) say(format string, a ...any) {
 	fmt.Fprintf(s.env.stderr, "masen: "+format+"\n", a...)
 }
@@ -60,12 +60,12 @@ func (s *session) pending() (os.Signal, bool) {
 	}
 }
 
-// askLine prints a prompt and reads one line, racing it against the signals.
-// End of input gives the empty string.
+// askLine prints a prompt and reads one line. It waits for the line and for
+// the signals at the same time. End of input gives the empty string.
 func (s *session) askLine(prompt string) (line string, sig os.Signal) {
 	fmt.Fprint(s.env.stderr, prompt)
 	if !term.IsTerminal(int(s.env.stdin.Fd())) || !term.IsTerminal(int(s.env.stderr.Fd())) {
-		// The answer is not typed here, so end the prompt line. A later
+		// The user does not type the answer here, so end the prompt line. A later
 		// error then starts on its own line.
 		defer fmt.Fprintln(s.env.stderr)
 	}
@@ -79,14 +79,15 @@ func (s *session) askLine(prompt string) (line string, sig os.Signal) {
 	}
 }
 
-// yes reports whether a line answers y or yes, in any case.
+// yes reports whether a line is the answer y or yes, in any case.
 func yes(line string) bool {
 	a := strings.TrimSpace(line)
 	return strings.EqualFold(a, "y") || strings.EqualFold(a, "yes")
 }
 
-// edit makes the editing copy of the profile, runs the editor on it once and
-// saves the text as it is, valid or not. It returns masen's exit code.
+// edit makes the editing copy of the profile, runs the editor on it one time
+// and saves the text as it is, valid or not. It returns the exit code of
+// masen.
 func (s *session) edit(initial []byte) int {
 	dir, err := os.MkdirTemp("", "masen-edit-")
 	if err != nil {
@@ -94,9 +95,10 @@ func (s *session) edit(initial []byte) int {
 	}
 	keep := false
 
-	// Registered after the caller's stop of the signals, so it runs first: the
-	// signals stay caught until the folder is gone. Nothing between MkdirTemp
-	// and here can return or panic; keep it that way, or the folder leaks.
+	// This defer is after the stop of the signals that the caller registered, so
+	// it runs first. The signals stay caught until the folder is gone. Nothing
+	// between MkdirTemp and here can return or panic. Keep it that way, or the
+	// folder stays on the disk.
 	defer func() {
 		if !keep {
 			os.RemoveAll(dir)
@@ -189,8 +191,8 @@ func (s *session) save(data []byte, copyPath string) (code int, kept bool) {
 	switch {
 	case err == nil:
 	case errors.As(err, &syncErr):
-		// The new profile is in place: report the sync error, then the first
-		// check error, if any, so the user sees both.
+		// The new profile is in place. Report the sync error, then the first check
+		// error, if there is one, so that the user sees both.
 		code := failf(s.env.stderr, "%s; %s saved, but may not survive a crash", summary.Escape(syncErr.Error()), summary.Escape(s.orig.Path))
 		if err := s.checkText(data); err != nil {
 			failf(s.env.stderr, "%s: %s; saved", summary.Escape(s.orig.Path), summary.Escape(err.Error()))
@@ -218,10 +220,10 @@ func (s *session) checkText(data []byte) error {
 	return err
 }
 
-// editEnv holds what edit takes from the process, so tests can replace it.
-// The three files must be *os.File: with another type exec.Cmd would put a
-// pipe between the editor and the terminal, and swallow input meant for the
-// question about an unchanged import.
+// editEnv holds what edit takes from the process, so that tests can replace
+// it. The three files must be *os.File. With another type, exec.Cmd puts a
+// pipe between the editor and the terminal. The pipe then takes input that is
+// for the question about an unchanged import.
 type editEnv struct {
 	stdin, stdout, stderr *os.File
 	getenv                func(string) string
@@ -245,8 +247,8 @@ func defaultEditEnv() editEnv {
 	}
 }
 
-// editorCommand returns the editor command line (without the file) and where
-// it came from: $VISUAL, $EDITOR or default.
+// editorCommand returns the editor command line (without the file) and its
+// origin: $VISUAL, $EDITOR or default.
 func editorCommand(getenv func(string) string) (argv []string, source string) {
 	for _, name := range []string{"VISUAL", "EDITOR"} {
 		if f := strings.Fields(getenv(name)); len(f) > 0 {
@@ -256,10 +258,10 @@ func editorCommand(getenv func(string) string) (argv []string, source string) {
 	return []string{"vi"}, "default"
 }
 
-// waitEditor waits for the editor. SIGINT and SIGQUIT are dropped (the
-// terminal delivered them to the editor too), SIGTERM and SIGHUP are
-// forwarded. It returns the SIGTERM or SIGHUP seen, if any, and the exit
-// status (128 plus the signal number for an editor killed by a signal).
+// waitEditor waits for the editor. It drops SIGINT and SIGQUIT, because the
+// terminal also sent them to the editor. It forwards SIGTERM and SIGHUP. It
+// returns the SIGTERM or SIGHUP that it saw, if any, and the exit status (128
+// plus the signal number for an editor that a signal killed).
 func waitEditor(cmd *exec.Cmd, sigs chan os.Signal) (got os.Signal, status int) {
 	waited := wait(cmd)
 	for {
@@ -270,7 +272,7 @@ func waitEditor(cmd *exec.Cmd, sigs chan os.Signal) (got os.Signal, status int) 
 				_ = cmd.Process.Signal(s)
 			}
 		case <-waited:
-			// Whatever is still buffered arrived while the editor ran.
+			// The signals in the buffer arrived while the editor ran.
 			for {
 				select {
 				case s := <-sigs:
@@ -297,9 +299,9 @@ func writeCopy(path string, data []byte) error {
 	return f.Close()
 }
 
-// readCopy reads the edited copy by path: editors often replace the file, so
-// an earlier descriptor could be old. It reads one byte more than the size
-// limit, so CheckSize can find a draft that is too large.
+// readCopy reads the edited copy by path, because editors often replace the
+// file and an earlier descriptor can be old. It reads one byte more than the
+// size limit, so that CheckSize can find a draft that is too large.
 func readCopy(path string) ([]byte, error) {
 	f, err := os.OpenFile(path, os.O_RDONLY|unix.O_NOFOLLOW|unix.O_NONBLOCK|unix.O_CLOEXEC, 0)
 	if err != nil {
@@ -314,7 +316,8 @@ func readCopy(path string) ([]byte, error) {
 }
 
 // readLine reads only the answer to the prompt for an unchanged import. It
-// reads one byte at a time up to a newline, so it does not take later input.
+// reads one byte at a time up to a newline, so that it does not take later
+// input.
 func readLine(r io.Reader) string {
 	var line []byte
 	b := make([]byte, 1)

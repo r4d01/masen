@@ -11,7 +11,7 @@ import (
 
 var unsafeCwds = []string{"/", "/usr", "/etc", "/proc", "/dev", "/sys", "/run", "/tmp"}
 
-// checkCwd refuses system folders, $HOME and its ancestors as the current
+// checkCwd rejects a system folder, $HOME and its ancestors as the current
 // folder. cwd is the physical current folder.
 func checkCwd(cwd, home string) error {
 	refuse := func(why string) error {
@@ -37,8 +37,8 @@ func checkCwd(cwd, home string) error {
 	return nil
 }
 
-// checkExecutable refuses an executable the sandbox could replace: path lies
-// in cwd or in an rw path.
+// checkExecutable rejects an executable that the sandbox can replace: its
+// path is in cwd or in an rw path.
 func checkExecutable(name, path, cwd string, rw []string) error {
 	for _, w := range append([]string{cwd}, rw...) {
 		if within(w, path) {
@@ -52,8 +52,8 @@ func checkExecutable(name, path, cwd string, rw []string) error {
 	return nil
 }
 
-// rwPaths returns the distinct sources of the rw mounts other than the
-// current folder, which the checks take as their own argument.
+// rwPaths returns the different sources of the rw mounts, except the current
+// folder. The checks get the current folder as their own argument.
 func rwPaths(cwd string, s spec.Spec) []string {
 	var out []string
 	for _, m := range s.Mounts {
@@ -64,7 +64,8 @@ func rwPaths(cwd string, s spec.Spec) []string {
 	return out
 }
 
-// within reports whether p equals base or lies below it, on a path boundary.
+// within reports whether p is equal to base or is below it, on a path
+// boundary.
 func within(base, p string) bool {
 	if base == p || base == "/" {
 		return true
@@ -72,11 +73,12 @@ func within(base, p string) bool {
 	return strings.HasPrefix(p, base+"/")
 }
 
-// prepareProfile checks a profile before a run and after a save, and returns
-// its prepared values. home is the home folder and cwd the physical project
-// folder. It reports the value errors of spec.Prepare first. Then it checks
-// that the project and the rw mounts are outside the profile folder, and this
-// check follows existing symlinks.
+// prepareProfile checks a profile before a run and after a save. It returns
+// the prepared values. home is the home folder. cwd is the physical project
+// folder.
+// First, it reports the value errors of spec.Prepare. Then it checks that the
+// project and the rw mounts are outside the profile folder. This check
+// follows existing symlinks.
 func prepareProfile(p profile.Profile, home, cwd string) (spec.Prepared, error) {
 	prepared, err := spec.Prepare(p.Mounts, p.Ports, p.Allow, p.Env, home, cwd)
 	if err != nil {

@@ -1,6 +1,6 @@
-// Package hostrun is the host-side CLI: flag parsing, the checks that refuse
-// unsafe setups, and the summary. The sandbox itself is started by
-// run (run.go).
+// Package hostrun is the host-side CLI. It parses the flags, does the checks
+// that reject unsafe setups, and prints the summary. The function run
+// (run.go) starts the sandbox.
 package hostrun
 
 import (
@@ -24,7 +24,7 @@ import (
 	"github.com/r4d01/masen/internal/summary"
 )
 
-// deps is everything main touches on the host outside the file system.
+// deps is everything that main uses on the host, except the file system.
 type deps struct {
 	getenv           func(string) string
 	environ          func() []string
@@ -72,11 +72,12 @@ func Main(args []string) int {
 }
 
 // endBySignal gives sig its default action and sends it to this process, so
-// that the parent sees masen end by that signal. It does not return when the
-// signal ends the process. It returns at once for SIGQUIT (the Go runtime
-// would answer it with a stack dump and exit code 2), for a signal that is
-// ignored and for a signal that cannot be sent. It returns after one second
-// when the signal does not end the process. The caller then exits 128+N.
+// that the parent sees that the signal ended masen. It does not return when
+// the signal ends the process.
+// It returns at once for SIGQUIT (the Go runtime answers it with a stack dump
+// and exit code 2), for a signal that is ignored and for a signal that it
+// cannot send. It returns after one second when the signal does not end the
+// process. The caller then exits with 128+N.
 func endBySignal(sig os.Signal) {
 	s, ok := sig.(syscall.Signal)
 	if !ok || s == syscall.SIGQUIT {
@@ -89,7 +90,7 @@ func endBySignal(sig os.Signal) {
 	time.Sleep(time.Second) // the signal is on its way
 }
 
-// hostFor returns what the profile variables take from the host.
+// hostFor returns the values that the profile variables take from the host.
 func hostFor(getenv func(string) string) profile.Host {
 	return profile.Host{UserID: os.Getuid(), WaylandDisplay: getenv("WAYLAND_DISPLAY")}
 }
@@ -101,8 +102,8 @@ func hostVariables(cwd string, getenv func(string) string) profile.Variables {
 	return profile.Variables{WorkingDir: cwd, UserID: h.UserID, WaylandDisplay: h.WaylandDisplay}
 }
 
-// failf prints a masen error line and returns the exit code 125. Callers
-// escape the values that come from the profile, the file system or errors.
+// failf prints a masen error line and returns the exit code 125. The callers
+// must escape the values from the profile, the file system or errors.
 func failf(w io.Writer, format string, a ...any) int {
 	fmt.Fprintf(w, "masen: "+format+"\n", a...)
 	return 125
@@ -219,7 +220,7 @@ func main(args []string, d deps) int {
 	return d.run(runConfig{Bwrap: bwrapPath, Argv: argv, Files: files, Forward: fwd, Spec: sp, Color: color})
 }
 
-// maxListedNames is how many entrypoint names an error lists.
+// maxListedNames is the number of entrypoint names that an error lists.
 const maxListedNames = 10
 
 // entrypointNames lists at most maxListedNames names, then "and N more".
@@ -245,10 +246,12 @@ func entrypointItems(eps []profile.Entrypoint) []string {
 }
 
 // chooseProgram returns the command to run and the name of its entrypoint
-// (empty for a program of the command line): the program of the command line,
-// the entrypoint named with --entrypoint, the only entrypoint of the profile,
-// or the one chosen from the menu. When there is none it has printed the
-// error and returns a nil program and the exit code.
+// (empty for a program from the command line). The program is one of these:
+// the program from the command line, the entrypoint that --entrypoint names,
+// the only entrypoint of the profile, or the entrypoint that the user chose
+// from the menu.
+// When there is no program, it has printed the error. It then returns a nil
+// program and the exit code.
 func chooseProgram(opts options, res profile.Result, d deps) ([]string, string, int) {
 	if len(opts.program) > 0 {
 		return opts.program, "", 0

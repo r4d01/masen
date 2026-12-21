@@ -79,7 +79,7 @@ func newEnv(t *testing.T) *env {
 	return e
 }
 
-// profile writes the current folder's profile,
+// profile writes the profile of the current folder.
 func (e *env) profile(t *testing.T, body string) {
 	t.Helper()
 	p := filepath.Join(e.home, ".config", "masen", profile.FileName(e.proj))
@@ -174,7 +174,7 @@ func TestUnsafeCwd(t *testing.T) {
 		e.d.physicalCwd = func() (string, error) { return c, nil }
 		t.Run(name, func(t *testing.T) { e.wantErr(t, e.main("true"), "project folder") })
 	}
-	// A symlink to $HOME is resolved by physicalCwd; HOME itself may be a symlink.
+	// physicalCwd resolves a symlink to $HOME. HOME itself can be a symlink.
 	e := newEnv(t)
 	l := filepath.Join(filepath.Dir(e.home), "homelink")
 	if err := os.Symlink(e.home, l); err != nil {
@@ -260,7 +260,7 @@ func TestProfileFolderOverlap(t *testing.T) {
 	e = newEnv(t)
 	e.profile(t, "mounts:\n  .: ro\n")
 	e.wantErr(t, e.main("--mount", cfg(e)+":rw", "true"), "profile folder")
-	// ro and overlay are fine
+	// ro and overlay are permitted.
 	e = newEnv(t)
 	if c := e.main("--mount", cfg(e)+":ro", "true"); c != 7 {
 		t.Fatalf("exit = %d; stderr:\n%s", c, e.errb)
@@ -409,7 +409,7 @@ func TestRefusedFolders(t *testing.T) {
 		e := newEnv(t)
 		e.d.getenv = func(k string) string {
 			if k == "HOME" {
-				return e.proj // the run refuses this folder as the current one
+				return e.proj // the run rejects this folder as the current one
 			}
 			return ""
 		}
@@ -671,7 +671,8 @@ func TestEntrypointMenuDoesNotFit(t *testing.T) {
 	e.wantErr(t, e.main(), "masen: the entrypoint menu doesn't fit the terminal; use --entrypoint NAME or give a program")
 }
 
-// A run with a broken profile prints the first error alone: one line, no hint.
+// A run with a broken profile prints the first error alone: one line and no
+// hint.
 func TestBrokenProfilePrintsOneLine(t *testing.T) {
 	e := newEnv(t)
 	e.profile(t, "bogus: 1\n")
@@ -682,15 +683,16 @@ func TestBrokenProfilePrintsOneLine(t *testing.T) {
 }
 
 // A relative entry and the absolute path of the same folder are duplicates at
-// run, as they are at save.
+// run, and also at save.
 func TestRelativeAndAbsoluteDuplicate(t *testing.T) {
 	e := newEnv(t)
 	e.profile(t, "mounts:\n  x: ro\n  "+filepath.Join(e.proj, "x")+": rw\n")
 	e.wantErr(t, e.main("true"), "both resolve to "+filepath.Join(e.proj, "x"))
 }
 
-// twoErrors has a duplicate mount before an env name masen sets itself. Build reaches the
-// mounts first; save and run must still report the same first error.
+// twoErrors has a duplicate mount before an env name that masen sets itself.
+// Build reaches the mounts first. Save and run must still report the same
+// first error.
 const twoErrors = "mounts:\n  x: ro\n  ./x: rw\nenv:\n  - HOME\n"
 
 const twoErrorsFirst = "set by masen itself"
@@ -704,7 +706,8 @@ func TestRunReportsFirstProfileError(t *testing.T) {
 	}
 }
 
-// edit and import get the physical project folder, symlinks resolved.
+// edit and import get the physical project folder, with the symlinks
+// resolved.
 func TestEditGetsPhysicalCwd(t *testing.T) {
 	e := newEnv(t)
 	phys := filepath.Join(e.home, "physical")
@@ -716,7 +719,7 @@ func TestEditGetsPhysicalCwd(t *testing.T) {
 	}
 }
 
-// A check error of a found profile names the profile file once. Without a
+// A check error of a found profile names the profile file one time. Without a
 // profile file, or for a command line error, no profile path is named.
 func TestRunCheckErrorNamesProfile(t *testing.T) {
 	e := newEnv(t)

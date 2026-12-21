@@ -28,7 +28,9 @@ func TestCheckCwd(t *testing.T) {
 			t.Errorf("checkCwd(%q) error = %v", c, err)
 		}
 	}
-	// $HOME given through a symlink: the resolved home is refused too.
+	// $HOME is given through a symlink: the check also rejects the resolved
+	// home.
+	// home.
 	if err := checkCwd(home, link); err == nil {
 		t.Error("cwd equal to the resolved HOME accepted")
 	}
