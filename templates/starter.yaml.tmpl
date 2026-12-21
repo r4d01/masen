@@ -1,37 +1,44 @@
 # masen starter template: Claude Code, VS Code, git and GitHub CLI.
-# VS Code needs a Wayland desktop, the .deb or .rpm package (under /usr), and its
-# extensions, Claude Code's included, on the host. Start them with plain masen,
-# which offers the entrypoints at the end of this file, or with masen --entrypoint NAME.
-# Without D-Bus VS Code can't see the desktop's dark mode; manual/recipes.md shows how to set
-# GTK_THEME on GNOME when you start it by hand.
-# Delete the parts you don't need, change the lines marked "adapt",
-# then run "masen true" first and read the summary.
+# VS Code needs these items on the host:
+#   - a Wayland desktop
+#   - the .deb or .rpm package (in /usr)
+#   - its extensions, with the Claude Code extension
+# Start VS Code with plain masen. Masen shows the entrypoints from the end of this file.
+# You can also use masen --entrypoint NAME.
+# VS Code cannot see the dark mode of the desktop without D-Bus.
+# To set GTK_THEME on GNOME when you start VS Code by hand, read manual/recipes.md.
+# Delete the parts that you do not need. Change the lines that have the mark "adapt".
+# Then run "masen true" and read the summary.
 #
-# Modes: hide (replaced by an empty file or folder), ro (read-only, the
-# default), overlay (writable, changes discarded at exit),
-# rw (changes reach the host), dev (device nodes only).
+# Modes:
+#   hide    - masen replaces the path with an empty file or folder.
+#   ro      - read-only. This is the default.
+#   overlay - writable. Masen discards the changes at exit.
+#   rw      - the changes reach the host.
+#   dev     - device nodes only.
 mounts:
   # Claude (Claude Code)
-  # The session folder also holds Claude's auto-memory, which later Claude sessions on the host load: what the agent writes there reaches them.
+  # The session folder also holds the auto-memory of Claude. Later Claude sessions on the host load it,
+  # so the text that the agent writes there reaches them.
   ~/.local/share/claude: ro                                               # the installed program; adapt
-  ~/.local/bin/claude: ro                                                 # its launcher; adapt
-  ~/.claude/.credentials.json: rw                                         # credentials; rw keeps refreshes, overlay loses them
-  ~/.claude.json: overlay                                                 # stops the theme and trust prompts; overlay: holds mcpServers
-  ~/.claude/settings.json: overlay                                        # e.g. permissions.defaultMode; overlay: holds hooks
-  ~/.claude/projects/${masen.ClaudeCodeEscapedWorkingDirectoryPath}: rw   # this folder's sessions and auto-memory; must exist: mkdir -p it
+  ~/.local/bin/claude: ro                                                 # the launcher; adapt
+  ~/.claude/.credentials.json: rw                                         # the credentials; with rw, token refreshes stay; with overlay, they are lost
+  ~/.claude.json: overlay                                                 # stops the theme and trust prompts; use overlay because the file holds mcpServers
+  ~/.claude/settings.json: overlay                                        # for example permissions.defaultMode; use overlay because the file holds hooks
+  ~/.claude/projects/${masen.ClaudeCodeEscapedWorkingDirectoryPath}: rw   # the sessions and auto-memory of this folder; the folder must exist (use mkdir -p)
   # VS Code
-  # Host sign-ins kept in the desktop keyring can't be decrypted inside (no D-Bus); that is expected.
+  # The sandbox cannot decrypt the sign-ins in the desktop keyring of the host (no D-Bus). This is normal.
   /run/user/${masen.UserID}/${masen.WaylandDisplay}: ro                  # the Wayland socket of your session
-  ~/.config/Code: overlay                                                 # VS Code writes logs and state here; ro fails at startup
-  /usr/bin/xdg-open: hide                                                 # a clicked link fails instead of starting a browser with an empty profile; delete on a host without it
-  ~/.vscode/extensions: ro                                                # host extensions, Claude Code's included; install them on the host
-  # /dev/dri/renderD128: dev                                              # optional GPU; without it Chromium draws in software
+  ~/.config/Code: overlay                                                 # VS Code writes logs and state here; with ro, VS Code does not start
+  /usr/bin/xdg-open: hide                                                 # a link that you click fails, and no browser starts with an empty profile; delete this line if the host has no xdg-open
+  ~/.vscode/extensions: ro                                                # the extensions of the host, with the Claude Code extension; install them on the host
+  # /dev/dri/renderD128: dev                                              # optional GPU; without it, Chromium draws in software
   # Git (git)
   ~/.gitconfig: ro                                                        # your identity and settings; some setups use ~/.config/git/config; adapt
   # GitHub CLI (gh)
-  # hosts.yml in ~/.config/gh/ can hold your GitHub token in plain text;
-  # this mount makes it readable inside the sandbox (see GH_TOKEN below).
-  ~/.config/gh/: ro                                                       # gh's settings and login; may hold the token
+  # The file hosts.yml in ~/.config/gh/ can hold your GitHub token in plain text.
+  # This mount lets the sandbox read the token (see GH_TOKEN below).
+  ~/.config/gh/: ro                                                       # the settings and login of gh; it can hold the token
 allow:
   # Claude (Claude Code)
   - api.anthropic.com     # model requests
@@ -39,35 +46,36 @@ allow:
   - claude.ai             # account authentication
   # VS Code
   - marketplace.visualstudio.com   # extension gallery
-  # update.code.visualstudio.com is left out: VS Code can't update /usr from inside
+  # update.code.visualstudio.com is not in the list: VS Code cannot update /usr from inside the sandbox
   # Git (git)
   - github.com            # git over HTTPS
   # GitHub CLI (gh)
-  # - github.com          # (listed under Git)
+  # - github.com          # (it is in the Git list)
   - api.github.com        # the GitHub API
 env:
   # Claude (Claude Code)
-  - CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC   # optional: turns off updater, telemetry and the like
-  # - CLAUDE_CODE_OAUTH_TOKEN                  # instead of the credentials file (from `claude setup-token`)
-  # - ANTHROPIC_API_KEY                        # or an API key, instead of the credentials file
+  - CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC   # optional: stops the updater, telemetry and similar traffic
+  # - CLAUDE_CODE_OAUTH_TOKEN                  # use it instead of the credentials file (get it from `claude setup-token`)
+  # - ANTHROPIC_API_KEY                        # or use an API key instead of the credentials file
   # VS Code
-  - WAYLAND_DISPLAY                            # the socket's name, as on the host
-  - XDG_RUNTIME_DIR                            # the folder that holds it, as on the host
+  - WAYLAND_DISPLAY                            # the name of the socket, as on the host
+  - XDG_RUNTIME_DIR                            # the folder that contains the socket, as on the host
   # GitHub CLI (gh)
-  # - GH_TOKEN                                 # instead of mounting ~/.config/gh/
+  # - GH_TOKEN                                 # use it instead of the mount of ~/.config/gh/
 entrypoints:
   # Claude (Claude Code)
   - name: claude                                                       # for masen --entrypoint claude
-    command: [env, DISABLE_AUTOUPDATER=1, claude]                      # no shell; its updater can't replace the read-only program
-    description: Claude Code without its updater                       # the menu shows its first line
+    command: [env, DISABLE_AUTOUPDATER=1, claude]                      # no shell; the updater cannot replace the read-only program
+    description: Claude Code without its updater                       # the menu shows the first line
   # VS Code
   - name: vscode                                                       # for masen --entrypoint vscode
-    command: [env, VSCODE_CLI=1, DISABLE_AUTOUPDATER=1, /usr/share/code/code, --ozone-platform=wayland, --password-store=basic, .]   # the Electron binary, not the detaching launcher
-    description: VS Code on Wayland, with Claude Code's extension      # the menu shows its first line
-# Claude Code in VS Code's terminal reaches the extension over the sandbox's own
-# loopback; nothing is needed here.
-# Ports: expose a port that a program in the sandbox listens on, so that the
-# host can connect to it. PORT, HOSTPORT:PORT or ADDRESS:HOSTPORT:PORT,
-# quoted (IPv6 in brackets, like "[::1]:8080:3000"); see manual/ports.md.
+    command: [env, VSCODE_CLI=1, DISABLE_AUTOUPDATER=1, /usr/share/code/code, --ozone-platform=wayland, --password-store=basic, .]   # the Electron binary, not the launcher that detaches
+    description: VS Code on Wayland, with Claude Code's extension      # the menu shows the first line
+# Claude Code in the terminal of VS Code connects to the extension through the
+# loopback of the sandbox. You do not need to set anything here.
+# Ports: expose a port that a program in the sandbox listens on. Then the host
+# can connect to it. Use the format PORT, HOSTPORT:PORT or ADDRESS:HOSTPORT:PORT
+# in quotes. Put an IPv6 address in brackets, for example "[::1]:8080:3000".
+# For more information, read manual/ports.md.
 # ports:
-#   - "3000"   # a dev server, at 127.0.0.1:3000 on the host
+#   - "3000"   # a dev server; the host connects to it at 127.0.0.1:3000
