@@ -271,11 +271,8 @@ func parseMount(v string) (spec.MountEntry, error) {
 // The flag package reports every option with one dash.
 func typedOption(args []string, name string) string {
 	for _, a := range args {
-		if !strings.HasPrefix(a, "-") {
-			break
-		}
 		typed, _, _ := strings.Cut(a, "=")
-		if strings.TrimLeft(typed, "-") == name {
+		if strings.HasPrefix(typed, "-") && strings.TrimLeft(typed, "-") == name {
 			return typed
 		}
 	}

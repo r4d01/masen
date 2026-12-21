@@ -127,6 +127,8 @@ func TestUsageErrors(t *testing.T) {
 		want string
 	}{
 		{[]string{"--bogus", "x"}, "masen: unknown option --bogus. Try masen --help\n"},
+		{[]string{"--mount", ".:ro", "--bogus", "x"}, "masen: unknown option --bogus. Try masen --help\n"},
+		{[]string{"--mount", "bogus", "--bogus", "x"}, "masen: unknown option --bogus. Try masen --help\n"},
 		{[]string{}, "masen: no program or profile here. Try masen --mount .:ro ls, masen --import TEMPLATE, or masen --help\n"},
 		{[]string{"--mount", "", "x"}, "masen: --mount needs a path. Try masen --mount .:ro ls\n"},
 		{[]string{"--mount"}, "masen: --mount needs a path. Try masen --mount .:ro ls\n"},
