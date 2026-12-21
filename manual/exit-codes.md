@@ -24,6 +24,10 @@ All of masen's own output (warning, summary, refusals, errors) goes to stderr, s
 
 In a run, `SIGINT`, `SIGTERM`, `SIGHUP` and `SIGQUIT` sent to masen are forwarded to the program. In the entrypoint menu they end masen by that signal (`SIGQUIT`: exit code 131). `--edit` and `--import` handle them as described in [import-edit.md](import-edit.md).
 
+## Terminal sessions
+
+When any of stdin, stdout or stderr is a terminal, masen allocates a new pseudo-terminal and gives the program its slave side as its controlling terminal; the program runs as its foreground process group. So `/dev/tty`, password prompts and job control work. The host terminal itself never enters the sandbox, so `TIOCSTI` input injection reaches only the sandbox's own terminal. Window size changes are copied. When the program exits, masen waits briefly, discards pending input (answers to escape-sequence queries and anything typed ahead, so none reaches your shell) and restores the terminal. Pipes and files are passed through unchanged.
+
 ## Reserved names
 
 `__init` and `__connect` are masen's internal roles inside the sandbox, so a program literally named `__init` or `__connect` cannot be started directly.

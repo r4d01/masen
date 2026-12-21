@@ -2,7 +2,7 @@
 # VS Code needs a Wayland desktop, the .deb or .rpm package (under /usr), and its
 # extensions, Claude Code's included, on the host. Start them with plain masen,
 # which offers the entrypoints at the end of this file, or with masen --entrypoint NAME.
-# Without D-Bus VS Code can't see the desktop's dark mode; the README shows how to set
+# Without D-Bus VS Code can't see the desktop's dark mode; manual/recipes.md shows how to set
 # GTK_THEME on GNOME when you start it by hand.
 # Delete the parts you don't need, change the lines marked "adapt",
 # then run "masen true" first and read the summary.
@@ -68,6 +68,6 @@ entrypoints:
 # loopback; nothing is needed here.
 # Ports: expose a port that a program in the sandbox listens on, so that the
 # host can connect to it. PORT, HOSTPORT:PORT or ADDRESS:HOSTPORT:PORT,
-# quoted (IPv6 in brackets, like "[::1]:8080:3000"); see the README.
+# quoted (IPv6 in brackets, like "[::1]:8080:3000"); see manual/ports.md.
 # ports:
 #   - "3000"   # a dev server, at 127.0.0.1:3000 on the host

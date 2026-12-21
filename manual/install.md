@@ -1,0 +1,41 @@
+# Installing and building
+
+## Requirements
+
+- Linux with unprivileged user namespaces.
+- [bubblewrap](https://github.com/containers/bubblewrap) (`bwrap`) on `PATH`, not setuid. The `overlay` mount mode needs bubblewrap 0.11.0 or newer and Linux 5.11 or newer.
+- To build: Go 1.24 or newer. On Debian 13: `apt install golang-go bubblewrap`.
+
+## Build and install
+
+Build a static binary and install it **outside any project folder**:
+
+```sh
+git clone https://github.com/r4d01/masen.git ~/opt/masen-src      # not inside a project you sandbox
+cd ~/opt/masen-src
+CGO_ENABLED=0 go build -trimpath -o masen ./cmd/masen
+mkdir -p ~/.local/bin
+install -m 0755 masen ~/.local/bin/masen
+```
+
+Release builds for both targets:
+
+```sh
+CGO_ENABLED=0 GOOS=linux GOARCH=amd64 go build -trimpath -o dist/masen-linux-amd64 ./cmd/masen
+CGO_ENABLED=0 GOOS=linux GOARCH=arm64 go build -trimpath -o dist/masen-linux-arm64 ./cmd/masen
+```
+
+Build releases with Go 1.27.5 or newer: Go 1.27.4 has standard-library vulnerabilities.
+
+## Why the binary must stay outside the project
+
+masen is never setuid. It refuses to run when its own binary, or the `bwrap` it uses, lies inside the current folder or an `rw` mount, because the program could replace it and the next run would execute that code on the host. For the same reason you cannot run masen from inside the folder it sandboxes, including its own source checkout. The refusal is an error with exit code 125 (see [exit-codes.md](exit-codes.md)).
+
+## Development
+
+```sh
+test -z "$(gofmt -l .)" && go vet ./... && go vet -tags integration ./... && go vet -tags e2e ./...   # lint
+go test ./...                          # unit
+go test -tags integration ./...        # integration
+go test -tags e2e -count=1 ./e2e/...   # end-to-end (needs bwrap)
+```
