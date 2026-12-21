@@ -107,7 +107,7 @@ Requirements: a Wayland desktop; VS Code installed from the `.deb` or `.rpm` pac
 mounts:
   /run/user/${masen.UserID}/${masen.WaylandDisplay}: ro   # the Wayland socket of your session
   ~/.config/Code: overlay            # VS Code writes logs and state here; ro fails at startup
-  /usr/bin/xdg-open: hide            # a clicked link fails instead of starting a browser with an empty project file; delete on a host without it
+  /usr/bin/xdg-open: hide            # a clicked link fails instead of starting a browser with an empty profile; delete on a host without it
   ~/.vscode/extensions: ro           # host extensions, Claude Code's included; install them on the host
   # /dev/dri/renderD128: dev         # optional GPU; without it Chromium draws in software
 allow:

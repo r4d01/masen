@@ -45,7 +45,7 @@ profiles:
     mounts:
       /run/user/${masen.UserID}/${masen.WaylandDisplay}: ro              # the Wayland socket of your session
       ~/.config/Code: overlay                                             # VS Code writes logs and state here; with ro, VS Code does not start
-      /usr/bin/xdg-open: hide                                             # a link that you click fails, and no browser starts with an empty project file; delete this line if the host has no xdg-open
+      /usr/bin/xdg-open: hide                                             # a link that you click fails, and no browser starts with an empty profile; delete this line if the host has no xdg-open
       ~/.vscode/extensions: ro                                            # the extensions of the host, with the Claude Code extension; install them on the host
       # /dev/dri/renderD128: dev                                          # optional GPU; without it, Chromium draws in software
     allow:
