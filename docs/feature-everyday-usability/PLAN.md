@@ -47,7 +47,7 @@ Daily work has small obstacles. A narrow menu can show two names that look the s
 - **Done when:** Each of the four usage errors prints one line with its correction, without the help text, with exit 125. `--help` prints the examples first on stdout with exit 0. `masen echo --mount .:ro` still passes `--mount .:ro` to `echo`. The manual quotes the messages and a test checks them.
 
 ### 04-import-inspect
-- **Status:** to do
+- **Status:** done
 - **Goal:** Give a message that also names folders when an `--import` path does not exist. In `--inspect`, keep the "Ports:" section of the summary and remove the separate "Planned port:" lines.
 - **Touches:** internal/source/, internal/hostrun/import.go, internal/hostrun/import_integration_test.go, internal/hostrun/hostrun_test.go, internal/summary/, e2e/inspect_test.go, manual/import-edit.md, manual/usage.md, manual/ports.md
 - **Depends on:** 03-usage-hints

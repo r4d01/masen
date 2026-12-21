@@ -29,7 +29,7 @@ func TestInspect(t *testing.T) {
 	if r.Code != 0 {
 		t.Fatalf("exit %d\nstderr: %s", r.Code, r.Stderr)
 	}
-	for _, want := range []string{"run01, run02", "run24\n", fmt.Sprintf("Planned port: 127.0.0.1:%d -> sandbox 3000", port), "No ports opened. No program started.", "Project rw  " + e.Project + "  profile loaded\n"} {
+	for _, want := range []string{"run01, run02", "run24\n", fmt.Sprintf("127.0.0.1:%d -> sandbox 3000", port), "No ports opened. No program started.", "Project rw  " + e.Project + "  profile loaded\n"} {
 		if !strings.Contains(r.Stderr, want) {
 			t.Errorf("stderr lacks %q:\n%s", want, r.Stderr)
 		}

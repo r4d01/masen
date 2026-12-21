@@ -167,9 +167,13 @@ func TestImportExistingProfile(t *testing.T) {
 }
 
 func TestImportRefusedBeforeReading(t *testing.T) {
+	notTemplate := filepath.Join(t.TempDir(), "x.yaml")
+	if err := os.WriteFile(notTemplate, []byte("allow: []\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
 	for src, want := range map[string]string{
 		"http://h/x.yaml.tmpl": "masen: --import takes a local file or an https:// URL, not http://h/x.yaml.tmpl\n",
-		"x.yaml":               "masen: x.yaml is not a profile template: --import takes a .yaml.tmpl file\n",
+		notTemplate:            "masen: " + notTemplate + " is not a profile template: --import takes a .yaml.tmpl file\n",
 	} {
 		f := newImportFixture(t, importTemplate)
 		f.importSrc = src
@@ -465,4 +469,23 @@ func TestManualQuotesNoProfileFolder(t *testing.T) {
 	if !strings.Contains(string(b), want) {
 		t.Errorf("manual/import-edit.md does not quote %q", want)
 	}
+}
+
+// manual/import-edit.md quotes the message for a source that does not exist.
+func TestManualQuotesMissingSource(t *testing.T) {
+	b, err := os.ReadFile("../../manual/import-edit.md")
+	if err != nil {
+		t.Fatal(err)
+	}
+	const want = "masen: ~/src/no-such-folder does not exist; --import needs a .yaml.tmpl template file, an https:// URL or a folder that has a profile"
+	if !strings.Contains(string(b), want) {
+		t.Errorf("manual/import-edit.md does not quote %q", want)
+	}
+	f := newEditFixture(t)
+	f.importSrc = "~/src/no-such-folder"
+	f.use(f.editor(`:`))
+	code, msg := f.simple("")
+	wantCode(t, code, 125, msg)
+	wantIn(t, msg, "masen: ~/src/no-such-folder does not exist; --import needs a .yaml.tmpl template file, an https:// URL or a folder that has a profile")
+	f.wantNoProfile()
 }

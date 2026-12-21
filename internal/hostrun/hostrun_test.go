@@ -853,7 +853,7 @@ func TestInspectShowsPlanWithoutRunning(t *testing.T) {
 		t.Fatalf("exit = %d; stderr:\n%s", c, e.errb)
 	}
 	out := e.errb.String()
-	for _, want := range []string{"run01, run02", "run23, run24", "Planned port: 127.0.0.1:18080 -> sandbox 3000", "Planned port: 127.0.0.1:19090 -> sandbox 4000", "command line", "Project rw  " + e.proj + "  profile loaded\n", "No ports opened. No program started."} {
+	for _, want := range []string{"run01, run02", "run23, run24", "127.0.0.1:18080 -> sandbox 3000", "127.0.0.1:19090 -> sandbox 4000", "command line", "Project rw  " + e.proj + "  profile loaded\n", "No ports opened. No program started."} {
 		if !strings.Contains(out, want) {
 			t.Errorf("stderr lacks %q:\n%s", want, out)
 		}
@@ -892,7 +892,7 @@ func TestInspectWithoutProfile(t *testing.T) {
 	if c := e.main("--inspect"); c != 0 {
 		t.Fatalf("exit = %d; stderr:\n%s", c, e.errb)
 	}
-	for _, want := range []string{"Project rw  " + e.proj + "  no profile, defaults apply\n", "Entrypoints: none", "Planned ports: none"} {
+	for _, want := range []string{"Project rw  " + e.proj + "  no profile, defaults apply\n", "Entrypoints: none"} {
 		if !strings.Contains(e.errb.String(), want) {
 			t.Errorf("stderr lacks %q:\n%s", want, e.errb)
 		}
