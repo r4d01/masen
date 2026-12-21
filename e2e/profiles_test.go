@@ -82,11 +82,12 @@ func TestInspectEntrypointShowsRunSummary(t *testing.T) {
 	}
 }
 
-func TestSaveRefusesConflictInEntrypoint(t *testing.T) {
+func TestRunRefusesEntrypointConflict(t *testing.T) {
 	e := profilesEnv(t)
 	e.writeProject(t, "mounts:\n  "+e.Home+"/shared: ro\nprofiles:\n  - name: wide\n    mounts:\n      "+e.Home+"/shared: rw\nentrypoints:\n  - name: bad\n    command: ['true']\n    use: [wide]\n")
 	r := run(t, e, "true")
-	if r.Code != 125 || !strings.Contains(r.Stderr, "entrypoint bad: mount") || !strings.Contains(r.Stderr, "top level") || !strings.Contains(r.Stderr, "profile wide") {
-		t.Errorf("exit %d\nstderr: %s", r.Code, r.Stderr)
+	want := "masen: " + e.projectPath() + ": entrypoint bad: mount \"" + e.Home + "/shared\" (top level, ro) and \"" + e.Home + "/shared\" (profile wide, rw) both resolve to " + e.Home + "/shared with different modes; use one mode\n"
+	if r.Code != 125 || r.Stderr != want {
+		t.Errorf("exit %d\nstderr: %q\nwant:   %q", r.Code, r.Stderr, want)
 	}
 }

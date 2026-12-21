@@ -376,6 +376,23 @@ func TestImportUnchangedErrorStartsOnOwnLine(t *testing.T) {
 	}
 }
 
+// Two sources that conflict in one entrypoint are saved, and the next run names
+// both sources.
+func TestImportKeepsEntrypointConflict(t *testing.T) {
+	const text = "mounts:\n  .: ro\nprofiles:\n  - name: wide\n    mounts:\n      .: rw\nentrypoints:\n  - name: go\n    command: ['true']\n    use: [wide]\n"
+	f := newImportFixture(t, text)
+	f.use(f.editor(`:`))
+	code, msg := f.simple("y\n")
+	wantCode(t, code, 125, msg)
+	line := "masen: " + f.projectPath + `: entrypoint go: mount "." (top level, ro) and "." (profile wide, rw) both resolve to ` + f.proj + " with different modes; use one mode"
+	if want := importPrompt + "\n" + line + "; saved\n"; msg != want {
+		t.Errorf("stderr = %q, want %q", msg, want)
+	}
+	if got, _ := f.projectText(); got != "# masen project file for "+f.proj+"\n"+text {
+		t.Errorf("project file = %q", got)
+	}
+}
+
 // newDirFixture is a fixture whose import source is a second project
 // directory. The directory has a project file with the given text and mode.
 func newDirFixture(t *testing.T, text string, mode os.FileMode) (f *editFixture, other string) {

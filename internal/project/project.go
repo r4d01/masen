@@ -1,4 +1,4 @@
-// Package project file locates, checks and strictly decodes masen project files. It also
+// Package project locates, checks and strictly decodes masen project files. It also
 // checks that the sandbox cannot write to the config directory.
 //
 // It imports package spec for the value rules, go.yaml.in/yaml/v3,
@@ -74,7 +74,7 @@ func (p *File) validate() error {
 	}
 	for i := range p.Profiles {
 		if err := p.Profiles[i].Grants.validate(); err != nil {
-			return fmt.Errorf("profile %q: %w", p.Profiles[i].Name, err)
+			return fmt.Errorf("profile %s: %w", p.Profiles[i].Name, err)
 		}
 	}
 	return nil
