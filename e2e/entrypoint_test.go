@@ -45,8 +45,19 @@ func TestSingleEntrypointRunsDirectly(t *testing.T) {
 // is shown on a terminal. masen must give the terminal back and end by that
 // signal, so that the parent sees the signal and not an exit code.
 func TestMenuSignalEndsMasenBySignal(t *testing.T) {
-	for _, sig := range []syscall.Signal{syscall.SIGTERM, syscall.SIGHUP, syscall.SIGINT, syscall.SIGQUIT} {
-		t.Run(sig.String(), func(t *testing.T) {
+	for _, tc := range []struct {
+		sig     syscall.Signal
+		ignored bool // the parent set the signal to ignored before it started masen
+	}{
+		{syscall.SIGTERM, false}, {syscall.SIGHUP, false}, {syscall.SIGINT, false}, {syscall.SIGQUIT, false},
+		{syscall.SIGHUP, true}, {syscall.SIGINT, true},
+	} {
+		sig := tc.sig
+		name := sig.String()
+		if tc.ignored {
+			name += " ignored"
+		}
+		t.Run(name, func(t *testing.T) {
 			e := newEnv(t)
 			e.writeProfile(t, "entrypoints:\n  - name: one\n    command: ['true']\n  - name: two\n    command: ['true']\n")
 			master, slave := openPTY(t)
@@ -61,6 +72,9 @@ func TestMenuSignalEndsMasenBySignal(t *testing.T) {
 				t.Fatal(err)
 			}
 			cmd := exec.Command(masenBin)
+			if tc.ignored {
+				cmd = exec.Command("sh", "-c", `trap '' "$1"; exec "$2"`, "sh", strings.TrimPrefix(sig.String(), "SIG"), masenBin)
+			}
 			cmd.Dir = e.Project
 			cmd.Env = []string{"HOME=" + e.Home, "PATH=" + os.Getenv("PATH"), "NO_COLOR=1"}
 			cmd.Stdin, cmd.Stdout, cmd.Stderr = slave, slave, slave
@@ -91,6 +105,10 @@ func TestMenuSignalEndsMasenBySignal(t *testing.T) {
 				t.Fatal("the menu was not drawn")
 			}
 			cmd.Process.Signal(sig)
+			limit := 30 * time.Second
+			if tc.ignored {
+				limit = 3 * time.Second
+			}
 			select {
 			case err := <-exited:
 				ee, ok := err.(*exec.ExitError)
@@ -99,11 +117,15 @@ func TestMenuSignalEndsMasenBySignal(t *testing.T) {
 				}
 				ws := ee.Sys().(syscall.WaitStatus)
 				switch {
+				case tc.ignored:
+					if !(ws.Signaled() && ws.Signal() == sig) && ws.ExitStatus() != 128+int(sig) {
+						t.Fatalf("masen ended with %v, want %v or exit %d", err, sig, 128+int(sig))
+					}
 				case sig == syscall.SIGQUIT && ws.ExitStatus() != 131,
 					sig != syscall.SIGQUIT && (!ws.Signaled() || ws.Signal() != sig):
 					t.Fatalf("masen ended with %v, want %v", err, sig)
 				}
-			case <-time.After(30 * time.Second):
+			case <-time.After(limit):
 				t.Fatal("masen did not end")
 			}
 			after, _ := term.GetState(int(slave.Fd()))

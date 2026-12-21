@@ -1,5 +1,9 @@
 # Ideas
 
+- Feature `profile-variables` (after `usability-feedback`, see `docs/FEEDBACK.md`): E1–E3 one mount type and one preparation step for save, run and `--inspect`; then run-time expansion of `${masen.*}` in mount paths and entrypoint commands; then `--import` without expansion, with a folder source; then `--inspect`; also the F2 comments of `checkProfile` and `profile.Profile`.
+- Feature `ste-comments` (after `profile-variables`, before `everyday-usability`): rewrite all existing code comments in `cmd`, `internal` and `e2e` (about 1,180 lines) in ASD-STE100 Simplified Technical English; comments only, no code change.
+- Feature `everyday-usability` (after `profile-variables`): G1 last summary line, G2 menu refuses names that do not fit, G3 short usage errors and help examples (both point to `masen --inspect` for all names), and D manual fixes re-checked against run-time expansion (D3/D4 partly obsolete).
+- Should a save message end with "see the result with masen --inspect"?
 - Credential injection by the proxy: secrets stored on the host, bound to hosts by one rule list shared with the allowlist.
 - Claude Code with a long-lived `claude setup-token` token swapped in by the proxy, so no credentials are mounted.
 - `~/.claude` support through nested modes and `hide` (e.g. settings and hooks `ro`, `.credentials.json` hidden, `projects` `rw`).

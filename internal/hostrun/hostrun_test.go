@@ -715,3 +715,52 @@ func TestEditGetsPhysicalCwd(t *testing.T) {
 		t.Errorf("edits %+v, imports %+v, want Cwd %s", e.edits, e.imports, phys)
 	}
 }
+
+// A check error of a found profile names the profile file once. Without a
+// profile file, or for a command line error, no profile path is named.
+func TestRunCheckErrorNamesProfile(t *testing.T) {
+	e := newEnv(t)
+	e.profile(t, "env:\n  - HOME\n")
+	path := filepath.Join(e.home, ".config", "masen", profile.FileName(e.proj))
+	e.wantErr(t, e.main("true"))
+	want := "masen: " + path + ": env name \"HOME\" is set by masen itself and can't be listed in the profile\n"
+	if got := e.errb.String(); got != want {
+		t.Errorf("stderr = %q, want %q", got, want)
+	}
+
+	e = newEnv(t)
+	cfg := filepath.Join(e.home, ".config")
+	e.wantErr(t, e.main("--mount", cfg+":rw", "true"), "profile folder")
+	if strings.Contains(e.errb.String(), profile.FileName(e.proj)) {
+		t.Errorf("error names a profile that does not exist:\n%s", e.errb)
+	}
+
+	e = newEnv(t)
+	e.profile(t, "allow: [a.com]\n")
+	e.wantErr(t, e.main("--port", "x", "true"))
+	if strings.Contains(e.errb.String(), profile.FileName(e.proj)) {
+		t.Errorf("command line error names the profile:\n%s", e.errb)
+	}
+}
+
+// manual/exit-codes.md and manual/import-edit.md quote the first-error
+// messages and the advice for exit 125.
+func TestProfileErrorMessagesAreQuoted(t *testing.T) {
+	quotes := map[string][]string{
+		"../../manual/import-edit.md": {`line 1: unknown profile field "bogus"; saved`},
+		"../../manual/exit-codes.md": {
+			"A script cannot use either the prefix or the exit code to identify the source of the failure with certainty.",
+		},
+	}
+	for file, wants := range quotes {
+		page, err := os.ReadFile(file)
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, want := range wants {
+			if !strings.Contains(string(page), want) {
+				t.Errorf("%s does not quote %q", file, want)
+			}
+		}
+	}
+}

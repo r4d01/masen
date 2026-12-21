@@ -16,13 +16,13 @@
 
 ## 125 is not proof of a masen failure
 
-A program can exit 125 itself, so the status alone does not tell a masen failure from the program's. Every masen error prints a line starting with `masen:` on stderr first, so a script can look for that line as well as the code.
+A program can exit 125 and can print a line that starts with `masen:`. The prefix helps a person read stderr. A script cannot use either the prefix or the exit code to identify the source of the failure with certainty.
 
 All of masen's own output (warning, summary, refusals, errors) goes to stderr, so the program's stdout stays clean.
 
 ## Signals
 
-In a run, `SIGINT`, `SIGTERM`, `SIGHUP` and `SIGQUIT` sent to masen are forwarded to the program. In the entrypoint menu they end masen by that signal (`SIGQUIT`: exit code 131). `--edit` and `--import` handle them as described in [import-edit.md](import-edit.md).
+In a run, `SIGINT`, `SIGTERM`, `SIGHUP` and `SIGQUIT` sent to masen are forwarded to the program. In the entrypoint menu they end masen by that signal. If a launcher ignored the signal, masen cannot end by it and the exit code is 128 plus the signal number. `SIGQUIT` always gives exit code 131. `--edit` and `--import` handle them as described in [import-edit.md](import-edit.md).
 
 ## Terminal sessions
 
@@ -42,4 +42,8 @@ The home folder and every folder above it, `/`, `/usr`, `/etc`, `/proc`, `/dev`,
 - Errors of `--import` and `--edit`, including the profile checks on save: [import-edit.md](import-edit.md).
 - `--import` and `--edit` also take no other option: with `--mount`, `--port`, a program or each other it is a usage error (125) that names the first one, for example `masen: --import takes no other option`. `--import` without a value, or with an empty one, is `masen: --import needs a template file or URL`.
 - A `--mount` value whose last part is not a mode: `masen: --mount "/data/a:b": "b" is not a mount mode (use hide, ro, overlay, rw or dev); a path containing a colon needs an explicit mode, for example PATH:ro`.
-- A configured path that does not exist: `masen: mount "~/x": /home/you/x does not exist; create it, or fix the entry with masen --edit` for a profile entry, or `...; create it, or fix or drop this --mount` for `--mount`. A path written with a trailing `/` also gets `(mkdir -p DIR)`; files and sockets never do.
+- A configured path that does not exist: `masen: mount "~/x": /home/you/x does not exist; create it, or fix the entry with masen --edit` for a profile entry, or `...; create it, or fix or drop this --mount` for `--mount`. A path written with a trailing `/` ends in `; create the directory, or fix ...` instead of `create it`; files and sockets never get that text. Example:
+
+```
+masen: mount "missing files/": /home/you/project/missing files does not exist; create the directory, or fix or drop this --mount
+```

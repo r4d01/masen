@@ -526,3 +526,23 @@ func TestPortsDecode(t *testing.T) {
 		}
 	}
 }
+
+// Of several unknown fields, only the first is reported, on one line.
+func TestDecodeFirstIssue(t *testing.T) {
+	home, dir := setup(t)
+	cases := map[string]string{
+		"mount: {}\nother: 1\n": `line 1: unknown profile field "mount"`,
+		"allow: []\nbogus: 1\n": `line 2: unknown profile field "bogus"`,
+		"allow: 1\nbogus: 1\n":  "line 1: cannot unmarshal !!int `1` into []string",
+	}
+	for text, want := range cases {
+		write(t, filepath.Join(dir, FileName("/x")), text, 0o600)
+		_, err := Load(home, "/x")
+		if err == nil || !strings.HasSuffix(err.Error(), ": "+want) {
+			t.Errorf("%q: error = %v, want suffix %q", text, err, want)
+		}
+		if err != nil && strings.Contains(err.Error(), "\n") {
+			t.Errorf("%q: error has a newline: %q", text, err)
+		}
+	}
+}

@@ -747,7 +747,7 @@ func TestEditSyncErrorAndInvalidText(t *testing.T) {
 	wantCode(t, code, 125, msg)
 	lines := strings.SplitAfter(msg, "\n")
 	wantSync := "masen: " + filepath.Dir(f.profilePath) + ": sync failed; " + f.profilePath + " saved, but may not survive a crash\n"
-	wantCheck := "masen: " + f.profilePath + `: yaml: unmarshal errors:\x0a  line 1: field bogus not found in type profile.Profile; saved` + "\n"
+	wantCheck := "masen: " + f.profilePath + `: line 1: unknown profile field "bogus"; saved` + "\n"
 	if len(lines) != 3 || lines[0] != wantSync || lines[1] != wantCheck || lines[2] != "" {
 		t.Errorf("stderr = %q, want %q then %q", msg, wantSync, wantCheck)
 	}
@@ -769,5 +769,55 @@ func TestManualQuotesSyncError(t *testing.T) {
 	const want = "masen: /home/you/.config/masen: input/output error; /home/you/.config/masen/project-0123456789abcdef0123456789abcdef.yaml saved, but may not survive a crash\n"
 	if !strings.Contains(string(b), want) {
 		t.Errorf("manual/import-edit.md does not quote %q", want)
+	}
+}
+
+// manual/import-edit.md quotes the message for a failed save.
+func TestManualQuotesSaveError(t *testing.T) {
+	b, err := os.ReadFile("../../manual/import-edit.md")
+	if err != nil {
+		t.Fatal(err)
+	}
+	const want = "masen: disk full; not saved, your text is in /tmp/masen-edit-1234567890/project-0123456789abcdef0123456789abcdef.yaml\n"
+	if !strings.Contains(string(b), want) {
+		t.Errorf("manual/import-edit.md does not quote %q", want)
+	}
+	if strings.Contains(string(b), "never lost") {
+		t.Error("manual/import-edit.md promises that text is never lost")
+	}
+}
+
+func TestEditSaveErrorKeepsDraft(t *testing.T) {
+	f := newProfileFixture(t)
+	f.use(f.editor(`printf 'allow: [new.example]\n' > "$f"`))
+	f.save = func(string, profile.Original, []byte) error { return errors.New("disk full") }
+	code, msg := f.simple("")
+	wantCode(t, code, 125, msg)
+	f.wantOld()
+	wantKeptDraft(t, f, msg, "allow: [new.example]\n")
+}
+
+func TestEditOversizedKeepsWholeDraft(t *testing.T) {
+	f := newProfileFixture(t)
+	f.use(f.editor(`head -c 1100000 /dev/zero | tr '\0' '#' > "$f"`))
+	code, msg := f.simple("")
+	wantCode(t, code, 125, msg)
+	f.wantOld()
+	wantKeptDraft(t, f, msg, strings.Repeat("#", 1100000))
+}
+
+// wantKeptDraft checks that one editing folder stays, that msg gives the path
+// of its file and that the file holds want.
+func wantKeptDraft(t *testing.T, f *editFixture, msg, want string) {
+	t.Helper()
+	dirs := f.tmpEntries()
+	if len(dirs) != 1 {
+		t.Fatalf("expected one recovery folder, got %v", dirs)
+	}
+	path := filepath.Join(f.tmp, dirs[0], filepath.Base(f.profilePath))
+	wantIn(t, msg, "not saved, your text is in "+path)
+	data, err := os.ReadFile(path)
+	if err != nil || string(data) != want {
+		t.Fatalf("draft has %d bytes, read error = %v", len(data), err)
 	}
 }

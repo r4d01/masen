@@ -30,10 +30,17 @@ const (
 	enter = "\r"
 )
 
+type inputEnd int
+
+const (
+	sendEOF  inputEnd = iota // close stdin after the chunks
+	keepOpen                 // leave stdin open until cleanup
+	sendWake                 // write the wake byte and leave stdin open
+)
+
 // runKeys runs the menu on pipes. It writes each chunk to stdin, waits gap
-// after each one, then closes stdin (end of input). Wake is written after the
-// chunks when wake is true.
-func runKeys(t *testing.T, items []Item, width int, gap time.Duration, wake bool, chunks ...string) (int, string, error) {
+// between chunks, then ends the input as end says.
+func runKeys(t *testing.T, items []Item, width int, gap time.Duration, end inputEnd, chunks ...string) (int, string, error) {
 	t.Helper()
 	inR, inW, err := os.Pipe()
 	if err != nil {
@@ -43,16 +50,31 @@ func runKeys(t *testing.T, items []Item, width int, gap time.Duration, wake bool
 	if err != nil {
 		t.Fatal(err)
 	}
-	t.Cleanup(func() { inR.Close(); wakeR.Close(); wakeW.Close() })
-	go func() {
-		defer inW.Close()
-		for _, c := range chunks {
-			inW.WriteString(c)
-			time.Sleep(gap)
+	done := make(chan struct{})
+	t.Cleanup(func() {
+		inR.Close()
+		wakeR.Close()
+		<-done
+		if end != sendEOF {
+			inW.Close()
 		}
-		if wake {
+		wakeW.Close()
+	})
+	go func() {
+		defer close(done)
+		if end == sendEOF {
+			defer inW.Close()
+		}
+		for i, c := range chunks {
+			if i > 0 {
+				time.Sleep(gap)
+			}
+			if _, err := inW.WriteString(c); err != nil {
+				return
+			}
+		}
+		if end == sendWake {
 			wakeW.Write([]byte{1})
-			time.Sleep(time.Hour) // keep stdin open: only wake may end the menu
 		}
 	}()
 	var out bytes.Buffer
@@ -61,7 +83,7 @@ func runKeys(t *testing.T, items []Item, width int, gap time.Duration, wake bool
 }
 
 func pick(t *testing.T, keys string) (int, string, error) {
-	return runKeys(t, items, 0, 0, false, keys)
+	return runKeys(t, items, 0, 0, sendEOF, keys)
 }
 
 func TestKeys(t *testing.T) {
@@ -138,7 +160,7 @@ func TestClearsItself(t *testing.T) {
 }
 
 func TestNoItems(t *testing.T) {
-	if _, _, err := runKeys(t, nil, 0, 0, false, enter); err == nil {
+	if _, _, err := runKeys(t, nil, 0, 0, sendEOF, enter); err == nil {
 		t.Fatal("want an error")
 	}
 }
@@ -150,7 +172,7 @@ func TestRowsAreCutToTheWidth(t *testing.T) {
 		{Name: "ascii", Description: strings.Repeat("x", 100)},
 	}
 	for _, width := range []int{1, 2, 5, 20, 21} {
-		_, drawing, err := runKeys(t, long, width, 0, false, enter)
+		_, drawing, err := runKeys(t, long, width, 0, sendEOF, enter)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -166,7 +188,7 @@ func TestRowsAreCutToTheWidth(t *testing.T) {
 			}
 		}
 	}
-	_, drawing, _ := runKeys(t, long, 20, 0, false, enter)
+	_, drawing, _ := runKeys(t, long, 20, 0, sendEOF, enter)
 	if !strings.Contains(drawing, "[x] claude  ééé\r\n") {
 		t.Errorf("row not cut by columns: %q", drawing)
 	}
@@ -193,7 +215,7 @@ func TestKeysArriveInPieces(t *testing.T) {
 		"CSI with params": {"\x1b[1;", "2B", enter},
 	} {
 		t.Run(name, func(t *testing.T) {
-			got, _, err := runKeys(t, items, 0, gap, false, chunks...)
+			got, _, err := runKeys(t, items, 0, gap, sendEOF, chunks...)
 			if err != nil || got != 1 {
 				t.Fatalf("got %d, %v; want 1", got, err)
 			}
@@ -204,7 +226,7 @@ func TestKeysArriveInPieces(t *testing.T) {
 func TestLoneEscCancelsAfterTheWait(t *testing.T) {
 	start := time.Now()
 	// stdin stays open after the Esc, so only the timeout can end the menu.
-	_, _, err := runKeys(t, items, 0, time.Hour, false, "\x1b")
+	_, _, err := runKeys(t, items, 0, 0, keepOpen, "\x1b")
 	if !errors.Is(err, ErrCancelled) {
 		t.Fatalf("err = %v", err)
 	}
@@ -214,7 +236,7 @@ func TestLoneEscCancelsAfterTheWait(t *testing.T) {
 }
 
 func TestWakeEndsTheMenuWhileIdle(t *testing.T) {
-	if _, _, err := runKeys(t, items, 0, 0, true); !errors.Is(err, errWoken) {
+	if _, _, err := runKeys(t, items, 0, 0, sendWake); !errors.Is(err, errWoken) {
 		t.Fatalf("err = %v", err)
 	}
 }
@@ -392,6 +414,26 @@ func TestTerminalIsGivenBack(t *testing.T) {
 			master.WriteString("Z\n")
 			if got := nextLine(t, results); got != `next byte "Z"` {
 				t.Errorf("the byte after the menu was %s", got)
+			}
+		})
+	}
+}
+
+func TestParseKey(t *testing.T) {
+	for _, tc := range []struct {
+		name  string
+		in    string
+		key   key
+		bytes int
+	}{
+		{"incomplete CSI", "\x1b[", keyNone, 0},
+		{"CSI down", "\x1b[B", keyDown, 3},
+		{"SS3 down", "\x1bOB", keyDown, 3},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			k, n := parseKey([]byte(tc.in))
+			if k != tc.key || n != tc.bytes {
+				t.Fatalf("got %v, %d; want %v, %d", k, n, tc.key, tc.bytes)
 			}
 		})
 	}

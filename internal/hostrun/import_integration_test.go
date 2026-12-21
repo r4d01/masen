@@ -3,6 +3,7 @@
 package hostrun
 
 import (
+	"errors"
 	"os"
 	"path/filepath"
 	"strings"
@@ -329,4 +330,40 @@ func TestImportRefusedProjectInConfigFolder(t *testing.T) {
 		t.Error("editor started")
 	}
 	f.wantNothingCreatedTmp()
+}
+
+func TestImportSaveErrorKeepsDraft(t *testing.T) {
+	f := newImportFixture(t, importTemplate)
+	f.use(f.editor(`printf 'allow: [new.example]\n' > "$f"`))
+	f.save = func(string, profile.Original, []byte) error { return errors.New("disk full") }
+	code, msg := f.simple("")
+	wantCode(t, code, 125, msg)
+	if _, err := os.Stat(f.profilePath); !errors.Is(err, os.ErrNotExist) {
+		t.Errorf("profile stat error = %v, want not exist", err)
+	}
+	wantKeptDraft(t, f, msg, "allow: [new.example]\n")
+}
+
+func TestImportOversizedSkipsPrompt(t *testing.T) {
+	f := newImportFixture(t, "allow:\n  - example.com\n"+strings.Repeat("#", 1<<20-100))
+	f.use(f.editor(`true`))
+	code, msg := f.simple("y\n")
+	wantCode(t, code, 125, msg)
+	if strings.Contains(msg, "[y/N]") {
+		t.Errorf("prompt shown: %q", msg)
+	}
+	wantIn(t, msg, "not saved, your text is in ")
+}
+
+// The answer to the question does not share a line with the error that
+// follows when the input is not a terminal.
+func TestImportUnchangedErrorStartsOnOwnLine(t *testing.T) {
+	f := newImportFixture(t, "env:\n  - HOME\n")
+	f.use(f.editor(`:`))
+	code, msg := f.simple("y\n")
+	wantCode(t, code, 125, msg)
+	want := importPrompt + "\nmasen: " + f.profilePath + ": env name \"HOME\" is set by masen itself and can't be listed in the profile; saved\n"
+	if msg != want {
+		t.Errorf("stderr = %q, want %q", msg, want)
+	}
 }

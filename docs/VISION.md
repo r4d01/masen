@@ -16,7 +16,7 @@ Primarily the author: a Linux developer who does not trust AI coding agents and 
 - Stay small enough for one person to audit: one Go binary that needs only bubblewrap, with fast startup.
 
 ## Non-goals
-- No agent- or language-specific behaviour at run time. Agent knowledge lives only in the starter template and an import variable, applied once at import.
+- No agent- or language-specific behaviour at run time. Agent knowledge lives only in the starter template and one profile variable that expands to a path.
 - No toolchain detection, installation, catalogs or cache volumes; no automatic git identity.
 - No resource limits in v1.
 - Not a container runtime: no images, registry or orchestration.
@@ -29,8 +29,9 @@ Primarily the author: a Linux developer who does not trust AI coding agents and 
 - **No paths refused for their content:** what to mount is the user's responsibility, stated in the warning. Only folders that are never a project, `rw` access to masen's config and masen's own sandbox paths are refused.
 - **Config on the host, outside the project:** a config in the project can be changed through `.git` and host git, so the agent could set up its next run. Cost: profiles are not shared or versioned with the project.
 - **The agent must never be able to set up the next run:** so masen refuses writable profiles and binaries, and symlinked mount paths inside writable mounts.
-- **One profile per folder, created only by `--import` and changed by `--edit`:** one way to find a profile, every profile seen in an editor before it is saved, and a run never creates files on the host.
-- **Exit code 125 for masen's own errors:** like `env`, `docker` and `podman`, so callers can tell them from the program's.
+- **One profile per folder, created only by `--import` (a template, a URL or another folder's profile) and changed by `--edit`, never looked up in parent folders:** one way to find a profile, every profile seen in an editor before it is saved, and a run never creates files on the host.
+- **Profiles keep `${masen.*}` variables, expanded on every load; never host environment variables:** profiles and templates share one format and stay valid when a project moves or the session changes, while only the reviewed text decides what the sandbox reaches. Cost: the editor shows variables, not final paths, so the run summary and `--inspect` (which starts nothing and opens no ports) show them; expansion errors appear at run time.
+- **Exit code 125 for masen's own errors:** the convention of `env`, `docker` and `podman`; a program can also exit 125, so it is a hint, not proof of the source.
 - **Proxy reached through a relay in masen itself:** chosen over pasta or slirp4netns with iptables, which bring back IP filtering and a real network stack in the sandbox.
 - **Internal addresses only through IP-literal entries:** a name resolving to one cannot be told apart from DNS rebinding.
 - **No output filtering in v1:** parsing the output stream breaks TUIs and adds code to audit; the threat model states the gap.
