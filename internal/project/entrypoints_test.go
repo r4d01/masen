@@ -65,3 +65,42 @@ func TestParseEntrypointErrors(t *testing.T) {
 		})
 	}
 }
+
+func TestParseEntrypointUse(t *testing.T) {
+	p, err := Parse([]byte(`profiles:
+  - name: git
+  - name: gh
+entrypoints:
+  - name: a
+    command: [a]
+    use: [git, gh]
+  - name: b
+    command: [b]
+`), Variables{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := p.Entrypoints[0].Use; !reflect.DeepEqual(got, []string{"git", "gh"}) {
+		t.Errorf("use = %v", got)
+	}
+	if p.Entrypoints[1].Use != nil {
+		t.Errorf("use = %v, want none", p.Entrypoints[1].Use)
+	}
+}
+
+func TestParseEntrypointUseErrors(t *testing.T) {
+	const pre = "profiles:\n  - name: git\nentrypoints:\n  - name: a\n    command: [a]\n"
+	for _, c := range []struct{ name, yaml, want string }{
+		{"unknown name", pre + "    use: [git, nope]\n", `line 6: entrypoint "a" uses profile "nope", which is not in profiles`},
+		{"no profiles", "entrypoints:\n  - name: a\n    command: [a]\n    use:\n      - git\n", `line 5: entrypoint "a" uses profile "git"`},
+		{"not a list", pre + "    use: git\n", "line 6: entrypoint use must be a list of profile names"},
+		{"not a string", pre + "    use: [1]\n", "line 6: entrypoint use must be a list of profile names"},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			_, err := Parse([]byte(c.yaml), Variables{})
+			if err == nil || !strings.Contains(err.Error(), c.want) {
+				t.Fatalf("got %v, want %q", err, c.want)
+			}
+		})
+	}
+}

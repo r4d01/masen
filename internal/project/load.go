@@ -171,6 +171,9 @@ func Parse(data []byte, vars Variables) (File, error) {
 	if err != nil {
 		return File{}, err
 	}
+	if err := p.checkUse(data); err != nil {
+		return File{}, err
+	}
 	if err := expandProject(&p, data, vars); err != nil {
 		return File{}, err
 	}
