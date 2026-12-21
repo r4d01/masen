@@ -369,3 +369,98 @@ func TestImportUnchangedErrorStartsOnOwnLine(t *testing.T) {
 		t.Errorf("stderr = %q, want %q", msg, want)
 	}
 }
+
+// newFolderFixture is a fixture whose import source is a second project folder
+// that has a profile with the given text and mode.
+func newFolderFixture(t *testing.T, text string, mode os.FileMode) (f *editFixture, other string) {
+	t.Helper()
+	f = newEditFixture(t)
+	other = filepath.Join(f.home, "other")
+	if err := os.Mkdir(other, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	p := filepath.Join(f.home, ".config", "masen", profile.FileName(other))
+	if err := os.MkdirAll(filepath.Dir(p), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(p, []byte(text), mode); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Chmod(p, mode); err != nil {
+		t.Fatal(err)
+	}
+	f.importSrc = other
+	f.readSource = nil // a folder is not read as a template
+	return f, other
+}
+
+func TestImportFromFolder(t *testing.T) {
+	f, other := newFolderFixture(t, "# masen profile for /somewhere\nmounts:\n  ${masen.WorkingDirectory}: rw\n", 0o600)
+	f.use(f.editor(`:`))
+	code, msg := f.simple("y\n")
+	wantCode(t, code, 0, msg)
+	want := "# masen profile for " + f.proj + "\nmounts:\n  ${masen.WorkingDirectory}: rw\n"
+	if got, _ := f.profileText(); got != want {
+		t.Errorf("profile = %q, want %q (source %s)", got, want, other)
+	}
+}
+
+func TestImportFromFolderDeclined(t *testing.T) {
+	f, _ := newFolderFixture(t, "allow:\n  - example.com\n", 0o600)
+	f.use(f.editor(`:`))
+	code, msg := f.simple("n\n")
+	wantCode(t, code, 0, msg)
+	wantIn(t, msg, "no changes")
+	if _, ok := f.profileText(); ok {
+		t.Error("a profile was created")
+	}
+}
+
+func TestImportFolderRefusals(t *testing.T) {
+	t.Run("no profile", func(t *testing.T) {
+		f := newEditFixture(t)
+		other := filepath.Join(f.home, "other")
+		if err := os.Mkdir(other, 0o700); err != nil {
+			t.Fatal(err)
+		}
+		f.importSrc = other
+		f.use(f.editor(`:`))
+		code, msg := f.simple("")
+		wantCode(t, code, 125, msg)
+		if want := "masen: " + other + " has no masen profile; --import needs a folder that has one\n"; msg != want {
+			t.Errorf("stderr = %q, want %q", msg, want)
+		}
+		f.wantNoProfile()
+	})
+	t.Run("group-writable profile", func(t *testing.T) {
+		f, _ := newFolderFixture(t, "allow:\n  - example.com\n", 0o660)
+		f.use(f.editor(`:`))
+		code, msg := f.simple("")
+		wantCode(t, code, 125, msg)
+		wantIn(t, msg, "writable")
+		if _, ok := f.profileText(); ok {
+			t.Error("a profile was created")
+		}
+		f.wantNothingCreatedTmp()
+	})
+	t.Run("missing path", func(t *testing.T) {
+		f := newEditFixture(t)
+		f.importSrc = filepath.Join(f.home, "missing")
+		f.use(f.editor(`:`))
+		code, msg := f.simple("")
+		wantCode(t, code, 125, msg)
+		f.wantNoProfile()
+	})
+}
+
+// manual/import-edit.md quotes the message for a folder without a profile.
+func TestManualQuotesNoProfileFolder(t *testing.T) {
+	b, err := os.ReadFile("../../manual/import-edit.md")
+	if err != nil {
+		t.Fatal(err)
+	}
+	const want = "masen: /home/you/src/other has no masen profile; --import needs a folder that has one"
+	if !strings.Contains(string(b), want) {
+		t.Errorf("manual/import-edit.md does not quote %q", want)
+	}
+}

@@ -433,7 +433,7 @@ func TestHelpListsCommands(t *testing.T) {
 		if c := e.main(args...); c != 0 || len(e.edits)+len(e.imports) != 0 {
 			t.Errorf("%q exit = %d", args, c)
 		}
-		for _, w := range []string{"       masen --edit\n", "       masen --import FILE.yaml.tmpl|https://URL.yaml.tmpl\n", "  --import SOURCE "} {
+		for _, w := range []string{"       masen --edit\n", "       masen --import FILE.yaml.tmpl|https://URL.yaml.tmpl|FOLDER\n", "  --import SOURCE "} {
 			if !strings.Contains(e.out.String(), w) || e.errb.Len() != 0 {
 				t.Errorf("stdout %q stderr %q", e.out, e.errb)
 			}

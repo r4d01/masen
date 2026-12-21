@@ -14,7 +14,7 @@ import (
 const usageText = `usage: masen [--mount PATH[:MODE]]... [--port ENTRY]...
              [PROGRAM [ARGS...] | --entrypoint NAME]
        masen --edit
-       masen --import FILE.yaml.tmpl|https://URL.yaml.tmpl
+       masen --import FILE.yaml.tmpl|https://URL.yaml.tmpl|FOLDER
 
 Run PROGRAM in a sandbox. Without PROGRAM, run an entrypoint of the profile:
 the only one, or the one chosen from a menu.
@@ -28,8 +28,9 @@ options:
   --edit               edit the profile of the current folder in $VISUAL or
                        $EDITOR
   --import SOURCE      create the profile of the current folder from a
-                       .yaml.tmpl template (a local file or an https:// URL),
-                       edited in $VISUAL or $EDITOR first
+                       .yaml.tmpl template (a local file or an https:// URL)
+                       or from the profile of another folder, edited in
+                       $VISUAL or $EDITOR first
   -h, --help           show this help
 `
 
@@ -87,7 +88,7 @@ type importFlag struct {
 	cmd *commandFlags
 }
 
-const errImportNeedsSource = "--import needs a template file or URL"
+const errImportNeedsSource = "--import needs a template file, a URL or a folder"
 
 func (i *importFlag) String() string { return i.src }
 
