@@ -2,6 +2,15 @@
 
 ## Unreleased
 
+- If `--edit` or `--import` cannot write the profile, your text is no longer
+  lost: masen keeps the draft and prints its path.
+- In the entrypoint menu, a signal that the launcher ignored no longer makes
+  masen hang; it exits with 128 plus the signal number.
+- Save and run now show the same first error, with the profile path. A YAML
+  error shows only the first issue, for example `line 1: unknown profile field "bogus"`.
+  With piped answers, the error starts on its own line after the prompt.
+- A missing directory in a mount hint now says `create the directory` instead
+  of an unquoted `mkdir -p` command.
 - The README is now a short quick start: install, a first run, a minimal
   template (`templates/minimal.yaml.tmpl`) and an entrypoint. Everything else
   moved to a user manual in `manual/`, one page per topic, with the risk of each
