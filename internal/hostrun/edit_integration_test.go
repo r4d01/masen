@@ -759,15 +759,15 @@ func TestEditSyncErrorAndInvalidText(t *testing.T) {
 	}
 }
 
-// The README quotes the message for a profile that is in place after a failed
-// folder sync.
-func TestReadmeQuotesSyncError(t *testing.T) {
-	b, err := os.ReadFile("../../README.md")
+// manual/import-edit.md quotes the message for a profile that is in place after
+// a failed folder sync.
+func TestManualQuotesSyncError(t *testing.T) {
+	b, err := os.ReadFile("../../manual/import-edit.md")
 	if err != nil {
 		t.Fatal(err)
 	}
 	const want = "masen: /home/you/.config/masen: input/output error; /home/you/.config/masen/project-0123456789abcdef0123456789abcdef.yaml saved, but may not survive a crash\n"
 	if !strings.Contains(string(b), want) {
-		t.Errorf("README does not quote %q", want)
+		t.Errorf("manual/import-edit.md does not quote %q", want)
 	}
 }

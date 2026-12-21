@@ -12,8 +12,10 @@
 - Traffic logging and TLS interception with a sandbox-only CA (v2).
 - More starter templates: Arduino (GUI, serial devices that re-enumerate), Android (Gradle, `adb`), SSH keys (`known_hosts` and one key `ro`, only `host:22`).
 - Open: pip, npm, go, Node `fetch`, `gh`, Claude Code and Codex are unverified through the proxy (curl, git over HTTPS and ssh are tested).
-- Open: the README's Claude Code and Codex examples stay marked unverified until the author has run each by hand.
+- Open: the Claude Code and Codex recipes in `manual/recipes.md` stay marked unverified until the author has run each by hand.
 - Share one `within` path helper between `hostrun` and `profile` (identical copies); `profile` could export it, but a path helper doesn't fit its API.
+- Close the conflict window in `--edit`/`--import` save: a change made between the comparison and the rename is overwritten.
+- A distinct marker for masen's own failures, since a program can exit 125 itself (needs the product-manager).
 - Open: checks and mounts are not atomic; a second sandbox in the same project could swap a symlink in between.
 - Open: Claude Code's session folder name can exceed the file-name limit for long paths (`ENAMETOOLONG`); the import variable doesn't shorten it.
 - Open: `~/.claude.json`, `settings.json` and `.credentials.json` are single-file mounts, which break programs that save by renaming a temporary file over them.

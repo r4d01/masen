@@ -172,14 +172,14 @@ func TestRowsAreCutToTheWidth(t *testing.T) {
 	}
 }
 
-func TestRefusalIsQuotedInTheReadme(t *testing.T) {
-	readme, err := os.ReadFile("../../README.md")
+func TestRefusalIsQuotedInTheManual(t *testing.T) {
+	page, err := os.ReadFile("../../manual/entrypoints.md")
 	if err != nil {
 		t.Fatal(err)
 	}
 	for _, want := range []string{"masen: " + ErrDoesNotFit.Error(), footer} {
-		if !strings.Contains(string(readme), want) {
-			t.Errorf("README does not quote %q", want)
+		if !strings.Contains(string(page), want) {
+			t.Errorf("manual/entrypoints.md does not quote %q", want)
 		}
 	}
 }

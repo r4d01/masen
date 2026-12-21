@@ -97,7 +97,7 @@ func TestSetupFailure(t *testing.T) {
 }
 
 func TestExitCodesAfterStarted(t *testing.T) {
-	for _, n := range []int{0, 1, 42} {
+	for _, n := range []int{0, 1, 42, 125} {
 		env, errf := testEnv(t)
 		if c := runFake(t, fmt.Sprintf("exit:%d", n), runConfig{}, env); c != n {
 			t.Errorf("exit:%d gave %d", n, c)

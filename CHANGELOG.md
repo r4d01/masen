@@ -2,9 +2,13 @@
 
 ## Unreleased
 
+- The README is now a short quick start: install, a first run, a minimal
+  template (`templates/minimal.yaml.tmpl`) and an entrypoint. Everything else
+  moved to a user manual in `manual/`, one page per topic, with the risk of each
+  example that grants access written next to it.
 - First release: run any program in a bubblewrap sandbox with per-folder
   profiles (`--import`, `--edit`), mounts with modes `hide`/`ro`/`overlay`/`rw`/`dev`,
-  an allowlist-only network proxy and exposed ports (`--port`). See the README.
+  an allowlist-only network proxy and exposed ports (`--port`). See the README and `manual/`.
 - VS Code can run in the sandbox on a Wayland desktop, with Claude Code inside it;
   the starter template has a VS Code part instead of Codex, and templates can use
   `${masen.UserID}` and `${masen.WaylandDisplay}`.

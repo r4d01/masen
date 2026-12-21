@@ -716,3 +716,37 @@ func TestRootFSEvalSymlinks(t *testing.T) {
 		t.Error("missing accepted")
 	}
 }
+
+// manual/exit-codes.md quotes these messages, with /home/you for /home/u.
+func TestMissingPathMessagesAreQuoted(t *testing.T) {
+	f := newFixture(t)
+	_, err := f.build([]MountEntry{me("~/x", ModeRO)}, nil)
+	if err == nil {
+		t.Fatal("accepted")
+	}
+	const profileMsg = `masen: mount "~/x": /home/u/x does not exist; create it, or fix the entry with masen --edit`
+	if got := "masen: " + err.Error(); got != profileMsg {
+		t.Errorf("error = %q, want %q", got, profileMsg)
+	}
+	_, err = f.build(nil, []MountEntry{me("/home/u/x", ModeRO)})
+	if err == nil || err.Error() != `mount "/home/u/x": /home/u/x does not exist; create it, or fix or drop this --mount` {
+		t.Errorf("--mount error = %v", err)
+	}
+	_, err = f.build([]MountEntry{me("~/x/", ModeRO)}, nil)
+	if err == nil || !strings.Contains(err.Error(), "create it (mkdir -p /home/u/x), or fix") {
+		t.Errorf("folder error = %v", err)
+	}
+	page, rerr := os.ReadFile("../../manual/exit-codes.md")
+	if rerr != nil {
+		t.Fatal(rerr)
+	}
+	for _, want := range []string{
+		strings.ReplaceAll(profileMsg, "/home/u/", "/home/you/"),
+		"...; create it, or fix or drop this --mount",
+		"(mkdir -p DIR)",
+	} {
+		if !strings.Contains(string(page), want) {
+			t.Errorf("manual/exit-codes.md does not quote %q", want)
+		}
+	}
+}
