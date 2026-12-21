@@ -79,14 +79,6 @@ func yes(line string) bool {
 	return strings.EqualFold(a, "y") || strings.EqualFold(a, "yes")
 }
 
-// flow tells the editing loop what to do after a step.
-type flow int
-
-const (
-	proceed flow = iota // go on with the next step
-	finish              // stop with the step's exit code
-)
-
 // edit makes the editing copy of the profile, runs the editor on it once and
 // saves the text as it is, valid or not. It returns masen's exit code.
 func (s *session) edit(initial []byte) int {
@@ -110,29 +102,52 @@ func (s *session) edit(initial []byte) int {
 		return failf(s.env.stderr, "cannot write the editing copy: %s", summary.Escape(err.Error()))
 	}
 
-	if code, f := s.runEditor(copyPath); f == finish {
+	if code := s.runEditor(copyPath); code != 0 {
 		return code
 	}
-	data, code, f := s.readResult(copyPath, initial)
-	if f == finish {
-		return code
+	if sig, ok := s.pending(); ok {
+		return s.abort(sig)
 	}
-	code, keep = s.save(data, copyPath)
+	data, err := readCopy(copyPath)
+	if err != nil {
+		return failf(s.env.stderr, "%s; %s not changed", summary.Escape(err.Error()), summary.Escape(s.orig.Path))
+	}
+	if err := profile.CheckSize(data); err != nil {
+		keep = true
+		return failf(s.env.stderr, "%s: %s; not saved, your text is in %s", summary.Escape(s.orig.Path), summary.Escape(err.Error()), summary.Escape(copyPath))
+	}
+	if bytes.Equal(data, initial) {
+		accept := false
+		if s.imported {
+			line, sig := s.askLine("Imported profile has not been modified. Do you want to use it anyway? [y/N] ")
+			if sig != nil {
+				return s.abort(sig)
+			}
+			accept = yes(line)
+		}
+		if !accept {
+			s.say("no changes, %s not saved", summary.Escape(s.orig.Path))
+			return 0
+		}
+	}
+	code, kept := s.save(data, copyPath)
+	keep = kept
 	return code
 }
 
-// runEditor runs the editor on the copy and waits for it.
-func (s *session) runEditor(copyPath string) (code int, f flow) {
+// runEditor runs the editor on the copy and waits for it. It returns 0 when
+// the editor succeeded, otherwise masen's exit code.
+func (s *session) runEditor(copyPath string) int {
 	if sig, ok := s.pending(); ok {
-		return s.abort(sig), finish
+		return s.abort(sig)
 	}
 	argv, source := editorCommand(s.env.getenv)
 	found, err := s.env.lookPath(argv[0])
 	if err != nil {
 		if source == "default" {
-			return failf(s.env.stderr, "editor %q (default) not found: install it or set VISUAL or EDITOR", argv[0]), finish
+			return failf(s.env.stderr, "editor %q (default) not found: install it or set VISUAL or EDITOR", argv[0])
 		}
-		return failf(s.env.stderr, "editor %q (from %s) not found: install it or set VISUAL or EDITOR", argv[0], source), finish
+		return failf(s.env.stderr, "editor %q (from %s) not found: install it or set VISUAL or EDITOR", argv[0], source)
 	}
 	cmd := &exec.Cmd{
 		Path:   found,
@@ -142,55 +157,25 @@ func (s *session) runEditor(copyPath string) (code int, f flow) {
 		Stderr: s.env.stderr,
 	}
 	if err := cmd.Start(); err != nil {
-		return failf(s.env.stderr, "cannot start editor %q: %s", argv[0], summary.Escape(err.Error())), finish
+		return failf(s.env.stderr, "cannot start editor %q: %s", argv[0], summary.Escape(err.Error()))
 	}
 	got, status := waitEditor(cmd, s.sigs)
 	if got != nil {
-		return s.abort(got), finish
+		return s.abort(got)
 	}
 	if status != 0 {
-		return failf(s.env.stderr, "editor exited with status %d; %s not changed", status, summary.Escape(s.orig.Path)), finish
+		return failf(s.env.stderr, "editor exited with status %d; %s not changed", status, summary.Escape(s.orig.Path))
 	}
-	return 0, proceed
-}
-
-// readResult reads the edited copy. When the text is unchanged it finishes
-// with 0, except an imported text, which the user may keep as it is.
-func (s *session) readResult(copyPath string, initial []byte) (data []byte, code int, f flow) {
-	if sig, ok := s.pending(); ok {
-		return nil, s.abort(sig), finish
-	}
-	data, err := readCopy(copyPath)
-	if err != nil {
-		return nil, failf(s.env.stderr, "%s; %s not changed", summary.Escape(err.Error()), summary.Escape(s.orig.Path)), finish
-	}
-	if !bytes.Equal(data, initial) {
-		return data, 0, proceed
-	}
-	if s.imported {
-		line, sig := s.askLine("Imported profile has not been modified. Do you want to use it anyway? [y/N] ")
-		if sig != nil {
-			return nil, s.abort(sig), finish
-		}
-		if yes(line) {
-			return data, 0, proceed
-		}
-	}
-	s.say("no changes, %s not saved", summary.Escape(s.orig.Path))
-	return nil, 0, finish
+	return 0
 }
 
 // save writes the text to the profile, valid or not, and then reports the
-// first error the next run would report, with exit code 125. Text over the
-// size limit is not saved. It is never interrupted once started. kept reports
+// first error the next run would report, with exit code 125. It is never interrupted once started. kept reports
 // that the editing copy must stay, because it holds the only copy of the
 // user's text.
 func (s *session) save(data []byte, copyPath string) (code int, kept bool) {
 	if sig, ok := s.pending(); ok {
 		return s.abort(sig), false
-	}
-	if err := profile.CheckSize(data); err != nil {
-		return failf(s.env.stderr, "%s: %s; not saved, your text is in %s", summary.Escape(s.orig.Path), summary.Escape(err.Error()), summary.Escape(copyPath)), true
 	}
 	err := s.env.save(s.cfg.Home, s.orig, data)
 	var conflict *profile.Conflict
@@ -208,7 +193,7 @@ func (s *session) save(data []byte, copyPath string) (code int, kept bool) {
 	case errors.As(err, &conflict):
 		return failf(s.env.stderr, "%s changed while you were editing; your text is in %s", summary.Escape(s.orig.Path), summary.Escape(copyPath)), true
 	default:
-		return failf(s.env.stderr, "%s", summary.Escape(err.Error())), false
+		return failf(s.env.stderr, "%s; not saved, your text is in %s", summary.Escape(err.Error()), summary.Escape(copyPath)), true
 	}
 	if err := s.checkText(data); err != nil {
 		return failf(s.env.stderr, "%s: %s; saved", summary.Escape(s.orig.Path), summary.Escape(err.Error())), false
@@ -306,8 +291,8 @@ func writeCopy(path string, data []byte) error {
 }
 
 // readCopy reads the edited copy by path: editors often replace the file, so
-// an earlier descriptor could be stale. The limit only bounds memory; Parse
-// reports the size.
+// an earlier descriptor could be stale. It reads one byte more than the size
+// limit, so CheckSize can detect an oversized draft.
 func readCopy(path string) ([]byte, error) {
 	f, err := os.OpenFile(path, os.O_RDONLY|unix.O_NOFOLLOW|unix.O_NONBLOCK|unix.O_CLOEXEC, 0)
 	if err != nil {
@@ -321,8 +306,8 @@ func readCopy(path string) ([]byte, error) {
 	return io.ReadAll(io.LimitReader(f, 1<<20+1))
 }
 
-// readLine reads up to a newline one byte at a time, so no input that belongs
-// to the next editor run is consumed.
+// readLine reads only the answer to the unchanged-import prompt: up to a
+// newline, one byte at a time, so no later input is consumed.
 func readLine(r io.Reader) string {
 	var line []byte
 	b := make([]byte, 1)

@@ -46,9 +46,9 @@ func readForEdit(home, physicalCwd string, uid int) (Original, error) {
 // (existing profile) or link (new profile). A new profile has mode 0600; an
 // existing one keeps its permission bits.
 //
-// A change made between the final comparison and the publication, which
-// includes writing and syncing the temporary file, is overwritten without a
-// Conflict.
+// Rename can overwrite a change made after the last comparison, which
+// includes the time to write and sync the temporary file. For a new profile,
+// Link detects a competing creation and returns a *Conflict.
 //
 // If it fails before publishing, nothing is left behind. If opening or syncing
 // the folder fails after publishing, the new profile is in place and Save
@@ -147,7 +147,7 @@ func writeTemp(dir, base string, data []byte, mode os.FileMode) (name string, er
 	defer func() {
 		if err != nil {
 			f.Close()
-			os.Remove(name)
+			os.Remove(f.Name())
 		}
 	}()
 	if err := f.Chmod(mode); err != nil {
