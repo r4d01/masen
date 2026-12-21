@@ -6,6 +6,8 @@ import (
 	"strings"
 	"testing"
 
+	"go.yaml.in/yaml/v3"
+
 	"github.com/r4d01/masen/internal/spec"
 )
 
@@ -154,5 +156,48 @@ func TestLoadExpandsForTheFolder(t *testing.T) {
 	_, err := Load(home, "/work/bad", host)
 	if err == nil || !strings.HasPrefix(err.Error(), bad+": line 3: unknown variable ${masen.Foo}. ") {
 		t.Errorf("got %v", err)
+	}
+}
+
+// The decoder refuses an alias for a command, a command word or an entrypoint,
+// with a line number and before any expansion. So the expansion never sees one.
+func TestVariablesAliasInEntrypointsIsRefused(t *testing.T) {
+	for text, want := range map[string]string{
+		"entrypoints:\n  - name: a\n    command: &c [echo, \"${masen.Foo}\"]\n  - name: b\n    command: *c\n": "line 5: entrypoint command must be a non-empty list of strings",
+		"entrypoints:\n  - name: a\n    command: [&w echo, *w]\n":                                             "line 3: entrypoint command must be a non-empty list of strings",
+		"entrypoints:\n  - &e {name: a, command: [x]}\n  - *e\n":                                              "line 3: an entrypoint must be a mapping with name, command and optional description",
+	} {
+		if _, err := Parse([]byte(text), Variables{}); err == nil || err.Error() != want {
+			t.Errorf("%q: got %v, want %q", text, err, want)
+		}
+	}
+	// The same command written in place expands, and its error has a line.
+	_, err := Parse([]byte("entrypoints:\n  - name: a\n    command: [echo, \"${masen.Foo}\"]\n"), Variables{})
+	if err == nil || !strings.HasPrefix(err.Error(), "line 3: unknown variable") {
+		t.Errorf("got %v", err)
+	}
+}
+
+// A mount section or a value that is an alias is refused by the decoder before
+// any expansion, and the lookup of a line never panics for a missing node.
+func TestVariablesAliasInMountsAndMissingNodes(t *testing.T) {
+	for _, text := range []string{
+		"mounts: {a: &r ro, b: *r, ${masen.Foo}: ro}\n",
+		"mounts: &m {${masen.Foo}: ro}\nallow: *m\n",
+	} {
+		if _, err := Parse([]byte(text), Variables{}); err == nil {
+			t.Errorf("%q: no error", text)
+		}
+	}
+	var empty *yaml.Node
+	if got := child(empty, 3).Line; got != 0 {
+		t.Errorf("line %d", got)
+	}
+	n := &yaml.Node{Kind: yaml.SequenceNode, Line: 5}
+	if got := child(n, 4); got != n || child(n, -1) != n {
+		t.Error("an index out of range must give the parent node")
+	}
+	if mapValue(n, "x") != nil || mapValue(nil, "x") != nil {
+		t.Error("no mapping must give nil")
 	}
 }

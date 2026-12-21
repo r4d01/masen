@@ -98,38 +98,61 @@ func expandProfile(p *Profile, data []byte, v Variables) error {
 		return nil // nothing was decoded, so nothing has variables
 	}
 	root := doc.Content[0]
-	if m := mapValue(root, "mounts"); m != nil {
-		for i := range p.Mounts {
-			path, err := v.expand(p.Mounts[i].Path)
-			if err != nil {
-				return fmt.Errorf("line %d: %w", m.Content[2*i].Line, err)
-			}
-			p.Mounts[i].Path = path
+	mounts := mapValue(root, "mounts")
+	for i := range p.Mounts {
+		path, err := v.expand(p.Mounts[i].Path)
+		if err != nil {
+			return fmt.Errorf("line %d: %w", child(mounts, 2*i).Line, err)
 		}
+		p.Mounts[i].Path = path
 	}
-	if eps := mapValue(root, "entrypoints"); eps != nil {
-		for i := range p.Entrypoints {
-			words := mapValue(eps.Content[i], "command")
-			for j, w := range p.Entrypoints[i].Command {
-				w, err := v.expand(w)
-				if err != nil {
-					return fmt.Errorf("line %d: %w", words.Content[j].Line, err)
-				}
-				p.Entrypoints[i].Command[j] = w
+	eps := mapValue(root, "entrypoints")
+	for i := range p.Entrypoints {
+		words := mapValue(child(eps, i), "command")
+		for j, w := range p.Entrypoints[i].Command {
+			w, err := v.expand(w)
+			if err != nil {
+				return fmt.Errorf("line %d: %w", child(words, j).Line, err)
 			}
+			p.Entrypoints[i].Command[j] = w
 		}
 	}
 	return nil
 }
 
-// mapValue returns the value of key in the mapping node n, or nil.
+// followAlias follows alias nodes to the node that holds the content. A nil node
+// stays nil.
+func followAlias(n *yaml.Node) *yaml.Node {
+	for n != nil && n.Kind == yaml.AliasNode {
+		n = n.Alias
+	}
+	return n
+}
+
+// child returns the i-th child of n, after it follows aliases for n and the child. When
+// there is no such child, it returns the nearest node that exists, so that its
+// line can be used. A nil n gives an empty node, which has line 0.
+func child(n *yaml.Node, i int) *yaml.Node {
+	n = followAlias(n)
+	if n == nil {
+		return &yaml.Node{}
+	}
+	if i < 0 || i >= len(n.Content) {
+		return n
+	}
+	return followAlias(n.Content[i])
+}
+
+// mapValue returns the value of key in the mapping node n, or nil. It follows
+// aliases.
 func mapValue(n *yaml.Node, key string) *yaml.Node {
-	if n.Kind != yaml.MappingNode {
+	n = followAlias(n)
+	if n == nil || n.Kind != yaml.MappingNode {
 		return nil
 	}
 	for i := 0; i+1 < len(n.Content); i += 2 {
 		if n.Content[i].Value == key {
-			return n.Content[i+1]
+			return followAlias(n.Content[i+1])
 		}
 	}
 	return nil
