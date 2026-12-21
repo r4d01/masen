@@ -132,7 +132,8 @@ func TestConnectEcho(t *testing.T) {
 	}
 	defer c.Close()
 	c.SetDeadline(time.Now().Add(5 * time.Second))
-	// Send tunnel data in the same write as the request to test buffered bytes.
+	// Send the tunnel data in the same write as the request to test buffered
+	// bytes.
 	io.WriteString(c, "CONNECT "+addr+" HTTP/1.1\r\nHost: "+addr+"\r\n\r\nhello")
 	br := bufio.NewReader(c)
 	resp, err := http.ReadResponse(br, nil)
@@ -143,7 +144,7 @@ func TestConnectEcho(t *testing.T) {
 	if _, err := io.ReadFull(br, buf); err != nil || string(buf) != "hello" {
 		t.Fatalf("%q %v", buf, err)
 	}
-	// Half-close: the echo server sees EOF and closes, so we read EOF.
+	// Half-close: the echo server sees EOF and closes, so the test reads EOF.
 	c.(*net.TCPConn).CloseWrite()
 	if _, err := br.ReadByte(); err != io.EOF {
 		t.Fatalf("want EOF, got %v", err)
@@ -166,8 +167,9 @@ func TestRefusals(t *testing.T) {
 			t.Errorf("%q: %s %q", req, status, body)
 		}
 	}
-	// Allowed by an IP-literal entry for a loopback address: passes the filter,
-	// then the dial fails (nothing listens there), which is 502, not 403.
+	// Allowed by an IP-literal entry for a loopback address: it passes the
+	// filter, then the dial fails (nothing listens there). The result is 502,
+	// not 403.
 	status, _ := rawRequest(t, pa, "CONNECT 127.0.0.1:1 HTTP/1.1\r\nHost: x\r\n\r\n")
 	if strings.HasPrefix(status, "403") {
 		t.Errorf("literal entry should lift filter, got %s", status)
@@ -189,16 +191,18 @@ func TestRebinding(t *testing.T) {
 		{netip.MustParseAddr("127.0.0.1")}, // first lookup
 		{netip.MustParseAddr("127.0.0.1")},
 	}}
-	// With the real filter, a name resolving to loopback is refused at once.
+	// With the real filter, a name that resolves to loopback is refused
+	// immediately.
 	_, pa := startProxy(t, res, false, "rebind.example:"+port)
 	status, _ := rawRequest(t, pa, "GET http://rebind.example:"+port+"/ HTTP/1.1\r\nHost: x\r\n\r\n")
 	if !strings.HasPrefix(status, "403") {
 		t.Fatalf("status %s", status)
 	}
 
-	// Rebinding: the first answer is allowed (test hook permits loopback only
-	// for the first answer), later answers point elsewhere; the dial must use
-	// the first, checked address, and the resolver is asked once per request.
+	// Rebinding: the first answer is allowed (a test hook permits loopback only
+	// for the first answer) and later answers point elsewhere. The dial must
+	// use the first, checked address. The resolver is asked once for each
+	// request.
 	res2 := &seqResolver{seqs: [][]netip.Addr{
 		{netip.MustParseAddr("127.0.0.1")},
 		{netip.MustParseAddr("10.255.255.1")},

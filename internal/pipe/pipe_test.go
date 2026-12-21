@@ -54,7 +54,8 @@ func TestJoin(t *testing.T) {
 		t.Fatalf("left got %q", got)
 	}
 
-	// Half-close from left reaches right as EOF; the other direction still works.
+	// A half-close from left reaches right as EOF. The other direction still
+	// works.
 	left.CloseWrite()
 	right.SetReadDeadline(time.Now().Add(5 * time.Second))
 	if _, err := right.Read(make([]byte, 1)); err != io.EOF {

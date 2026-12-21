@@ -79,8 +79,8 @@ func startInitWith(t *testing.T, addr string, setup func(*exec.Cmd), prog ...str
 		close(p.exited)
 	}()
 	t.Cleanup(func() {
-		// Closing the channel makes init kill the program's group, so no
-		// orphan outlives the test; the kill is the fallback.
+		// A close of the channel makes init kill the group of the program, so
+		// no orphan stays after the test. The kill is the fallback.
 		l.Close()
 		select {
 		case <-p.exited:
@@ -128,8 +128,8 @@ func TestStartedBeforeProgram(t *testing.T) {
 	ran, gate := filepath.Join(dir, "ran"), filepath.Join(dir, "gate")
 	p := startInit(t, freeAddr(t), "sh", "-c",
 		`echo x > `+ran+`; while [ ! -e `+gate+` ]; do sleep 0.02; done`)
-	// The program can only finish after the gate exists; started must arrive
-	// regardless of the program.
+	// The program can finish only after the gate exists. The started message
+	// must arrive in all cases.
 	p.waitStarted()
 	os.WriteFile(gate, nil, 0o600)
 	if c := p.wait(); c != 0 {
@@ -142,8 +142,8 @@ func TestStartedSentBeforeLookup(t *testing.T) {
 	if c := p.wait(); c != 127 {
 		t.Fatalf("exit = %d, want 127", c)
 	}
-	// The host side closes Started() from its own goroutine, so it can lag
-	// the program's exit; wait for it instead of sampling it.
+	// The host side closes Started() from its own goroutine, so this can be
+	// later than the exit of the program. Wait for it. Do not sample it.
 	select {
 	case <-p.l.Started():
 	case <-time.After(5 * time.Second):
@@ -215,7 +215,7 @@ func TestSignalForwarded(t *testing.T) {
 
 func TestSignalReachesProcessGroup(t *testing.T) {
 	pidf := filepath.Join(t.TempDir(), "pid")
-	// The program is a shell whose child sleeps; SIGTERM must reach the child
+	// The program is a shell whose child sleeps. SIGTERM must reach the child
 	// too (same process group), not only the shell.
 	p := startInit(t, freeAddr(t), "sh", "-c",
 		`sleep 60 & echo $! > `+pidf+`; wait`)
@@ -288,7 +288,7 @@ func TestRelay(t *testing.T) {
 			return
 		}
 		defer c.Close()
-		b, _ := io.ReadAll(c) // returns after the client's half-close
+		b, _ := io.ReadAll(c) // returns after the half-close of the client
 		c.Write([]byte("re:" + string(b)))
 		got <- string(b)
 	}()
@@ -313,7 +313,7 @@ func TestRelay(t *testing.T) {
 	}
 }
 
-// openPTY returns a pseudo-terminal slave; the master is drained until the
+// openPTY returns a pseudo-terminal slave. The test drains the master until the
 // test ends.
 func openPTY(t *testing.T) *os.File {
 	t.Helper()
@@ -338,8 +338,8 @@ func openPTY(t *testing.T) *os.File {
 	return slave
 }
 
-// The program must see a terminal, be able to open it as /dev/tty, and be its
-// own process group and the foreground one.
+// The program must see a terminal and be able to open it as /dev/tty. It must
+// be its own process group and the foreground group.
 const checkTerminal = `test -t 0 || exit 3; set -- $(cat /proc/$$/stat); test "$5" = "$8" || exit 4; test "$5" = "$$" || exit 5; : </dev/tty || exit 6`
 
 const checkTerminalMsg = "exit = %d, want 0 (3 no terminal, 4 background, 5 not own group, 6 no /dev/tty)"
@@ -356,9 +356,9 @@ func TestControllingTerminal(t *testing.T) {
 	}
 }
 
-// wrapInSession runs init the way bubblewrap does: inside a session that
-// another process leads and that has no controlling terminal, so init isn't
-// the session leader.
+// wrapInSession runs init as bubblewrap does: in a session that another process
+// leads and that has no controlling terminal. Init is then not the session
+// leader.
 func wrapInSession(c *exec.Cmd) {
 	c.Args = append([]string{"sh", "-c", `exec 4<&0; "$0" "$@" <&4 4<&- & wait $!`, c.Path}, c.Args[1:]...)
 	c.Path = "/bin/sh"
@@ -388,9 +388,9 @@ func TestControllingTerminalStdoutOnly(t *testing.T) {
 	}
 }
 
-// A real setup failure still fails: the terminal is already the controlling
-// terminal of another session, so init can't take it. init exits 125 without
-// sending started.
+// A real setup failure must still fail: the terminal is already the controlling
+// terminal of another session, so init cannot take it. Init exits with 125 and
+// does not send started.
 func TestControllingTerminalTaken(t *testing.T) {
 	slave := openPTY(t)
 	holder := exec.Command("sleep", "60")
@@ -425,8 +425,8 @@ func itoa(n int) string {
 	return s
 }
 
-// inboundPair returns the host's end of a stream socketpair and the
-// control.Inbound for the sandbox's end.
+// inboundPair returns the host end of a stream socketpair and the
+// control.Inbound for the sandbox end.
 func inboundPair(t *testing.T, port int) (net.Conn, control.Inbound) {
 	t.Helper()
 	fds, err := unix.Socketpair(unix.AF_UNIX, unix.SOCK_STREAM|unix.SOCK_CLOEXEC, 0)
@@ -443,7 +443,8 @@ func inboundPair(t *testing.T, port int) (net.Conn, control.Inbound) {
 	return host, control.Inbound{Port: uint16(port), Conn: os.NewFile(uintptr(fds[1]), "sandbox")}
 }
 
-// echoOnce accepts one connection on l and replies "echo:" plus what it read.
+// echoOnce accepts one connection on l and replies with "echo:" and the data
+// that it read.
 func echoOnce(l net.Listener) {
 	c, err := l.Accept()
 	if err != nil {
@@ -476,7 +477,8 @@ func testServeInbound(t *testing.T, network, addr string) {
 
 func TestServeInboundIPv4(t *testing.T) { testServeInbound(t, "tcp4", "127.0.0.1:0") }
 
-// With nothing on 127.0.0.1 for the port, the connection falls back to ::1.
+// If nothing listens on 127.0.0.1 for the port, the connection falls back to
+// ::1.
 func TestServeInboundIPv6Fallback(t *testing.T) { testServeInbound(t, "tcp6", "[::1]:0") }
 
 func TestServeInboundNothingListening(t *testing.T) {

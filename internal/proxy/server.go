@@ -21,8 +21,8 @@ type Proxy struct {
 	srv      *http.Server
 	refusals refusals
 
-	// filter decides whether a resolved address may be dialled for the
-	// matched entry. Tests replace it to reach loopback test servers by name.
+	// filter decides whether a resolved address can be dialled for the matched
+	// entry. Tests replace it to reach loopback test servers by name.
 	filter func(netip.Addr, spec.AllowEntry) bool
 
 	mu     sync.Mutex
@@ -30,7 +30,7 @@ type Proxy struct {
 	conns  map[net.Conn]struct{}
 }
 
-// New returns a proxy for the allowlist. Names are resolved with r.
+// New returns a proxy for the allowlist. It resolves names with r.
 func New(allow spec.AllowList, r Resolver) *Proxy {
 	p := &Proxy{allow: allow, resolver: r, filter: allowed, conns: map[net.Conn]struct{}{}}
 	p.rp = newReverseProxy()
@@ -42,11 +42,11 @@ func New(allow spec.AllowList, r Resolver) *Proxy {
 	return p
 }
 
-// Serve serves proxy clients on l until Close. It returns
-// http.ErrServerClosed after Close.
+// Serve serves proxy clients on l until Close. It returns http.ErrServerClosed
+// after Close.
 func (p *Proxy) Serve(l net.Listener) error { return p.srv.Serve(l) }
 
-// Close stops serving and closes open tunnels.
+// Close stops the service and closes open tunnels.
 func (p *Proxy) Close() error {
 	err := p.srv.Close()
 	p.mu.Lock()
@@ -58,7 +58,7 @@ func (p *Proxy) Close() error {
 	return err
 }
 
-// Refused returns the recorded refusals (at most 100 distinct) and the
+// Refused returns the recorded refusals (a maximum of 100 distinct) and the
 // number of refusals beyond those.
 func (p *Proxy) Refused() (list []Refusal, others int) { return p.refusals.get() }
 

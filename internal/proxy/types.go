@@ -1,6 +1,6 @@
-// Package proxy is the host-side filtering HTTP/1.1 proxy served on the
-// control listener. The allowlist is checked before any name is resolved;
-// resolved addresses are filtered and only the checked address is dialled.
+// Package proxy is the filtering HTTP/1.1 proxy on the host. It is served on
+// the control listener. The allowlist is checked before any name is resolved.
+// The resolved addresses are filtered and only the checked address is dialled.
 package proxy
 
 import (

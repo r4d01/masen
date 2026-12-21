@@ -1,6 +1,6 @@
-// Package forward opens the exposed ports on the host and hands each inbound
-// connection to a send function. It knows nothing of bubblewrap or of the wire
-// format that carries the connection into the sandbox.
+// Package forward opens the exposed ports on the host and gives each inbound
+// connection to a send function. It knows nothing about bubblewrap or about the
+// wire format that carries the connection into the sandbox.
 package forward
 
 import (
@@ -19,8 +19,8 @@ import (
 	"github.com/r4d01/masen/internal/spec"
 )
 
-// MaxOpen is the number of connections open at once, over all ports. It bounds
-// the host's descriptors and goroutines.
+// MaxOpen is the number of connections that can be open at the same time, over
+// all ports. It limits the descriptors and goroutines of the host.
 const MaxOpen = 256
 
 type listener struct {
@@ -40,9 +40,9 @@ type Forwarder struct {
 	conns  map[net.Conn]struct{}
 }
 
-// Listen opens every port on the host, in order. If one fails, the ones
-// already open are closed and the error for the first failing entry is
-// returned.
+// Listen opens each port on the host, in order. If one fails, it closes the
+// ports that are already open and returns the error for the first failing
+// entry.
 func Listen(ports []spec.Port) (*Forwarder, error) {
 	f := &Forwarder{
 		slots: make(chan struct{}, MaxOpen),
@@ -81,9 +81,9 @@ func listenError(p spec.Port, err error) error {
 	return errors.New(prefix)
 }
 
-// Serve starts accepting in the background and returns at once. send gets the
-// sandbox port and one end of a socketpair and must not keep the file: Serve
-// closes it when send returns.
+// Serve starts to accept in the background and returns immediately. send gets
+// the sandbox port and one end of a socketpair. send must not keep the file:
+// Serve closes it when send returns.
 func (f *Forwarder) Serve(send func(port uint16, conn *os.File) error) {
 	for _, l := range f.listeners {
 		f.wg.Add(1)
@@ -140,8 +140,8 @@ func (f *Forwarder) handle(conn net.Conn, port uint16, send func(uint16, *os.Fil
 	pipe.Join(conn, local)
 }
 
-// track registers the connections so Close can end them. It reports false if
-// Close has already begun.
+// track registers the connections so that Close can end them. It reports false
+// if Close already started.
 func (f *Forwarder) track(a, b net.Conn) bool {
 	f.mu.Lock()
 	defer f.mu.Unlock()
@@ -160,7 +160,7 @@ func (f *Forwarder) untrack(a, b net.Conn) {
 	f.mu.Unlock()
 }
 
-// Close closes the listeners and every open connection, and waits for all
+// Close closes the listeners and each open connection, and waits for all
 // goroutines.
 func (f *Forwarder) Close() error {
 	var first error
@@ -181,6 +181,6 @@ func (f *Forwarder) Close() error {
 	return first
 }
 
-// Dropped is the number of connections closed at once because MaxOpen were
-// already open.
+// Dropped is the number of connections that were closed immediately because
+// MaxOpen connections were already open.
 func (f *Forwarder) Dropped() int { return int(f.dropped.Load()) }

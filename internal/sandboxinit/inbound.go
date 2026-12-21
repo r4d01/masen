@@ -10,9 +10,9 @@ import (
 	"github.com/r4d01/masen/internal/pipe"
 )
 
-// ServeInbound connects an inbound connection from the host to the program's
-// port on the sandbox loopback: IPv4 first, IPv6 when IPv4 is refused. If both
-// fail, the connection is closed.
+// ServeInbound connects an inbound connection from the host to the port of the
+// program on the sandbox loopback. It tries IPv4 first and tries IPv6 if IPv4
+// is refused. If both fail, it closes the connection.
 func ServeInbound(in control.Inbound) {
 	host, err := net.FileConn(in.Conn)
 	in.Conn.Close()

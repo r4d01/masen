@@ -9,22 +9,22 @@ import (
 	"golang.org/x/sys/unix"
 )
 
-// Listener is the host side of the channel. It treats everything it reads as
-// untrusted input and implements net.Listener over the connections the
+// Listener is the host side of the channel. It treats all input that it reads
+// as untrusted. It implements net.Listener over the connections that the
 // sandbox sends.
 type Listener struct {
 	conn    *net.UnixConn
 	queue   chan net.Conn
 	started chan struct{}
-	done    chan struct{} // closed when the read loop has ended
+	done    chan struct{} // closed when the read loop ends
 
 	open      atomic.Int32
 	refused   atomic.Int64
 	closeOnce sync.Once
 }
 
-// NewListener takes the host end of a Pair and starts reading from it. It
-// takes ownership of f and closes it.
+// NewListener takes the host end of a Pair and starts to read from it. It takes
+// ownership of f and closes it.
 func NewListener(f *os.File) (*Listener, error) {
 	uc, err := unixConn(f)
 	if err != nil {
@@ -43,28 +43,28 @@ func NewListener(f *os.File) (*Listener, error) {
 // Started is closed when the `started` message arrives.
 func (l *Listener) Started() <-chan struct{} { return l.started }
 
-// Done is closed when the channel has closed, for any reason.
+// Done is closed when the channel closes, for any reason.
 func (l *Listener) Done() <-chan struct{} { return l.done }
 
-// Refused returns how many received connections were refused: invalid
+// Refused returns the number of refused connections that it received: invalid
 // descriptors and connections over the cap.
 func (l *Listener) Refused() int { return int(l.refused.Load()) }
 
-// SendSignal asks the sandbox to deliver sig to the program's process group.
+// SendSignal asks the sandbox to send sig to the process group of the program.
 func (l *Listener) SendSignal(sig unix.Signal) error {
 	_, err := l.conn.Write(encodeSignal(sig))
 	return err
 }
 
-// SendInbound hands the sandbox one inbound connection for in.Port. It sends
-// a duplicate of in.Conn, so the caller still owns and closes in.Conn. It is
-// safe to call from several goroutines: each message is one sendmsg.
+// SendInbound gives the sandbox one inbound connection for in.Port. It sends a
+// duplicate of in.Conn, so the caller keeps ownership and closes in.Conn.
+// Several goroutines can call it at the same time: each message is one sendmsg.
 func (l *Listener) SendInbound(in Inbound) error {
 	_, _, err := l.conn.WriteMsgUnix(encodeInbound(in.Port), unix.UnixRights(int(in.Conn.Fd())), nil)
 	return err
 }
 
-// Accept returns the next proxy connection the sandbox sent.
+// Accept returns the next proxy connection that the sandbox sent.
 func (l *Listener) Accept() (net.Conn, error) {
 	select {
 	case c := <-l.queue:
@@ -79,7 +79,7 @@ func (l *Listener) Accept() (net.Conn, error) {
 	}
 }
 
-// Close closes the channel and every connection not yet accepted.
+// Close closes the channel and each connection that was not accepted.
 func (l *Listener) Close() error {
 	var err error
 	l.closeOnce.Do(func() { err = l.conn.Close() })
@@ -102,7 +102,7 @@ func (addr) String() string  { return "masen-control" }
 // Addr returns a placeholder address.
 func (l *Listener) Addr() net.Addr { return addr{} }
 
-// slotConn gives its slot back when it is closed, once.
+// slotConn gives its slot back once, when it is closed.
 type slotConn struct {
 	*net.UnixConn
 	once sync.Once
@@ -149,8 +149,9 @@ func (l *Listener) readLoop() {
 	}
 }
 
-// parseFDs returns every descriptor in the control data. Malformed control
-// data yields whatever could be parsed; the caller closes them.
+// parseFDs returns all descriptors in the control data. If the control data is
+// malformed, it returns the descriptors that it could parse. The caller closes
+// them.
 func parseFDs(oob []byte) []int {
 	var fds []int
 	msgs, _ := unix.ParseSocketControlMessage(oob)
@@ -197,13 +198,13 @@ func (l *Listener) takeConn(fd int) {
 	}
 	if l.open.Add(1) > MaxConns {
 		l.open.Add(-1)
-		// Count before closing: the peer sees EOF on close and may read
-		// Refused() right after.
+		// Count before the close: the peer sees EOF on close and can read
+		// Refused() immediately after.
 		l.refused.Add(1)
 		uc.Close()
 		return
 	}
-	// The queue holds at most MaxConns entries, all counted as open, and has
-	// room for that many, so this never blocks.
+	// The queue holds a maximum of MaxConns entries, and all are counted as
+	// open. It has room for that number, so this never blocks.
 	l.queue <- &slotConn{UnixConn: uc, l: l}
 }

@@ -1,23 +1,23 @@
 // Package sandboxinit is the sandbox init (role __init). bwrap starts it as
 // `masen __init -- <binary> [args...]`.
 //
-// Descriptors: the control channel's sandbox end is fd 3 (the first entry of
-// ExtraFiles in the host, see bwrap.ControlFD; this package can't import bwrap,
-// so it declares its own constant and a host test checks that they agree).
-// The first step is to mark it close-on-exec, so the program never inherits
-// it; every other descriptor above 3 is marked close-on-exec too, so the
-// program gets only 0, 1 and 2.
+// Descriptors: the sandbox end of the control channel is fd 3 (the first entry
+// of ExtraFiles in the host, see bwrap.ControlFD). This package cannot import
+// bwrap, so it declares its own constant, and a host test checks that they
+// agree. First, init marks fd 3 as close-on-exec, so the program does not
+// inherit it. Init also marks every other descriptor above 3 as close-on-exec,
+// so the program gets only 0, 1 and 2.
 //
-// Terminal: when one of stdin, stdout or stderr is a terminal, init starts a
-// session of its own (bubblewrap's --new-session leaves init inside bubblewrap's
-// session, not leading it), makes the terminal that session's controlling
-// terminal (TIOCSCTTY) and starts the program as the
-// foreground process group of that terminal. Otherwise the program only gets
-// its own process group.
+// Terminal: when stdin, stdout or stderr is a terminal, init starts a session
+// of its own. The --new-session option of bubblewrap leaves init inside the
+// session of bubblewrap, and init does not lead it. Init makes the terminal the
+// controlling terminal of its session (TIOCSCTTY). It then starts the program
+// as the foreground process group of that terminal. Otherwise the program gets
+// only its own process group.
 //
-// Exit codes: 125 for init's own failures, 127 when the program isn't found,
-// 126 when it can't be executed, 128+N when it is killed by signal N, and
-// otherwise the program's own exit code.
+// Exit codes: 125 for failures of init, 127 when the program is not found, 126
+// when it cannot be executed, and 128+N when signal N kills it. Otherwise the
+// exit code is the own exit code of the program.
 package sandboxinit
 
 import (
@@ -34,11 +34,11 @@ import (
 	"golang.org/x/sys/unix"
 )
 
-// controlFD is the control channel's sandbox end. Keep in step with
+// controlFD is the sandbox end of the control channel. Keep it equal to
 // bwrap.ControlFD.
 const controlFD = 3
 
-// relayPort is the port of the HTTP proxy relay on the sandbox's loopback.
+// relayPort is the port of the HTTP proxy relay on the loopback of the sandbox.
 const relayPort = 3128
 
 // listenAddr is where the relay listens. Tests override it.
@@ -88,9 +88,9 @@ func Main(args []string) int {
 	if err != nil {
 		return fail("%v", err)
 	}
-	// Relay's only error is a failed Accept after setup. The program keeps
-	// running, now without the proxy relay (outbound connections fail), and
-	// there is nobody to report the error to.
+	// The only error of Relay is a failed Accept after the setup. The program
+	// continues without the proxy relay (outbound connections fail). There is
+	// nobody to report the error to.
 	go func() { _ = Relay(l, sb.SendConn) }()
 
 	if err := sb.SendStarted(); err != nil {
@@ -111,7 +111,7 @@ func parseArgs(args []string) (prog []string, ok bool) {
 	return rest[1:], true
 }
 
-// cloexecAbove marks every descriptor above n close-on-exec.
+// cloexecAbove marks each descriptor above n as close-on-exec.
 func cloexecAbove(n int) error {
 	if unix.CloseRange(uint(n+1), ^uint(0), unix.CLOSE_RANGE_CLOEXEC) == nil {
 		return nil
@@ -125,17 +125,17 @@ func cloexecAbove(n int) error {
 		if err != nil || fd <= n {
 			continue
 		}
-		unix.CloseOnExec(fd) // the directory's own descriptor may already be gone
+		unix.CloseOnExec(fd) // the descriptor of the directory can already be gone
 	}
 	return nil
 }
 
-// takeTerminal makes fd the controlling terminal of init's own session.
-// Under bubblewrap's --new-session init is not the session leader (bubblewrap
-// calls setsid itself, then forks), and TIOCSCTTY needs a session leader. So
-// init starts a session of its own first; the session has no controlling
-// terminal until TIOCSCTTY gives it fd, so the host's terminal never comes in.
-// A failure of either step is a setup failure.
+// takeTerminal makes fd the controlling terminal of the own session of init.
+// With --new-session of bubblewrap, init is not the session leader (bubblewrap
+// calls setsid and then forks), and TIOCSCTTY needs a session leader. So init
+// first starts a session of its own. This session has no controlling terminal
+// until TIOCSCTTY gives it fd, so the terminal of the host does not enter. A
+// failure of either step is a setup failure.
 func takeTerminal(fd int) error {
 	if err := becomeLeader(); err != nil {
 		return err
@@ -143,9 +143,9 @@ func takeTerminal(fd int) error {
 	return unix.IoctlSetInt(fd, unix.TIOCSCTTY, 0)
 }
 
-// becomeLeader makes the process a session leader. It does nothing when it
-// already is one (setsid then fails with EPERM, because the process leads its
-// group).
+// becomeLeader makes the process a session leader. It does nothing if the
+// process is already a leader (setsid then fails with EPERM, because the
+// process leads its group).
 func becomeLeader() error {
 	if sid, err := unix.Getsid(0); err == nil && sid == os.Getpid() {
 		return nil
@@ -181,8 +181,8 @@ func runProgram(sb *control.Sandbox, prog []string, tty int) int {
 		for {
 			msg, err := sb.Recv()
 			if err != nil {
-				// The control channel is gone: kill the program. An error
-				// means the group has already exited.
+				// The control channel is gone: kill the program. An error means
+				// that the group already exited.
 				_ = unix.Kill(-pgid, unix.SIGKILL)
 				return
 			}
@@ -190,18 +190,19 @@ func runProgram(sb *control.Sandbox, prog []string, tty int) int {
 				go ServeInbound(*msg.Inbound)
 				continue
 			}
-			// An error means the group has already exited.
+			// An error means that the group already exited.
 			_ = unix.Kill(-pgid, msg.Signal)
 		}
 	}()
 
-	// Wait's error only repeats a non-zero exit, which statusCode reports.
+	// The error of Wait only repeats a non-zero exit, and statusCode reports
+	// it.
 	_ = cmd.Wait()
 	return statusCode(cmd.ProcessState)
 }
 
-// statusCode is the exit code for a finished program: 128+N when signal N
-// ended it, otherwise its own exit code.
+// statusCode is the exit code of a finished program: 128+N if signal N ended
+// it, otherwise its own exit code.
 func statusCode(ps *os.ProcessState) int {
 	if ws, ok := ps.Sys().(syscall.WaitStatus); ok && ws.Signaled() {
 		return 128 + int(ws.Signal())

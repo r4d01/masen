@@ -43,7 +43,7 @@ func port(t *testing.T, addr string, host, sandbox uint16) spec.Port {
 	}
 }
 
-// playInit plays __init: it serves every connection with ServeInbound.
+// playInit plays __init: it serves each connection with ServeInbound.
 func playInit(port uint16, conn *os.File) error {
 	f, err := dupFile(conn)
 	if err != nil {

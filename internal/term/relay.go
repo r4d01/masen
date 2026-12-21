@@ -1,9 +1,9 @@
 // Package term relays the host terminal through a pseudo-terminal, so that no
-// host terminal file descriptor enters the sandbox.
+// file descriptor of the host terminal enters the sandbox.
 //
-// If any of stdin, stdout or stderr is a terminal, Start opens a new
-// pseudo-terminal and hands out its slave side in place of every terminal
-// descriptor. Non-terminal descriptors pass through unchanged.
+// If stdin, stdout or stderr is a terminal, Start opens a new pseudo-terminal
+// and gives its slave side in place of each terminal descriptor. Descriptors
+// that are not terminals pass through unchanged.
 //
 // The caller handles signals. It must defer Stop after Start succeeds. Stop
 // restores the terminal.
@@ -22,7 +22,7 @@ import (
 )
 
 // settleTime is how long Stop waits for late terminal replies before it
-// discards pending host input.
+// discards the pending host input.
 const settleTime = 100 * time.Millisecond
 
 // Relay copies bytes between the host terminal and a pseudo-terminal.
@@ -31,14 +31,14 @@ type Relay struct {
 
 	master *os.File
 	slave  *os.File
-	host   *os.File // terminal used for window size and flush
+	host   *os.File // terminal for window size and flush
 	out    *os.File // terminal that receives the output
-	in     *os.File // host stdin when it is a terminal, else nil
+	in     *os.File // host stdin if it is a terminal, otherwise nil
 
 	state       *xterm.State
 	restoreOnce sync.Once
 
-	wake            *wakePipe // stops the input copier; nil without terminal input
+	wake            *wakePipe // stops the input copier; nil if there is no terminal input
 	winch           chan os.Signal
 	winchDone       chan struct{}
 	inDone, outDone chan struct{}
@@ -46,8 +46,8 @@ type Relay struct {
 }
 
 // Start sets up the relay for the given host descriptors. It never reads
-// os.Stdin and friends itself. If none of them is a terminal, the returned
-// relay does nothing and hands the originals back.
+// os.Stdin and the other standard files itself. If none of them is a terminal,
+// the returned relay does nothing and returns the originals.
 func Start(stdin, stdout, stderr *os.File) (*Relay, error) {
 	r := &Relay{stdin: stdin, stdout: stdout, stderr: stderr}
 	inTTY, outTTY, errTTY := isTerminal(stdin), isTerminal(stdout), isTerminal(stderr)
@@ -120,13 +120,13 @@ func Start(stdin, stdout, stderr *os.File) (*Relay, error) {
 	return r, nil
 }
 
-// Stdin returns the descriptor to use as the sandbox's standard input.
+// Stdin returns the descriptor to use as the standard input of the sandbox.
 func (r *Relay) Stdin() *os.File { return r.stdin }
 
-// Stdout returns the descriptor to use as the sandbox's standard output.
+// Stdout returns the descriptor to use as the standard output of the sandbox.
 func (r *Relay) Stdout() *os.File { return r.stdout }
 
-// Stderr returns the descriptor to use as the sandbox's standard error.
+// Stderr returns the descriptor to use as the standard error of the sandbox.
 func (r *Relay) Stderr() *os.File { return r.stderr }
 
 func (r *Relay) winchLoop() {
@@ -144,9 +144,9 @@ func copyWinsize(from, to *os.File) error {
 	return unix.IoctlSetWinsize(int(to.Fd()), unix.TIOCSWINSZ, ws)
 }
 
-// copyOut copies pseudo-terminal output to the host terminal until the
-// master is closed, reports an error (EIO once every slave is closed) or its
-// read deadline passes.
+// copyOut copies the output of the pseudo-terminal to the host terminal. It
+// stops when the master is closed, when it reports an error (EIO when all
+// slaves are closed) or when its read deadline passes.
 func (r *Relay) copyOut() {
 	defer close(r.outDone)
 	buf := make([]byte, 32*1024)
@@ -163,9 +163,8 @@ func (r *Relay) copyOut() {
 	}
 }
 
-// copyIn copies host input to the master until the wake pipe is woken. It
-// polls instead of blocking in read, so it can stop without closing the
-// host's stdin.
+// copyIn copies host input to the master until the wake pipe is woken. It polls
+// and does not block in read, so it can stop without a close of the host stdin.
 func (r *Relay) copyIn() {
 	defer close(r.inDone)
 	fd := int(r.in.Fd())
@@ -206,9 +205,9 @@ func (r *Relay) copyIn() {
 	}
 }
 
-// Stop ends the relay: it stops copying, waits about 100 ms, discards pending
-// host input and restores the terminal. It is safe to call more than once.
-// Call it after the sandboxed program has exited.
+// Stop ends the relay: it stops the copy, waits about 100 ms, discards pending
+// host input and restores the terminal. It is safe to call more than once. Call
+// it after the sandboxed program exited.
 func (r *Relay) Stop() {
 	r.stopOnce.Do(r.stop)
 }
@@ -218,22 +217,22 @@ func (r *Relay) stop() {
 		return
 	}
 	start := time.Now()
-	// Stop host input first, without closing the host's stdin.
+	// Stop host input first, without a close of the host stdin.
 	if r.inDone != nil {
 		r.wake.Wake()
-		// Stopping never waits on a blocked write: if the program stopped
-		// reading, the input copier may be blocked writing to the master.
-		// The master is non-blocking and in Go's poller, so a deadline in
-		// the past wakes a pending Write at once. Undelivered input is
-		// dropped, as the flush below would drop it anyway. Waits that
-		// follow are bounded: inDone by this deadline (the copier's poll
-		// wakes on the wake pipe), outDone by the read deadline below.
+		// Stop never waits for a blocked write. If the program stopped reading,
+		// the input copier can be blocked in a write to the master. The master
+		// is non-blocking and in the poller of Go, so a deadline in the past
+		// wakes a pending Write immediately. Undelivered input is dropped, as
+		// the flush below drops it too. The waits that follow are bounded:
+		// inDone by this deadline (the poll of the copier wakes on the wake
+		// pipe) and outDone by the read deadline below.
 		_ = r.master.SetWriteDeadline(time.Now())
 		<-r.inDone
 	}
-	// Output already written by the program is still copied: closing our
-	// slave makes the master report EIO once the buffer is drained. The
-	// deadline bounds the wait if some other process keeps the slave open.
+	// Output that the program already wrote is still copied: when we close our
+	// slave, the master reports EIO after the buffer is empty. The deadline
+	// limits the wait if another process keeps the slave open.
 	_ = r.slave.Close()
 	_ = r.master.SetReadDeadline(start.Add(settleTime))
 	<-r.outDone
@@ -243,15 +242,15 @@ func (r *Relay) stop() {
 	_ = unix.IoctlSetInt(int(r.host.Fd()), unix.TCFLSH, unix.TCIFLUSH)
 	signal.Stop(r.winch)
 	close(r.winch)
-	<-r.winchDone // bounded: the loop only runs one ioctl per signal, then sees the closed channel
+	<-r.winchDone // bounded: the loop runs one ioctl for each signal and then sees the closed channel
 	_ = r.master.Close()
 	r.wake.Close()
 	r.Restore()
 }
 
-// Restore puts the host terminal back into the state it had before Start.
-// It is idempotent and safe to call from any goroutine, including a signal
-// handler and a deferred recover.
+// Restore puts the host terminal back in the state that it had before Start. It
+// is idempotent and safe to call from any goroutine, also from a signal handler
+// and a deferred recover.
 func (r *Relay) Restore() {
 	r.restoreOnce.Do(func() {
 		if r.state != nil {

@@ -18,7 +18,7 @@ import (
 )
 
 // stack starts the real proxy on a control socketpair and the sandbox relay on
-// a loopback port, and returns the relay's address.
+// a loopback port. It returns the address of the relay.
 func stack(t *testing.T, allow ...string) (*proxy.Proxy, string) {
 	t.Helper()
 	var al spec.AllowList
@@ -52,7 +52,7 @@ func stack(t *testing.T, allow ...string) (*proxy.Proxy, string) {
 	return p, rl.Addr().String()
 }
 
-// echoServer echoes every connection back until it is closed.
+// echoServer echoes each connection back until it is closed.
 func echoServer(t *testing.T) string {
 	t.Helper()
 	ln, err := net.Listen("tcp", "127.0.0.1:0")
@@ -84,7 +84,8 @@ func splitPort(t *testing.T, addr string) (string, string) {
 	return h, p
 }
 
-// startConnect runs __connect against the relay with pipes for stdin and stdout.
+// startConnect runs __connect against the relay, with pipes for stdin and
+// stdout.
 func startConnect(addr, relay string) (stdin *io.PipeWriter, stdout *io.PipeReader, stderr *bytes.Buffer, code chan int) {
 	h, p, _ := net.SplitHostPort(addr)
 	inR, inW := io.Pipe()
@@ -111,7 +112,7 @@ func TestRelayAllowedConnectAndClose(t *testing.T) {
 	if _, err := io.ReadFull(stdout, buf); err != nil || string(buf) != "ping\n" {
 		t.Fatalf("echo = %q, %v", buf, err)
 	}
-	// The tunnel is open now; closing the proxy must end it.
+	// The tunnel is open now. A close of the proxy must end it.
 	p.Close()
 	select {
 	case <-code:
