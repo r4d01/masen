@@ -2,6 +2,19 @@
 
 ## Unreleased
 
+- Profiles keep their `${masen.*}` variables. masen expands them each time it
+  loads the profile, only in mount paths and entrypoint commands. A profile
+  copied to a different folder gets the paths of that folder. A folder path
+  with `#`, `:` or a quote is now permitted.
+- `--import` copies the source text and does not expand it. It replaces an
+  existing `# masen profile for` first line and does not add a second one.
+- `masen --import FOLDER` copies the profile of a different folder. If that
+  folder has no masen profile, masen refuses it.
+- `masen --inspect` shows the summary, all entrypoint names and the planned
+  ports. It does not show a menu, open a port or start a program. It accepts
+  `--mount` and `--port`.
+- The summary now ends with one line: the mode of the project folder, its
+  path, the profile status and the selected entrypoint.
 - If `--edit` or `--import` cannot write the profile, your text is no longer
   lost: masen keeps the draft and prints its path.
 - In the entrypoint menu, a signal that the launcher ignored no longer makes

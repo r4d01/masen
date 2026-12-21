@@ -36,22 +36,23 @@ func readStarter(t *testing.T) []byte {
 // importStarter imports the starter template for folder and returns the text.
 func importStarter(t *testing.T, folder string) string {
 	t.Helper()
-	text, err := ImportText(readStarter(t), folder, ImportHost{UserID: 1000})
+	text, err := ImportText(readStarter(t), folder)
 	if err != nil {
 		t.Fatalf("import for %s: %v", folder, err)
 	}
 	return string(text)
 }
 
-// parseAndCheck decodes text with Parse and runs spec.Check on the result.
-func parseAndCheck(t *testing.T, text string) Profile {
+// parseAndCheck decodes text with Parse and runs spec.Prepare for the project
+// folder.
+func parseAndCheck(t *testing.T, text, folder string) Profile {
 	t.Helper()
-	p, err := Parse([]byte(text))
+	p, err := Parse([]byte(text), Variables{WorkingDir: folder, UserID: 1000})
 	if err != nil {
 		t.Fatalf("Parse: %v\n%s", err, text)
 	}
-	if err := spec.Check(p.Ports, p.Allow, p.Env, testHome); err != nil {
-		t.Fatalf("spec.Check: %v", err)
+	if _, err := spec.Prepare(p.Mounts, p.Ports, p.Allow, p.Env, testHome, folder); err != nil {
+		t.Fatalf("spec.Prepare: %v", err)
 	}
 	return p
 }
@@ -63,9 +64,9 @@ func TestStarterTemplateImports(t *testing.T) {
 			if !strings.HasPrefix(text, "# masen profile for "+folder+"\n") {
 				t.Errorf("first line is not the folder line:\n%s", text)
 			}
-			p := parseAndCheck(t, text)
+			p := parseAndCheck(t, text, folder)
 			want := "~/.claude/projects/" + claudeName(folder)
-			if !slices.ContainsFunc(p.Mounts, func(m Mount) bool { return m.Path == want && m.Mode == "rw" }) {
+			if !slices.ContainsFunc(p.Mounts, func(m spec.MountEntry) bool { return m.Path == want && m.Mode == spec.ModeRW }) {
 				t.Errorf("no rw mount %s in %v", want, p.Mounts)
 			}
 		})
@@ -93,7 +94,7 @@ func TestStarterTemplateRules(t *testing.T) {
 		}
 	}
 
-	p := parseAndCheck(t, importStarter(t, starterFolders[0]))
+	p := parseAndCheck(t, importStarter(t, starterFolders[0]), starterFolders[0])
 	for _, m := range p.Mounts {
 		if !strings.HasPrefix(m.Path, "~/") && m.Path != "/run/user/1000/wayland-0" && m.Path != "/usr/bin/xdg-open" {
 			t.Errorf("mount %s does not start with ~/", m.Path)
@@ -115,7 +116,7 @@ func TestStarterTemplateRules(t *testing.T) {
 	}
 }
 
-func TestImportTextWorkingDirectoryDecodes(t *testing.T) {
+func TestWorkingDirectoryExpandsInMountPaths(t *testing.T) {
 	const tmpl = "mounts:\n" +
 		"  ${masen.WorkingDirectory}: rw   # ${masen.WorkingDirectory}\n" +
 		"  \"${masen.WorkingDirectory}/d\": ro\n" +
@@ -123,24 +124,26 @@ func TestImportTextWorkingDirectoryDecodes(t *testing.T) {
 		"# ${masen.WorkingDirectory}\n"
 	folders := []string{
 		"/home/you/src/myproject", "/home/you/my project", "/home/you/a_b", "/home/you/a.b",
-		"/home/you/a-b", "/home/you/a+b", "/home/you/a@b", "/home/you/ünï-プロジェクト",
+		"/home/you/a-b", "/home/you/a+b", "/home/you/ünï-プロジェクト",
+		"/home/you/a#b", "/home/you/a:b", `/home/you/a"b`, "/home/you/a'b", `/home/you/a\b`,
+		"/home/you/a,b", "/home/you/[a]{b}",
 	}
 	for _, folder := range folders {
 		t.Run(folder, func(t *testing.T) {
-			text, err := ImportText([]byte(tmpl), folder, ImportHost{})
+			text, err := ImportText([]byte(tmpl), folder)
 			if err != nil {
 				t.Fatal(err)
 			}
-			p, err := Parse(text)
+			p, err := Parse(text, Variables{WorkingDir: folder})
 			if err != nil {
 				t.Fatalf("Parse: %v\n%s", err, text)
 			}
-			want := []Mount{{Path: folder, Mode: "rw"}, {Path: folder + "/d", Mode: "ro"}, {Path: folder + "/s", Mode: "ro"}}
+			want := Mounts{{Path: folder, Mode: spec.ModeRW}, {Path: folder + "/d", Mode: spec.ModeRO}, {Path: folder + "/s", Mode: spec.ModeRO}}
 			if !slices.Equal(p.Mounts, want) {
 				t.Errorf("mounts = %v, want %v", p.Mounts, want)
 			}
-			if !strings.Contains(string(text), "\n# "+folder+"\n") || !strings.Contains(string(text), "# "+folder+"\n  \"") {
-				t.Errorf("comments do not hold the folder:\n%s", text)
+			if !strings.Contains(string(text), "${masen.WorkingDirectory}") {
+				t.Errorf("the text lost its variables:\n%s", text)
 			}
 		})
 	}
@@ -163,11 +166,23 @@ func TestStarterTemplatePorts(t *testing.T) {
 		}
 		block = append(block, strings.TrimPrefix(l, "# "))
 	}
-	p := parseAndCheck(t, strings.Join(block, "\n"))
+	p := parseAndCheck(t, strings.Join(block, "\n"), starterFolders[0])
 	if len(p.Ports) == 0 {
 		t.Error("uncommented block has no ports")
 	}
-	if got := parseAndCheck(t, importStarter(t, starterFolders[0])); len(got.Ports) != 0 {
+	if got := parseAndCheck(t, importStarter(t, starterFolders[0]), starterFolders[0]); len(got.Ports) != 0 {
 		t.Errorf("imported template has ports %v", got.Ports)
+	}
+}
+
+func TestMountsRefusedForProject(t *testing.T) {
+	for _, text := range []string{"mounts: {x: ro, ./x: rw}\n", "mounts: {/proc: ro}\n"} {
+		p, err := Parse([]byte(text), Variables{})
+		if err != nil {
+			t.Fatalf("Parse %q: %v", text, err)
+		}
+		if _, err := spec.Prepare(p.Mounts, nil, nil, nil, testHome, "/home/you/src/myproject"); err == nil {
+			t.Errorf("%q was accepted", text)
+		}
 	}
 }

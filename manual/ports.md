@@ -41,6 +41,8 @@ Risk: an address that is not loopback, such as `0.0.0.0`, opens the program to e
 
 The summary lists them under `Ports:`, as `127.0.0.1:3000 -> sandbox 3000  command line` (or `profile`), and `none` when there are none.
 
+`masen --inspect` shows the planned ports and does not open them. See [usage.md](usage.md).
+
 ## Errors
 
 All exit 125, before anything starts, each with its fix:

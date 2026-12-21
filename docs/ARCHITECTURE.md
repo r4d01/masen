@@ -15,7 +15,7 @@ The sandbox has its own user, PID, IPC, UTS, cgroup and network namespaces.
 
 masen writes no state, cache, log or socket file on the host; only an `--import` save creates a file.
 
-Every error masen reports, in any role, starts with a `masen:` line on stderr. masen's own failures exit 125; a program that cannot start exits 127 (not found) or 126; a proxy error after the run keeps the program's code. A program can also exit 125 itself, so scripts check for the `masen:` line as well as the code.
+Every error masen reports, in any role, starts with a `masen:` line on stderr. masen's own failures exit 125; a program that cannot start exits 127 (not found) or 126; a proxy error after the run keeps the program's code. A program can also exit 125 and print a line that starts with `masen:`. So the code and the prefix are hints for a person, and a script cannot use them as proof of the source.
 
 ## Tech stack
 | Area | Choice |

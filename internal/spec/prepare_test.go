@@ -5,7 +5,7 @@ import (
 	"testing"
 )
 
-func TestCheck(t *testing.T) {
+func TestPrepare(t *testing.T) {
 	tests := []struct {
 		name  string
 		allow []string
@@ -19,10 +19,11 @@ func TestCheck(t *testing.T) {
 		{name: "invalid env", env: []string{"1X"}, home: "/home/u", want: `env name "1X" is not a valid`},
 		{name: "masen env", env: []string{"HOME"}, home: "/home/u", want: "set by masen itself"},
 		{name: "relative home", home: "home/u", want: "not an absolute path"},
+		{name: "env name before reserved", env: []string{"1X", "HOME"}, home: "/home/u", want: `env name "1X" is not a valid`},
 	}
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
-			err := Check(nil, tc.allow, tc.env, tc.home)
+			_, err := Prepare(nil, nil, tc.allow, tc.env, tc.home, "/home/u/proj")
 			if tc.want == "" {
 				if err != nil {
 					t.Fatalf("unexpected error: %v", err)
@@ -67,7 +68,10 @@ func TestResolveMounts(t *testing.T) {
 	}
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
-			_, err := ResolveMounts(tc.profile, tc.cli, home, cwd)
+			prev, err := resolveMounts(nil, tc.profile, OriginProfile, home, cwd)
+			if err == nil {
+				_, err = resolveMounts(prev, tc.cli, OriginCLI, home, cwd)
+			}
 			if tc.want == "" {
 				if err != nil {
 					t.Fatalf("unexpected error: %v", err)
@@ -78,5 +82,37 @@ func TestResolveMounts(t *testing.T) {
 				t.Fatalf("error = %v, want fragment %q", err, tc.want)
 			}
 		})
+	}
+}
+
+func TestPrepareOrder(t *testing.T) {
+	// The first error in this order wins: allow, env names, ports, masen's
+	// env names, mounts.
+	m := []MountEntry{{"/proc/1", ""}}
+	_, err := Prepare(m, []string{"abc"}, []string{"bad host:"}, []string{"HOME"}, "/home/u", "/home/u/proj")
+	if err == nil || !strings.Contains(err.Error(), "allow entry") {
+		t.Errorf("allow first: %v", err)
+	}
+	_, err = Prepare(m, []string{"abc"}, nil, []string{"HOME"}, "/home/u", "/home/u/proj")
+	if err == nil || !strings.Contains(err.Error(), "port \"abc\"") {
+		t.Errorf("ports before env: %v", err)
+	}
+	_, err = Prepare(m, nil, nil, []string{"HOME"}, "/home/u", "/home/u/proj")
+	if err == nil || !strings.Contains(err.Error(), "set by masen") {
+		t.Errorf("env before mounts: %v", err)
+	}
+}
+
+func TestPrepareKeepsParsedValues(t *testing.T) {
+	p, err := Prepare([]MountEntry{{"x", ""}}, []string{"3000"}, []string{"example.com"}, []string{"K"}, "/home/u/", "/home/u/proj")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if p.Home != "/home/u" || len(p.Allow) != 1 || len(p.Ports) != 1 || p.Ports[0].Origin != OriginProfile ||
+		len(p.Mounts) != 1 || p.Mounts[0].Dest != "/home/u/proj/x" || p.Mounts[0].Mode != ModeRO {
+		t.Errorf("%+v", p)
+	}
+	if _, err := Prepare(nil, nil, nil, nil, "/home/u", "proj"); err == nil {
+		t.Error("relative cwd accepted")
 	}
 }

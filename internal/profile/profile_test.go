@@ -4,6 +4,7 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"errors"
+	"github.com/r4d01/masen/internal/spec"
 	"golang.org/x/sys/unix"
 	"net"
 	"os"
@@ -80,7 +81,7 @@ func TestLocation(t *testing.T) {
 
 func TestLoadMissing(t *testing.T) {
 	home, dir := setup(t)
-	r, err := Load(home, "/work/proj")
+	r, err := Load(home, "/work/proj", Host{})
 	if err != nil || r.Found {
 		t.Fatalf("got %+v, %v", r, err)
 	}
@@ -90,7 +91,7 @@ func TestLoadMissing(t *testing.T) {
 	// Also with no profile folder at all.
 	home2 := t.TempDir()
 	os.Chmod(home2, 0o755)
-	if r, err := Load(home2, "/x"); err != nil || r.Found {
+	if r, err := Load(home2, "/x", Host{}); err != nil || r.Found {
 		t.Fatalf("got %+v, %v", r, err)
 	}
 }
@@ -114,11 +115,14 @@ allow:
   - example.com.
 env: [GOFLAGS, _X1]
 `, 0o640)
-	r, err := Load(home, "/x")
+	r, err := Load(home, "/x", Host{})
 	if err != nil || !r.Found {
 		t.Fatal(r, err)
 	}
-	want := Mounts{{"~/go/pkg/mod", "ro"}, {".env", "hide"}, {"~/.cache", "overlay"}, {"out", "ro"}, {"~/w", "rw"}, {"/dev/ttyACM0", "dev"}}
+	want := Mounts{
+		{Path: "~/go/pkg/mod", Mode: "ro"}, {Path: ".env", Mode: "hide"}, {Path: "~/.cache", Mode: "overlay"},
+		{Path: "out", Mode: "ro"}, {Path: "~/w", Mode: "rw"}, {Path: "/dev/ttyACM0", Mode: "dev"},
+	}
 	if len(r.Profile.Mounts) != len(want) {
 		t.Fatalf("mounts %v", r.Profile.Mounts)
 	}
@@ -135,7 +139,7 @@ env: [GOFLAGS, _X1]
 func TestLoadDefaultProfileFound(t *testing.T) {
 	home, dir := setup(t)
 	write(t, filepath.Join(dir, FileName("/w")), "allow: [a.com]\n", 0o600)
-	r, err := Load(home, "/w")
+	r, err := Load(home, "/w", Host{})
 	if err != nil || !r.Found || len(r.Profile.Allow) != 1 {
 		t.Fatal(r, err)
 	}
@@ -145,7 +149,7 @@ func TestEmptyProfiles(t *testing.T) {
 	home, dir := setup(t)
 	for _, c := range []string{"", "# only a comment\n", "mounts:\nallow:\nenv:\n"} {
 		write(t, filepath.Join(dir, FileName("/x")), c, 0o600)
-		r, err := Load(home, "/x")
+		r, err := Load(home, "/x", Host{})
 		if err != nil || !r.Found || len(r.Profile.Mounts)+len(r.Profile.Allow)+len(r.Profile.Env) != 0 {
 			t.Errorf("%q: %+v, %v", c, r, err)
 		}
@@ -159,38 +163,38 @@ func TestFileChecks(t *testing.T) {
 	// Symlink.
 	write(t, filepath.Join(home, "real.yaml"), "", 0o600)
 	os.Symlink(filepath.Join(home, "real.yaml"), p)
-	_, err := Load(home, "/x")
+	_, err := Load(home, "/x", Host{})
 	wantRefusal(t, err, p, "symlink", "replace the symlink with a regular file")
 	os.Remove(p)
 
 	// Dangling symlink is refused too, not treated as missing.
 	os.Symlink(filepath.Join(home, "gone.yaml"), p)
-	_, err = Load(home, "/x")
+	_, err = Load(home, "/x", Host{})
 	wantRefusal(t, err, "symlink")
 	os.Remove(p)
 
 	// Not a regular file.
 	os.Mkdir(p, 0o755)
-	_, err = Load(home, "/x")
+	_, err = Load(home, "/x", Host{})
 	wantRefusal(t, err, p, "regular file")
 	os.Remove(p)
 
 	// Hardlink.
 	write(t, p, "", 0o600)
 	os.Link(p, filepath.Join(home, "other"))
-	_, err = Load(home, "/x")
+	_, err = Load(home, "/x", Host{})
 	wantRefusal(t, err, p, "remove the extra hardlink")
 	os.Remove(filepath.Join(home, "other"))
 
 	// Modes.
 	for _, m := range []os.FileMode{0o620, 0o602, 0o666, 0o664} {
 		write(t, p, "", m)
-		_, err = Load(home, "/x")
+		_, err = Load(home, "/x", Host{})
 		wantRefusal(t, err, "chmod go-w "+p)
 	}
 	for _, m := range []os.FileMode{0o600, 0o640, 0o644, 0o700, 0o755, 0o400} {
 		write(t, p, "", m)
-		if _, err = Load(home, "/x"); err != nil {
+		if _, err = Load(home, "/x", Host{}); err != nil {
 			t.Errorf("mode %o refused: %v", m, err)
 		}
 	}
@@ -238,7 +242,7 @@ func TestSpecialFilesNotOpened(t *testing.T) {
 			p := filepath.Join(dir, FileName("/x"))
 			f(t, p)
 			done := make(chan error, 1)
-			go func() { _, err := Load(home, "/x"); done <- err }()
+			go func() { _, err := Load(home, "/x", Host{}); done <- err }()
 			select {
 			case err := <-done:
 				wantRefusal(t, err, p, "the profile is not a regular file", "replace it with a regular file")
@@ -275,26 +279,26 @@ func TestFolderChecks(t *testing.T) {
 		if err := os.Chmod(d, 0o775); err != nil {
 			t.Fatal(err)
 		}
-		_, err := Load(home, "/x")
+		_, err := Load(home, "/x", Host{})
 		wantRefusal(t, err, d, "chmod go-w "+d)
 		os.Chmod(d, 0o700)
-		if _, err := Load(home, "/x"); err != nil {
+		if _, err := Load(home, "/x", Host{}); err != nil {
 			t.Errorf("0700 %s refused: %v", d, err)
 		}
 		os.Chmod(d, 0o755)
 	}
 	// Owner of a folder.
-	_, err := load(home, "/x", os.Geteuid()+1)
+	_, err := load(home, "/x", os.Geteuid()+1, Host{})
 	wantRefusal(t, err, "chown $USER")
 	// Missing folders are skipped.
 	os.RemoveAll(cfg)
-	if _, err := Load(home, "/x"); err != nil {
+	if _, err := Load(home, "/x", Host{}); err != nil {
 		t.Error(err)
 	}
 	// Only up to $HOME: a bad parent of home is ignored.
 	parent := filepath.Dir(home)
 	if st, err := os.Stat(parent); err == nil && st.Mode().Perm()&0o022 != 0 {
-		if _, err := Load(home, "/x"); err != nil {
+		if _, err := Load(home, "/x", Host{}); err != nil {
 			t.Error(err)
 		}
 	}
@@ -315,27 +319,12 @@ func TestDecodeErrors(t *testing.T) {
 		"mounts a list":   "mounts: [a]\n",
 		"empty path":      "mounts:\n  \"\": ro\n",
 		"non-string key":  "mounts:\n  1: ro\n",
-		"bad allow":       "allow: ['a b']\n",
-		"allow empty":     "allow: ['']\n",
-		"allow port 0":    "allow: ['a.com:0']\n",
-		"allow port big":  "allow: ['a.com:65536']\n",
-		"allow no port":   "allow: ['a.com:']\n",
-		"allow slash":     "allow: ['a.com/x']\n",
-		"allow url":       "allow: ['https://a.com']\n",
-		"allow bracket":   "allow: ['[a.com]:80']\n",
-		"allow v4 in []":  "allow: ['[1.2.3.4]']\n",
-		"allow wildcard":  "allow: ['*.a.com']\n",
-		"allow zone":      "allow: ['fe80::1%eth0']\n",
-		"env bad":         "env: ['A-B']\n",
-		"env digit":       "env: ['1A']\n",
-		"env empty":       "env: ['']\n",
-		"env equals":      "env: ['A=b']\n",
 		"not a mapping":   "- a\n",
 		"syntax":          "allow: [\n",
 	}
 	for name, c := range cases {
 		write(t, filepath.Join(dir, FileName("/x")), c, 0o600)
-		_, err := Load(home, "/x")
+		_, err := Load(home, "/x", Host{})
 		if err == nil {
 			t.Errorf("%s: accepted", name)
 		} else if !strings.Contains(err.Error(), filepath.Join(dir, FileName("/x"))) {
@@ -344,15 +333,51 @@ func TestDecodeErrors(t *testing.T) {
 	}
 }
 
+// parseAndPrepare decodes text with Parse and runs spec.Prepare on the result.
+func parseAndPrepare(text string, vars Variables) error {
+	p, err := Parse([]byte(text), vars)
+	if err != nil {
+		return err
+	}
+	_, err = spec.Prepare(p.Mounts, p.Ports, p.Allow, p.Env, "/home/u", "/home/u/proj")
+	return err
+}
+
+// The allow and env values are checked by spec.Prepare, not by Load.
+func TestValueErrors(t *testing.T) {
+	cases := map[string]string{
+		"bad allow":      "allow: ['a b']\n",
+		"allow empty":    "allow: ['']\n",
+		"allow port 0":   "allow: ['a.com:0']\n",
+		"allow port big": "allow: ['a.com:65536']\n",
+		"allow no port":  "allow: ['a.com:']\n",
+		"allow slash":    "allow: ['a.com/x']\n",
+		"allow url":      "allow: ['https://a.com']\n",
+		"allow bracket":  "allow: ['[a.com]:80']\n",
+		"allow v4 in []": "allow: ['[1.2.3.4]']\n",
+		"allow wildcard": "allow: ['*.a.com']\n",
+		"allow zone":     "allow: ['fe80::1%eth0']\n",
+		"env bad":        "env: ['A-B']\n",
+		"env digit":      "env: ['1A']\n",
+		"env empty":      "env: ['']\n",
+		"env equals":     "env: ['A=b']\n",
+	}
+	for name, c := range cases {
+		if err := parseAndPrepare(c, Variables{}); err == nil {
+			t.Errorf("%s: accepted", name)
+		}
+	}
+}
+
 func TestTooLarge(t *testing.T) {
 	home, dir := setup(t)
 	path := filepath.Join(dir, FileName("/x"))
 	write(t, path, "# "+strings.Repeat("x", maxSize-2), 0o600)
-	if _, err := Load(home, "/x"); err != nil {
+	if _, err := Load(home, "/x", Host{}); err != nil {
 		t.Errorf("profile of exactly 1 MiB refused: %v", err)
 	}
 	write(t, path, "# "+strings.Repeat("x", maxSize-1), 0o600)
-	_, err := Load(home, "/x")
+	_, err := Load(home, "/x", Host{})
 	var r *Refusal
 	if !errors.As(err, &r) {
 		t.Fatalf("want *Refusal, got %v", err)
@@ -375,8 +400,7 @@ func TestAllowValid(t *testing.T) {
 }
 
 func allowErr(a string) error {
-	_, err := Parse([]byte("allow: ['" + a + "']\n"))
-	return err
+	return parseAndPrepare("allow: ['"+a+"']\n", Variables{})
 }
 
 func TestAllowBareIPv6(t *testing.T) {
@@ -386,12 +410,6 @@ func TestAllowBareIPv6(t *testing.T) {
 			t.Errorf("%q: want a brackets error, got %v", a, err)
 		}
 	}
-	home, dir := setup(t)
-	write(t, filepath.Join(dir, FileName("/x")), "allow: ['::1']\n", 0o600)
-	_, err := Load(home, "/x")
-	if err == nil || !strings.Contains(err.Error(), filepath.Join(dir, FileName("/x"))) || !strings.Contains(err.Error(), "brackets") {
-		t.Errorf("Load: want an error naming the path and brackets, got %v", err)
-	}
 }
 
 func TestAllowZone(t *testing.T) {
@@ -400,12 +418,6 @@ func TestAllowZone(t *testing.T) {
 		if err == nil || !strings.Contains(err.Error(), "zones") {
 			t.Errorf("%q: want a zones error, got %v", a, err)
 		}
-	}
-	home, dir := setup(t)
-	write(t, filepath.Join(dir, FileName("/x")), "allow: ['[fe80::1%eth0]']\n", 0o600)
-	_, err := Load(home, "/x")
-	if err == nil || !strings.Contains(err.Error(), filepath.Join(dir, FileName("/x"))) || !strings.Contains(err.Error(), "zones") {
-		t.Errorf("Load: want an error naming the path and zones, got %v", err)
 	}
 }
 
@@ -512,7 +524,7 @@ func TestPortsDecode(t *testing.T) {
 		"ports: [\"3000\", \"8080:3000\"]\n",
 		"ports:\n  - 3000\n  - 8080:3000\n",
 	} {
-		p, err := Parse([]byte(text))
+		p, err := Parse([]byte(text), Variables{})
 		if err != nil {
 			t.Fatalf("%q: %v", text, err)
 		}
@@ -521,7 +533,7 @@ func TestPortsDecode(t *testing.T) {
 		}
 	}
 	for _, text := range []string{"ports: {a: b}\n", "ports: [[3000]]\n", "ports: 3000\n", "ports: [{a: b}]\n"} {
-		if _, err := Parse([]byte(text)); err == nil {
+		if _, err := Parse([]byte(text), Variables{}); err == nil {
 			t.Errorf("%q decoded", text)
 		}
 	}
@@ -537,7 +549,7 @@ func TestDecodeFirstIssue(t *testing.T) {
 	}
 	for text, want := range cases {
 		write(t, filepath.Join(dir, FileName("/x")), text, 0o600)
-		_, err := Load(home, "/x")
+		_, err := Load(home, "/x", Host{})
 		if err == nil || !strings.HasSuffix(err.Error(), ": "+want) {
 			t.Errorf("%q: error = %v, want suffix %q", text, err, want)
 		}

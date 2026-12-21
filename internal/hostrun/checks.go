@@ -72,25 +72,24 @@ func within(base, p string) bool {
 	return strings.HasPrefix(p, base+"/")
 }
 
-// checkProfile runs the checks of a parsed profile that need no host files, in
-// the order both save and run report them: the values (modes, ports, allow
-// entries, env names), then the mounts expanded against home and the physical
-// project folder cwd, then the overlap of the project and the rw mounts with
-// the profile folder.
-func checkProfile(p profile.Profile, home, cwd string) error {
-	mounts := specMounts(p.Mounts)
-	if err := spec.Check(p.Ports, p.Allow, p.Env, home); err != nil {
-		return err
-	}
-	resolved, err := spec.ResolveMounts(mounts, nil, filepath.Clean(home), cwd)
+// prepareProfile checks a profile before a run and after a save, and returns
+// its prepared values. home is the home folder and cwd the physical project
+// folder. It reports the value errors of spec.Prepare first. Then it checks
+// that the project and the rw mounts are outside the profile folder, and this
+// check follows existing symlinks.
+func prepareProfile(p profile.Profile, home, cwd string) (spec.Prepared, error) {
+	prepared, err := spec.Prepare(p.Mounts, p.Ports, p.Allow, p.Env, home, cwd)
 	if err != nil {
-		return err
+		return spec.Prepared{}, err
 	}
 	var rw []string
-	for _, m := range resolved {
+	for _, m := range prepared.Mounts {
 		if m.Mode == spec.ModeRW {
 			rw = append(rw, m.Dest)
 		}
 	}
-	return profile.CheckOverlap(home, cwd, rw)
+	if err := profile.CheckOverlap(home, cwd, rw); err != nil {
+		return spec.Prepared{}, err
+	}
+	return prepared, nil
 }

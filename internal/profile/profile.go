@@ -14,16 +14,11 @@ import (
 	"go.yaml.in/yaml/v3"
 )
 
-// Mount is one entry of the profile's mounts mapping.
-type Mount struct {
-	Path string
-	Mode string // one of hide, ro, overlay, rw, dev; never empty after decoding
-}
+// Mounts keeps the order of the file. After validation, no mode is empty.
+type Mounts []spec.MountEntry
 
-// Mounts keeps the order of the file.
-type Mounts []Mount
-
-// Profile is a decoded and validated profile.
+// Profile holds the decoded YAML. The checks of the allow entries, ports and
+// env names run later, in spec.Prepare.
 type Profile struct {
 	Mounts      Mounts      `yaml:"mounts"`
 	Ports       []string    `yaml:"ports"`
@@ -59,33 +54,24 @@ func (m *Mounts) UnmarshalYAML(n *yaml.Node) error {
 		if v.Tag == "!!null" {
 			mode = ""
 		}
-		out = append(out, Mount{Path: k.Value, Mode: mode})
+		out = append(out, spec.MountEntry{Path: k.Value, Mode: spec.Mode(mode)})
 	}
 	*m = out
 	return nil
 }
 
-// validate checks every value and normalises empty modes to "ro".
+// validate checks every mount path and mode, and normalises empty modes to
+// "ro".
 func (p *Profile) validate() error {
 	for i, m := range p.Mounts {
 		if m.Path == "" || strings.ContainsRune(m.Path, 0) {
 			return fmt.Errorf("mounts: invalid path %q", m.Path)
 		}
-		mode, err := spec.ParseMode(m.Mode)
+		mode, err := spec.ParseMode(string(m.Mode))
 		if err != nil {
 			return fmt.Errorf("mounts: %q: %w", m.Path, err)
 		}
-		p.Mounts[i].Mode = string(mode)
-	}
-	for _, a := range p.Allow {
-		if _, err := spec.ParseAllow(a); err != nil {
-			return err
-		}
-	}
-	for _, e := range p.Env {
-		if err := spec.CheckEnvName(e); err != nil {
-			return err
-		}
+		p.Mounts[i].Mode = mode
 	}
 	return nil
 }

@@ -71,7 +71,7 @@ func TestParsePort(t *testing.T) {
 func TestPortsOrderAndDuplicates(t *testing.T) {
 	f := newFixture(t)
 	in := f.input()
-	in.Ports = []string{"3000", "8080:3000"}
+	in.Profile = mustPrepare(t, "/home/u", "/home/u/proj", nil, []string{"3000", "8080:3000"}, nil, nil)
 	in.CLIPorts = []string{"0.0.0.0:9000:9000"}
 	s, err := Build(in)
 	if err != nil {
@@ -99,25 +99,34 @@ func TestPortsOrderAndDuplicates(t *testing.T) {
 	}
 	for _, c := range cases {
 		in := f.input()
-		in.Ports, in.CLIPorts = c.profile, c.cli
-		if _, err := Build(in); err == nil || err.Error() != c.want {
-			t.Errorf("Build %s: got %v, want %s", c.name, err, c.want)
+		p, err := Prepare(nil, c.profile, nil, nil, "/home/u", "/home/u/proj")
+		if err == nil {
+			in.Profile, in.CLIPorts = p, c.cli
+			_, err = Build(in)
+		}
+		if err == nil || err.Error() != c.want {
+			t.Errorf("%s: got %v, want %s", c.name, err, c.want)
 		}
 	}
 	// The same sandbox port on several host ports is fine.
-	if err := Check([]string{"8080:3000", "8081:3000"}, nil, nil, "/home/u"); err != nil {
+	if err := preparePorts([]string{"8080:3000", "8081:3000"}); err != nil {
 		t.Error(err)
 	}
-	if err := Check([]string{"127.0.0.1:3000:3000", "3000:4000"}, nil, nil, "/home/u"); err == nil ||
+	if err := preparePorts([]string{"127.0.0.1:3000:3000", "3000:4000"}); err == nil ||
 		err.Error() != `port "127.0.0.1:3000:3000" (profile) and "3000:4000" (profile) both use host port 3000; remove one or choose another host port` {
-		t.Errorf("Check duplicate: %v", err)
+		t.Errorf("Prepare duplicate: %v", err)
 	}
 	for _, e := range []string{"::3000", "127.0.0.1]:8080:3000", "[[::1]:8080:3000", "127.0.0.1:3000", "[::1]:3000"} {
-		if err := Check([]string{e}, nil, nil, "/home/u"); err == nil || !strings.Contains(err.Error(), "write PORT, HOSTPORT:PORT or ADDRESS:HOSTPORT:PORT") {
+		if err := preparePorts([]string{e}); err == nil || !strings.Contains(err.Error(), "write PORT, HOSTPORT:PORT or ADDRESS:HOSTPORT:PORT") {
 			t.Errorf("Check %q: %v", e, err)
 		}
 	}
-	if err := Check([]string{"70000"}, nil, nil, "/home/u"); err == nil {
+	if err := preparePorts([]string{"70000"}); err == nil {
 		t.Error("Check accepted port 70000")
 	}
+}
+
+func preparePorts(ports []string) error {
+	_, err := Prepare(nil, ports, nil, nil, "/home/u", "/home/u/proj")
+	return err
 }

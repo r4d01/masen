@@ -210,11 +210,12 @@ func (s *session) save(data []byte, copyPath string) (code int, kept bool) {
 
 // checkText returns the first error in the text.
 func (s *session) checkText(data []byte) error {
-	p, err := profile.Parse(data)
+	p, err := profile.Parse(data, hostVariables(s.cfg.Cwd, s.env.getenv))
 	if err != nil {
 		return err
 	}
-	return checkProfile(p, s.cfg.Home, s.cfg.Cwd)
+	_, err = prepareProfile(p, s.cfg.Home, s.cfg.Cwd)
+	return err
 }
 
 // editEnv holds what edit takes from the process, so tests can replace it.

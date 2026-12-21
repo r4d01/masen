@@ -13,8 +13,9 @@ import (
 
 const usageText = `usage: masen [--mount PATH[:MODE]]... [--port ENTRY]...
              [PROGRAM [ARGS...] | --entrypoint NAME]
+       masen --inspect [--mount PATH[:MODE]]... [--port ENTRY]...
        masen --edit
-       masen --import FILE.yaml.tmpl|https://URL.yaml.tmpl
+       masen --import FILE.yaml.tmpl|https://URL.yaml.tmpl|FOLDER
 
 Run PROGRAM in a sandbox. Without PROGRAM, run an entrypoint of the profile:
 the only one, or the one chosen from a menu.
@@ -25,11 +26,14 @@ options:
                        PORT, HOSTPORT:PORT or ADDRESS:HOSTPORT:PORT, for example
                        8080:3000 or [::1]:8080:3000
   --entrypoint NAME    run the entrypoint NAME of the profile instead of a program
+  --inspect            show what a run gets and all entrypoint names, then
+                       stop: no menu, no port opened, no program started
   --edit               edit the profile of the current folder in $VISUAL or
                        $EDITOR
   --import SOURCE      create the profile of the current folder from a
-                       .yaml.tmpl template (a local file or an https:// URL),
-                       edited in $VISUAL or $EDITOR first
+                       .yaml.tmpl template (a local file or an https:// URL)
+                       or from the profile of another folder, edited in
+                       $VISUAL or $EDITOR first
   -h, --help           show this help
 `
 
@@ -87,7 +91,7 @@ type importFlag struct {
 	cmd *commandFlags
 }
 
-const errImportNeedsSource = "--import needs a template file or URL"
+const errImportNeedsSource = "--import needs a template file, a URL or a folder"
 
 func (i *importFlag) String() string { return i.src }
 
@@ -108,6 +112,7 @@ type options struct {
 	mounts    []spec.MountEntry
 	ports     []string
 	edit      bool
+	inspect   bool
 	importSrc string
 	// entrypoint is the name given with --entrypoint; empty when absent.
 	entrypoint string
@@ -138,6 +143,8 @@ func parseFlags(args []string) (options, error) {
 		ports = append(ports, v)
 		return nil
 	})
+	var inspect bool
+	fs.BoolVar(&inspect, "inspect", false, "")
 	var cmd commandFlags
 	edit := &editFlag{cmd: &cmd}
 	imp := &importFlag{cmd: &cmd}
@@ -172,6 +179,13 @@ func parseFlags(args []string) (options, error) {
 		return o, errors.New("--entrypoint can be given only once")
 	case ep.n == 1 && len(o.program) > 0:
 		return o, errors.New("--entrypoint takes no program")
+	}
+	o.inspect = inspect
+	switch {
+	case inspect && len(o.program) > 0:
+		return o, errors.New("--inspect takes no program")
+	case inspect && ep.n > 0:
+		return o, errors.New("--inspect takes no --entrypoint")
 	}
 	o.ports = ports
 	for _, m := range mounts {

@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"io/fs"
 	"path"
+	"slices"
 	"sort"
 	"strings"
 )
@@ -37,22 +38,22 @@ func Build(in Input) (Spec, error) {
 		return Spec{}, fmt.Errorf("HOME must be set to an absolute path")
 	}
 	home = path.Clean(home)
-	cwd := in.Cwd
-	if !path.IsAbs(cwd) {
-		return Spec{}, fmt.Errorf("the current folder %q is not an absolute path", cwd)
+	if home != in.Profile.Home {
+		return Spec{}, fmt.Errorf("the profile was prepared for the home folder %q, not %q", in.Profile.Home, home)
 	}
-	cwd = path.Clean(cwd)
+	cwd := in.Profile.Cwd
 	if in.Masen == "" {
 		return Spec{}, fmt.Errorf("the path of the masen executable is missing")
 	}
 
-	ports, err := parsePorts(in.Ports, in.CLIPorts)
+	ports, err := appendPorts(slices.Clone(in.Profile.Ports), in.CLIPorts, OriginCLI)
 	if err != nil {
 		return Spec{}, err
 	}
 
-	// 1. Parse, expand, refuse and de-duplicate.
-	entries, err := ResolveMounts(in.Profile, in.CLI, home, cwd)
+	// 1. Add the --mount entries to the prepared mounts: parse, expand,
+	// refuse and de-duplicate.
+	entries, err := resolveMounts(in.Profile.Mounts, in.CLI, OriginCLI, home, cwd)
 	if err != nil {
 		return Spec{}, err
 	}
@@ -130,15 +131,11 @@ func Build(in Input) (Spec, error) {
 		return mounts[i].Dest < mounts[j].Dest
 	})
 
-	vars, unset, err := buildEnv(in.Env, in.EnvKeys, home)
+	vars, unset, err := buildEnv(in.Env, in.Profile.EnvKeys, home)
 	if err != nil {
 		return Spec{}, err
 	}
-	allow, err := parseAllowList(in.Allow)
-	if err != nil {
-		return Spec{}, err
-	}
-	return Spec{Home: home, Mounts: mounts, Ports: ports, Env: vars, Unset: unset, Allow: allow}, nil
+	return Spec{Home: home, Mounts: mounts, Ports: ports, Env: vars, Unset: unset, Allow: in.Profile.Allow}, nil
 }
 
 // hostMount is one mount entry with the host file it resolved to and the

@@ -433,7 +433,7 @@ func TestHelpListsCommands(t *testing.T) {
 		if c := e.main(args...); c != 0 || len(e.edits)+len(e.imports) != 0 {
 			t.Errorf("%q exit = %d", args, c)
 		}
-		for _, w := range []string{"       masen --edit\n", "       masen --import FILE.yaml.tmpl|https://URL.yaml.tmpl\n", "  --import SOURCE "} {
+		for _, w := range []string{"       masen --edit\n", "       masen --import FILE.yaml.tmpl|https://URL.yaml.tmpl|FOLDER\n", "  --import SOURCE "} {
 			if !strings.Contains(e.out.String(), w) || e.errb.Len() != 0 {
 				t.Errorf("stdout %q stderr %q", e.out, e.errb)
 			}
@@ -761,6 +761,103 @@ func TestProfileErrorMessagesAreQuoted(t *testing.T) {
 			if !strings.Contains(string(page), want) {
 				t.Errorf("%s does not quote %q", file, want)
 			}
+		}
+	}
+}
+
+func TestInspectShowsPlanWithoutRunning(t *testing.T) {
+	e := newEnv(t)
+	var body strings.Builder
+	body.WriteString("ports: [\"18080:3000\"]\nentrypoints:\n")
+	for i := 1; i <= 24; i++ {
+		fmt.Fprintf(&body, "  - name: run%02d\n    command: [echo, secret-arg]\n", i)
+	}
+	e.profile(t, body.String())
+	e.d.lookupBwrap = func() (string, error) { t.Error("bwrap looked up"); return "", errors.New("no") }
+	if c := e.main("--inspect", "--mount", "..:ro", "--port", "19090:4000"); c != 0 {
+		t.Fatalf("exit = %d; stderr:\n%s", c, e.errb)
+	}
+	out := e.errb.String()
+	for _, want := range []string{"run01, run02", "run23, run24", "Planned port: 127.0.0.1:18080 -> sandbox 3000", "Planned port: 127.0.0.1:19090 -> sandbox 4000", "command line", "Project rw  " + e.proj + "  profile loaded\n", "No ports opened. No program started."} {
+		if !strings.Contains(out, want) {
+			t.Errorf("stderr lacks %q:\n%s", want, out)
+		}
+	}
+	if strings.Contains(out, "secret-arg") || strings.Contains(out, "and 14 more") {
+		t.Errorf("stderr shows arguments or cuts names:\n%s", out)
+	}
+	if len(e.runs) != 0 || len(e.overlay) != 0 {
+		t.Error("inspect ran or checked bwrap")
+	}
+}
+
+func TestInspectKeepsOccupiedPortAndMarker(t *testing.T) {
+	e := newEnv(t)
+	l, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer l.Close()
+	port := l.Addr().(*net.TCPAddr).Port
+	marker := filepath.Join(e.proj, "marker")
+	e.profile(t, fmt.Sprintf("ports: [\"%d:3000\"]\nentrypoints:\n  - name: only\n    command: [touch, %s]\n", port, marker))
+	if c := e.main("--inspect"); c != 0 {
+		t.Fatalf("exit = %d; stderr:\n%s", c, e.errb)
+	}
+	if _, err := os.Stat(marker); err == nil {
+		t.Error("marker created")
+	}
+	if !strings.Contains(e.errb.String(), "Entrypoints: only") {
+		t.Errorf("stderr:\n%s", e.errb)
+	}
+}
+
+func TestInspectWithoutProfile(t *testing.T) {
+	e := newEnv(t)
+	if c := e.main("--inspect"); c != 0 {
+		t.Fatalf("exit = %d; stderr:\n%s", c, e.errb)
+	}
+	for _, want := range []string{"Project rw  " + e.proj + "  no profile, defaults apply\n", "Entrypoints: none", "Planned ports: none"} {
+		if !strings.Contains(e.errb.String(), want) {
+			t.Errorf("stderr lacks %q:\n%s", want, e.errb)
+		}
+	}
+}
+
+func TestInspectRefusals(t *testing.T) {
+	for _, tc := range []struct {
+		args []string
+		want string
+	}{
+		{[]string{"--inspect", "true"}, "--inspect takes no program"},
+		{[]string{"--inspect", "--entrypoint", "x"}, "--inspect takes no --entrypoint"},
+		{[]string{"--inspect", "--edit"}, "--edit takes no other option"},
+	} {
+		e := newEnv(t)
+		e.wantErr(t, e.main(tc.args...), tc.want)
+	}
+	e := newEnv(t)
+	e.profile(t, "mounts:\n  \"/x-${masen.Bad}\": ro\n")
+	e.wantErr(t, e.main("--inspect"), "Bad")
+}
+
+func TestRunEndsWithLastLine(t *testing.T) {
+	e := newEnv(t)
+	e.profile(t, "entrypoints:\n  - name: only\n    command: ['true']\n")
+	e.main()
+	if !strings.HasSuffix(e.errb.String(), "Project rw  "+e.proj+"  profile loaded  entrypoint only\n") {
+		t.Errorf("stderr:\n%s", e.errb)
+	}
+}
+
+func TestInspectMessagesAreInTheManual(t *testing.T) {
+	page, err := os.ReadFile("../../manual/usage.md")
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, want := range []string{"masen: --inspect takes no program", "masen: --inspect takes no --entrypoint", "No ports opened. No program started."} {
+		if !strings.Contains(string(page), want) {
+			t.Errorf("manual/usage.md does not quote %q", want)
 		}
 	}
 }

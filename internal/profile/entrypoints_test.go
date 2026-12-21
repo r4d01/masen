@@ -13,7 +13,7 @@ func TestParseEntrypoints(t *testing.T) {
     description: "Claude Code"
   - name: a.b_c-1
     command: [bash]
-`))
+`), Variables{})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -24,13 +24,13 @@ func TestParseEntrypoints(t *testing.T) {
 	if !reflect.DeepEqual(p.Entrypoints, want) {
 		t.Fatalf("got %+v", p.Entrypoints)
 	}
-	if p, err = Parse([]byte("entrypoints:\n")); err != nil || len(p.Entrypoints) != 0 {
+	if p, err = Parse([]byte("entrypoints:\n"), Variables{}); err != nil || len(p.Entrypoints) != 0 {
 		t.Fatalf("empty: %v %v", p.Entrypoints, err)
 	}
 }
 
 func TestParseEntrypointEmptyLaterArgument(t *testing.T) {
-	p, err := Parse([]byte("entrypoints:\n  - name: a\n    command: [echo, \"\"]\n"))
+	p, err := Parse([]byte("entrypoints:\n  - name: a\n    command: [echo, \"\"]\n"), Variables{})
 	if err != nil || len(p.Entrypoints) != 1 || len(p.Entrypoints[0].Command) != 2 {
 		t.Fatalf("got %+v, %v", p.Entrypoints, err)
 	}
@@ -58,7 +58,7 @@ func TestParseEntrypointErrors(t *testing.T) {
 		{"bad description", "entrypoints:\n  - name: a\n    command: [a]\n    description: [x]\n", "line 4: entrypoint description must be a string"},
 	} {
 		t.Run(c.name, func(t *testing.T) {
-			_, err := Parse([]byte(c.yaml))
+			_, err := Parse([]byte(c.yaml), Variables{})
 			if err == nil || !strings.Contains(err.Error(), c.want) {
 				t.Fatalf("got %v, want %q", err, c.want)
 			}

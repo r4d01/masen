@@ -33,6 +33,8 @@ cd ~/src/myproject
 masen --entrypoint hello
 ```
 
+`masen --inspect` shows the names of all entrypoints. See [usage.md](usage.md).
+
 `--entrypoint NAME` takes no program and no `--edit` or `--import`, and can be given once. `--mount` and `--port` combine with it. As with every option, it goes before anything else: after a program, `--entrypoint` belongs to that program (`masen ls --entrypoint x` runs `ls`).
 
 The summary has a line `Entrypoint: NAME` after the profile line. It shows the name only, never the command's arguments.

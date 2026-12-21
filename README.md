@@ -15,7 +15,8 @@ The current folder is read-write, `.git` included. The program can read, change 
 - Run any program in the sandbox with a terminal, signals and its exit code.
 - Entrypoints: named commands in the profile, run by name, directly or from a menu.
 - Mounts (`hide`, `ro`, `overlay`, `rw`, `dev`) from the profile or `--mount`.
-- One profile per folder, created with `--import` and changed with `--edit`.
+- One profile per folder, created with `--import` (from a template, a URL or a different folder) and changed with `--edit`. A profile keeps its `${masen.*}` variables.
+- `--inspect` shows what a run gets, but does not start a run.
 - Network only through a proxy to allowed hosts, with refused requests listed after the run.
 - Exposed ports with `--port` or `ports:`.
 - A warning and a summary of everything the sandbox can reach, before every run.
@@ -89,12 +90,13 @@ masen opens the template in your editor (`$VISUAL`, else `$EDITOR`, else `vi`) a
 Imported profile has not been modified. Do you want to use it anyway? [y/N]
 ```
 
-Answer `y` to keep it. The source can also be an `https://` URL. Then run it:
+Answer `y` to keep it. The source can also be an `https://` URL, or a different folder that has a masen profile: masen then copies the profile of that folder. Then run it:
 
 ```sh
 masen                       # runs the only entrypoint; with several, shows a menu
 masen --entrypoint hello    # runs it by name
 masen --edit                # change this folder's profile
+masen --inspect             # show what a run gets, without a run
 ```
 
 `--edit` saves your text as you typed it and reports the first error the next run would give. Profiles are kept in `~/.config/masen/`, one per folder, outside the sandbox: the program cannot reach them unless you mount that folder.

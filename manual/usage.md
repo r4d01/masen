@@ -3,8 +3,9 @@
 ```
 masen [--mount PATH[:MODE]]... [--port ENTRY]... PROGRAM [ARGS...]
 masen [--mount PATH[:MODE]]... [--port ENTRY]... [--entrypoint NAME]
+masen --inspect [--mount PATH[:MODE]]... [--port ENTRY]...
 masen --edit
-masen --import FILE.yaml.tmpl|https://URL.yaml.tmpl
+masen --import FILE.yaml.tmpl|https://URL.yaml.tmpl|FOLDER
 ```
 
 | Option | Meaning |
@@ -12,8 +13,9 @@ masen --import FILE.yaml.tmpl|https://URL.yaml.tmpl
 | `--mount PATH[:MODE]` | Add a mount for this run only; repeatable. `MODE` is `hide`, `ro` (the default), `overlay`, `rw` or `dev`. The value is split at its last colon, so `/data/a:b:ro` mounts `/data/a:b` read-only. See [mounts.md](mounts.md). |
 | `--port ENTRY` | Expose a TCP port that the program listens on in the sandbox, for this run only; repeatable. See [ports.md](ports.md). |
 | `--entrypoint NAME` | Run the entrypoint `NAME` of the profile. See [entrypoints.md](entrypoints.md). |
+| `--inspect` | Show what a run gets, without a run. Takes no program and no `--entrypoint`. See "Inspect" below. |
 | `--edit` | Edit the current folder's profile. Takes no other option. See [import-edit.md](import-edit.md). |
-| `--import SOURCE` | Create the current folder's profile from a template. Takes no other option. See [import-edit.md](import-edit.md). |
+| `--import SOURCE` | Create the current folder's profile from a template or from the profile of another folder. Takes no other option. See [import-edit.md](import-edit.md). |
 | `-h`, `--help` | Show usage, exit 0. |
 
 Parsing stops at the first argument that is not an option, so everything after `PROGRAM` goes to it unchanged: `masen ls --import x` runs `ls`. Only mounts and ports have a command-line form. The allowlist and environment variables are set only in the profile, so network and environment access is always written down. The messages for wrong usage are in [exit-codes.md](exit-codes.md).
@@ -57,3 +59,33 @@ Environment (names only):
 - `rw` mounts and sockets are highlighted. So are host addresses that are not loopback for exposed ports (marked `open to the network`), and environment names that look secret (`*TOKEN*`, `*SECRET*`, `*PASSWORD*`, `*KEY*`, `*CREDENTIAL*`).
 
 Read the summary every time.
+
+## The last line
+
+The summary ends with one line. It starts with the mode of the project mount, so that a long path cannot push the mode out of view. Then it shows the physical current folder and the profile status. If an entrypoint is selected, it shows the entrypoint name last. The line works with `NO_COLOR`.
+
+```
+Project ro  /home/you/src/myproject  profile loaded  entrypoint build
+Project rw  /home/you/src/myproject/sub  no profile, defaults apply
+```
+
+A profile applies only to the folder where you created it. In a subfolder, masen uses the profile of that folder, or the defaults.
+
+## Inspect
+
+`masen --inspect` shows what a run in this folder gets. It loads and checks the profile, resolves the mounts and prints the full summary with the last line. Then it prints the names of all entrypoints and the planned ports:
+
+```
+Entrypoints: build, test, review
+Planned port: 127.0.0.1:8080 -> sandbox 3000  profile
+No ports opened. No program started.
+```
+
+It shows no entrypoint arguments and no environment values. The ports are planned: masen did not test if the host ports are free. `--inspect` shows no menu, opens no port and starts no program. Use `masen true` to test that the sandbox starts.
+
+`--mount` and `--port` show what a run with the same options gets. Without a profile, `--inspect` shows the defaults. An error exits with 125, as in a run.
+
+| Situation | Message |
+|---|---|
+| `--inspect` and a program | `masen: --inspect takes no program` |
+| `--inspect` and `--entrypoint` | `masen: --inspect takes no --entrypoint` |
