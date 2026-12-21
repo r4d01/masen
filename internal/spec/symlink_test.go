@@ -95,7 +95,7 @@ func TestSymlinkChains(t *testing.T) {
 			[]string{"/home/u/proj/dirlink (reached through /home/u/alias/sub)"}},
 	}
 	for _, c := range cwdModes {
-		for _, via := range []string{"top level", "flag"} {
+		for _, via := range []string{"project file", "flag"} {
 			for _, rc := range refused {
 				t.Run(c.name+"/"+via+"/"+rc.name, func(t *testing.T) {
 					f := newFixture(t)
@@ -103,7 +103,7 @@ func TestSymlinkChains(t *testing.T) {
 					rc.setup(f)
 					prof := append([]MountEntry{}, c.ents...)
 					var cli []MountEntry
-					if via == "top level" {
+					if via == "project file" {
 						prof = append(prof, rc.entry)
 					} else {
 						cli = []MountEntry{rc.entry}
@@ -120,7 +120,7 @@ func TestSymlinkChains(t *testing.T) {
 				e := me("~/alias", ModeRO)
 				prof := append([]MountEntry{me("~/rwdir", ModeRW)}, c.ents...)
 				var cli []MountEntry
-				if via == "top level" {
+				if via == "project file" {
 					prof = append(prof, e)
 				} else {
 					cli = []MountEntry{e}
@@ -137,7 +137,7 @@ func TestSymlinkChains(t *testing.T) {
 				e := me("~/l1", ModeRO)
 				prof := append([]MountEntry{}, c.ents...)
 				var cli []MountEntry
-				if via == "top level" {
+				if via == "project file" {
 					prof = append(prof, e)
 				} else {
 					cli = []MountEntry{e}
