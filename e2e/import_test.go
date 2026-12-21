@@ -143,10 +143,16 @@ func TestImportStarter(t *testing.T) {
 	if err := os.MkdirAll(filepath.Join(e.Home, session), 0o700); err != nil {
 		t.Fatal(err)
 	}
+	// Each entrypoint shows its own hosts, and its own login or socket and not those of the other two.
 	hosts := map[string][]string{
 		"claude":    {"api.anthropic.com", "github.com"},
 		"vscode":    {"marketplace.visualstudio.com", "github.com"},
 		"gh-status": {"api.github.com", "github.com"},
+	}
+	own := map[string]string{
+		"claude":    ".claude/.credentials.json",
+		"vscode":    fakeSocket,
+		"gh-status": ".config/gh",
 	}
 	for name, want := range hosts {
 		d = run(t, e, "--inspect", "--entrypoint", name)
@@ -157,19 +163,6 @@ func TestImportStarter(t *testing.T) {
 			if !strings.Contains(d.Stderr, h) {
 				t.Errorf("summary of %s lacks %s: %s", name, h, d.Stderr)
 			}
-		}
-	}
-
-	// Each entrypoint shows its own login or socket and not those of the other two.
-	own := map[string]string{
-		"claude":    ".claude/.credentials.json",
-		"vscode":    fakeSocket,
-		"gh-status": ".config/gh",
-	}
-	for name := range own {
-		d = run(t, e, "--inspect", "--entrypoint", name)
-		if d.Code != 0 {
-			t.Fatalf("inspect %s: exit %d, stderr %q", name, d.Code, d.Stderr)
 		}
 		for owner, text := range own {
 			if has := strings.Contains(d.Stderr, text); has != (owner == name) {
