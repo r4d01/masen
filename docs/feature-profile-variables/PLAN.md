@@ -53,7 +53,7 @@ A profile keeps its `${masen.*}` variables, so it works in another folder after 
 - **Done when:** An import from a folder with a profile gives the same text with the header replaced, and the same prompt and outcomes as a file. A folder without a profile, a profile that fails the file checks (for example a group-writable one), and a missing path are refused with exit 125. The messages, including the new `--import needs ...` text, are quoted in the manual and tested.
 
 ### 05-inspect
-- **Status:** to do
+- **Status:** done
 - **Goal:** Add `masen --inspect` and the last summary line (G1, G4).
 - **Touches:** internal/hostrun/ (flags.go, hostrun.go, run.go), internal/summary/, e2e/, manual/usage.md, manual/entrypoints.md, manual/ports.md, README.md
 - **Depends on:** 03-prepare, 04-import-folder
