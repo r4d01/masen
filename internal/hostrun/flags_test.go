@@ -122,7 +122,7 @@ func TestParseFlagsImport(t *testing.T) {
 }
 
 func TestParseFlagsImportErrors(t *testing.T) {
-	const need = "--import needs a template file or URL"
+	const need = "--import needs a template file, a URL or a folder"
 	const only = "--import takes no other option"
 	for _, tt := range []struct {
 		args []string

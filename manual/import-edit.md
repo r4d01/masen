@@ -10,9 +10,10 @@ A profile is one file per folder, `~/.config/masen/project-<hash>.yaml`. A run o
 cd ~/src/myproject
 masen --import ./agents.yaml.tmpl
 masen --import https://raw.githubusercontent.com/r4d01/masen/main/templates/starter.yaml.tmpl
+masen --import ~/src/otherproject
 ```
 
-The source is a file whose name ends in `.yaml.tmpl`, a local path or an `https://` URL. Import creates the profile and never changes one that exists: use `--edit` for that.
+The source is a file whose name ends in `.yaml.tmpl`, a local path or an `https://` URL. The source can also be a folder that has a masen profile. Import copies that profile as it copies a template: the text stays as written, the first line is replaced, and the prompt and the outcomes are the same. The profile of the folder must pass the file checks of a run (owner, mode, links, size), or masen refuses it. Import creates the profile and never changes one that exists: use `--edit` for that.
 
 **Risk.** A template can grant mounts, hosts and variables. Read it in the editor before you save it, and prefer a template you wrote or checked over a URL.
 
@@ -41,6 +42,14 @@ masen: /home/you/.config/masen/project-0123456789abcdef0123456789abcdef.yaml alr
 masen: /home/you/.config/masen/work: the current folder overlaps the profile folder /home/you/.config/masen. Fix: run masen from a folder that doesn't contain or lie inside /home/you/.config/masen
 masen: cannot read ./missing.yaml.tmpl: open ./missing.yaml.tmpl: no such file or directory; /home/you/.config/masen/project-0123456789abcdef0123456789abcdef.yaml not created
 ```
+
+These messages are for a folder source. They end the command with exit code 125 and create nothing:
+
+```
+masen: /home/you/src/other has no masen profile; --import needs a folder that has one
+```
+
+A profile that fails the file checks gives the message of a run, for example when its mode lets the group write. A path that is not a folder or a template is refused with the "is not a profile template" message above.
 
 A variable that is not known is not an import error. The text is saved as written, and the check after the save names the profile and the line (see [Variables](profiles.md#variables)).
 

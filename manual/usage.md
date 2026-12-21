@@ -4,7 +4,7 @@
 masen [--mount PATH[:MODE]]... [--port ENTRY]... PROGRAM [ARGS...]
 masen [--mount PATH[:MODE]]... [--port ENTRY]... [--entrypoint NAME]
 masen --edit
-masen --import FILE.yaml.tmpl|https://URL.yaml.tmpl
+masen --import FILE.yaml.tmpl|https://URL.yaml.tmpl|FOLDER
 ```
 
 | Option | Meaning |
@@ -13,7 +13,7 @@ masen --import FILE.yaml.tmpl|https://URL.yaml.tmpl
 | `--port ENTRY` | Expose a TCP port that the program listens on in the sandbox, for this run only; repeatable. See [ports.md](ports.md). |
 | `--entrypoint NAME` | Run the entrypoint `NAME` of the profile. See [entrypoints.md](entrypoints.md). |
 | `--edit` | Edit the current folder's profile. Takes no other option. See [import-edit.md](import-edit.md). |
-| `--import SOURCE` | Create the current folder's profile from a template. Takes no other option. See [import-edit.md](import-edit.md). |
+| `--import SOURCE` | Create the current folder's profile from a template or from the profile of another folder. Takes no other option. See [import-edit.md](import-edit.md). |
 | `-h`, `--help` | Show usage, exit 0. |
 
 Parsing stops at the first argument that is not an option, so everything after `PROGRAM` goes to it unchanged: `masen ls --import x` runs `ls`. Only mounts and ports have a command-line form. The allowlist and environment variables are set only in the profile, so network and environment access is always written down. The messages for wrong usage are in [exit-codes.md](exit-codes.md).
