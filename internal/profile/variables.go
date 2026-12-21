@@ -120,8 +120,8 @@ func expandProfile(p *Profile, data []byte, v Variables) error {
 	return nil
 }
 
-// followAlias follows alias nodes to the node that holds the content. A nil node
-// stays nil.
+// followAlias follows alias nodes to the node that holds the content. A nil
+// node stays nil.
 func followAlias(n *yaml.Node) *yaml.Node {
 	for n != nil && n.Kind == yaml.AliasNode {
 		n = n.Alias
@@ -129,9 +129,9 @@ func followAlias(n *yaml.Node) *yaml.Node {
 	return n
 }
 
-// child returns the i-th child of n, after it follows aliases for n and the child. When
-// there is no such child, it returns the nearest node that exists, so that its
-// line can be used. A nil n gives an empty node, which has line 0.
+// child returns the i-th child of n. It follows the aliases of n and of the
+// child. When there is no such child, it returns the nearest node that exists,
+// so that its line can be used. A nil n gives an empty node, which has line 0.
 func child(n *yaml.Node, i int) *yaml.Node {
 	n = followAlias(n)
 	if n == nil {
