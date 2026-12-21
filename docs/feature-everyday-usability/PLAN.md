@@ -18,7 +18,7 @@ Daily work has small obstacles. A narrow menu can show two names that look the s
 
 ## Out of scope
 - New options or profile fields.
-- Whether a save message points to `masen --inspect` (stays in `docs/IDEAS.md` until the user decides).
+- A save message does not point to `masen --inspect` (the user decided).
 
 ## Tasks
 
@@ -48,8 +48,8 @@ Daily work has small obstacles. A narrow menu can show two names that look the s
 
 ### 04-import-inspect
 - **Status:** to do
-- **Goal:** Give a message that also names folders when an `--import` path does not exist. Show each planned port only one time in `--inspect`.
+- **Goal:** Give a message that also names folders when an `--import` path does not exist. In `--inspect`, keep the "Ports:" section of the summary and remove the separate "Planned port:" lines.
 - **Touches:** internal/source/, internal/hostrun/import.go, internal/hostrun/import_integration_test.go, internal/hostrun/hostrun_test.go, internal/summary/, e2e/inspect_test.go, manual/import-edit.md, manual/usage.md, manual/ports.md
 - **Depends on:** 03-usage-hints
 - **Architecture:** Components (source, summary, hostrun)
-- **Done when:** `masen --import ~/src/no-such-folder` gives a message that names both a template and a folder as possible sources, and a test checks the manual quote. In `--inspect`, each port shows one time, and the output still says that no port is open. The G4 checks in `e2e/inspect_test.go` pass.
+- **Done when:** `masen --import ~/src/no-such-folder` gives a message that names both a template and a folder as possible sources, and a test checks the manual quote. `--inspect` shows each port only in the "Ports:" section and prints no "Planned port:" or "Planned ports:" line. The last line is still "No ports opened. No program started." The G4 checks in `e2e/inspect_test.go` pass.
