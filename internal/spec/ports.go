@@ -129,28 +129,25 @@ func checkSandboxPort(entry string, port uint16) error {
 	return nil
 }
 
-// parsePorts parses the profile's entries, then the command line's, and
-// refuses two entries with the same host port.
-func parsePorts(profile, cli []string) ([]Port, error) {
-	var out []Port
+// appendPorts parses entries and adds them to out, which holds the ports
+// parsed before. It refuses an entry with the host port of an earlier one.
+func appendPorts(out []Port, entries []string, origin Origin) ([]Port, error) {
 	first := map[uint16]Port{}
-	for _, src := range []struct {
-		entries []string
-		origin  Origin
-	}{{profile, OriginProfile}, {cli, OriginCLI}} {
-		for _, e := range src.entries {
-			p, err := ParsePort(e)
-			if err != nil {
-				return nil, err
-			}
-			p.Origin = src.origin
-			if prev, dup := first[p.HostPort]; dup {
-				return nil, fmt.Errorf("port %q (%s) and %q (%s) both use host port %d; remove one or choose another host port",
-					prev.Entry, prev.Origin, p.Entry, p.Origin, p.HostPort)
-			}
-			first[p.HostPort] = p
-			out = append(out, p)
+	for _, p := range out {
+		first[p.HostPort] = p
+	}
+	for _, e := range entries {
+		p, err := ParsePort(e)
+		if err != nil {
+			return nil, err
 		}
+		p.Origin = origin
+		if prev, dup := first[p.HostPort]; dup {
+			return nil, fmt.Errorf("port %q (%s) and %q (%s) both use host port %d; remove one or choose another host port",
+				prev.Entry, prev.Origin, p.Entry, p.Origin, p.HostPort)
+		}
+		first[p.HostPort] = p
+		out = append(out, p)
 	}
 	return out, nil
 }

@@ -21,7 +21,7 @@ func TestParse(t *testing.T) {
 		"bad env":       "env: ['A-B']\n",
 	}
 	for name, c := range bad {
-		if _, err := Parse([]byte(c), Variables{}); err == nil {
+		if err := parseAndPrepare(c, Variables{}); err == nil {
 			t.Errorf("%s: accepted", name)
 		}
 	}

@@ -10,14 +10,17 @@ import (
 )
 
 // accepted reports whether a profile text passes both profile.Parse and
-// spec.Check. A value is refused if either one refuses it.
+// spec.Prepare. A value is refused if either one refuses it.
 func accepted(t *testing.T, text string) bool {
 	t.Helper()
 	p, err := profile.Parse([]byte(text), profile.Variables{})
 	if err != nil {
 		return false
 	}
-	return spec.Check(p.Ports, p.Allow, p.Env, "/home/u") == nil
+	return func() bool {
+		_, err := spec.Prepare(p.Mounts, p.Ports, p.Allow, p.Env, "/home/u", "/home/u/proj")
+		return err == nil
+	}()
 }
 
 func yamlQuote(s string) string { return "'" + strings.ReplaceAll(s, "'", "''") + "'" }

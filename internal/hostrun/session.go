@@ -214,7 +214,8 @@ func (s *session) checkText(data []byte) error {
 	if err != nil {
 		return err
 	}
-	return checkProfile(p, s.cfg.Home, s.cfg.Cwd)
+	_, err = prepareProfile(p, s.cfg.Home, s.cfg.Cwd)
+	return err
 }
 
 // editEnv holds what edit takes from the process, so tests can replace it.

@@ -3,10 +3,8 @@
 // only reads the host file system (Lstat, Readlink, EvalSymlinks, Glob) and
 // imports nothing but the standard library.
 //
-// Build takes one Input struct that groups the profile data, the --mount
-// entries, the current folder and the environment. Input declares its own
-// plain value types, so spec does not import internal/profile; hostrun maps
-// the profile's data into Input.
+// Prepare checks the profile values once and keeps the parsed result. Build
+// takes that result, the --mount and --port entries and the environment.
 //
 // The private /tmp and /run, the minimal /dev and the new /proc are fixed
 // parts of the sandbox and do not appear in Spec.Mounts. The default home
@@ -75,13 +73,9 @@ type MountEntry struct {
 
 // Input is everything Build needs.
 type Input struct {
-	Profile  []MountEntry // mounts from the profile, in file order
+	Profile  Prepared     // the profile values, from Prepare
 	CLI      []MountEntry // --mount entries
-	Ports    []string     // profile ports entries
 	CLIPorts []string     // --port entries
-	Allow    []string     // profile allow entries
-	EnvKeys  []string     // profile env names
-	Cwd      string       // absolute, physical current folder
 	Env      []string     // host environment, KEY=VALUE
 	Masen    string       // path of the masen executable on the host
 

@@ -4,6 +4,7 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"errors"
+	"github.com/r4d01/masen/internal/spec"
 	"golang.org/x/sys/unix"
 	"net"
 	"os"
@@ -318,21 +319,6 @@ func TestDecodeErrors(t *testing.T) {
 		"mounts a list":   "mounts: [a]\n",
 		"empty path":      "mounts:\n  \"\": ro\n",
 		"non-string key":  "mounts:\n  1: ro\n",
-		"bad allow":       "allow: ['a b']\n",
-		"allow empty":     "allow: ['']\n",
-		"allow port 0":    "allow: ['a.com:0']\n",
-		"allow port big":  "allow: ['a.com:65536']\n",
-		"allow no port":   "allow: ['a.com:']\n",
-		"allow slash":     "allow: ['a.com/x']\n",
-		"allow url":       "allow: ['https://a.com']\n",
-		"allow bracket":   "allow: ['[a.com]:80']\n",
-		"allow v4 in []":  "allow: ['[1.2.3.4]']\n",
-		"allow wildcard":  "allow: ['*.a.com']\n",
-		"allow zone":      "allow: ['fe80::1%eth0']\n",
-		"env bad":         "env: ['A-B']\n",
-		"env digit":       "env: ['1A']\n",
-		"env empty":       "env: ['']\n",
-		"env equals":      "env: ['A=b']\n",
 		"not a mapping":   "- a\n",
 		"syntax":          "allow: [\n",
 	}
@@ -343,6 +329,42 @@ func TestDecodeErrors(t *testing.T) {
 			t.Errorf("%s: accepted", name)
 		} else if !strings.Contains(err.Error(), filepath.Join(dir, FileName("/x"))) {
 			t.Errorf("%s: error lacks path: %v", name, err)
+		}
+	}
+}
+
+// parseAndPrepare decodes text with Parse and runs spec.Prepare on the result.
+func parseAndPrepare(text string, vars Variables) error {
+	p, err := Parse([]byte(text), vars)
+	if err != nil {
+		return err
+	}
+	_, err = spec.Prepare(p.Mounts, p.Ports, p.Allow, p.Env, "/home/u", "/home/u/proj")
+	return err
+}
+
+// The allow and env values are checked by spec.Prepare, not by Load.
+func TestValueErrors(t *testing.T) {
+	cases := map[string]string{
+		"bad allow":      "allow: ['a b']\n",
+		"allow empty":    "allow: ['']\n",
+		"allow port 0":   "allow: ['a.com:0']\n",
+		"allow port big": "allow: ['a.com:65536']\n",
+		"allow no port":  "allow: ['a.com:']\n",
+		"allow slash":    "allow: ['a.com/x']\n",
+		"allow url":      "allow: ['https://a.com']\n",
+		"allow bracket":  "allow: ['[a.com]:80']\n",
+		"allow v4 in []": "allow: ['[1.2.3.4]']\n",
+		"allow wildcard": "allow: ['*.a.com']\n",
+		"allow zone":     "allow: ['fe80::1%eth0']\n",
+		"env bad":        "env: ['A-B']\n",
+		"env digit":      "env: ['1A']\n",
+		"env empty":      "env: ['']\n",
+		"env equals":     "env: ['A=b']\n",
+	}
+	for name, c := range cases {
+		if err := parseAndPrepare(c, Variables{}); err == nil {
+			t.Errorf("%s: accepted", name)
 		}
 	}
 }
@@ -378,8 +400,7 @@ func TestAllowValid(t *testing.T) {
 }
 
 func allowErr(a string) error {
-	_, err := Parse([]byte("allow: ['"+a+"']\n"), Variables{})
-	return err
+	return parseAndPrepare("allow: ['"+a+"']\n", Variables{})
 }
 
 func TestAllowBareIPv6(t *testing.T) {
@@ -389,12 +410,6 @@ func TestAllowBareIPv6(t *testing.T) {
 			t.Errorf("%q: want a brackets error, got %v", a, err)
 		}
 	}
-	home, dir := setup(t)
-	write(t, filepath.Join(dir, FileName("/x")), "allow: ['::1']\n", 0o600)
-	_, err := Load(home, "/x", Host{})
-	if err == nil || !strings.Contains(err.Error(), filepath.Join(dir, FileName("/x"))) || !strings.Contains(err.Error(), "brackets") {
-		t.Errorf("Load: want an error naming the path and brackets, got %v", err)
-	}
 }
 
 func TestAllowZone(t *testing.T) {
@@ -403,12 +418,6 @@ func TestAllowZone(t *testing.T) {
 		if err == nil || !strings.Contains(err.Error(), "zones") {
 			t.Errorf("%q: want a zones error, got %v", a, err)
 		}
-	}
-	home, dir := setup(t)
-	write(t, filepath.Join(dir, FileName("/x")), "allow: ['[fe80::1%eth0]']\n", 0o600)
-	_, err := Load(home, "/x", Host{})
-	if err == nil || !strings.Contains(err.Error(), filepath.Join(dir, FileName("/x"))) || !strings.Contains(err.Error(), "zones") {
-		t.Errorf("Load: want an error naming the path and zones, got %v", err)
 	}
 }
 

@@ -37,7 +37,7 @@ A profile keeps its `${masen.*}` variables, so it works in another folder after 
 - **Done when:** After an import, the saved profile keeps the variables as written. A run in another folder (UID 1234, `WAYLAND_DISPLAY=wayland-1`) gets that folder's paths and `/run/user/1234/wayland-1`. A folder path with `#`, `:` or `"` works. A variable in a comment, `allow` or `env` stays literal. An unknown variable in a mount path gives the profile path, the line and exit 125, on save and on run. A source whose first line is already a header gets exactly one header. The manual states that copied literal paths stay as written and that the Claude session folder may not exist yet in the new folder.
 
 ### 03-prepare
-- **Status:** to do
+- **Status:** done
 - **Goal:** One preparation step in `spec` checks the profile's values once and keeps the parsed result. Save, run and `--inspect` use it. A run merges `--mount` and `--port` into it (E2). Rewrite the comments of `checkProfile` and `profile.Profile` (F2).
 - **Touches:** internal/spec/, internal/profile/profile.go, internal/hostrun/hostrun.go, internal/hostrun/checks.go, internal/hostrun/session.go, tests next to them
 - **Depends on:** 02-variables
