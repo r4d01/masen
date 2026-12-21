@@ -5,9 +5,8 @@
 // pseudo-terminal and hands out its slave side in place of every terminal
 // descriptor. Non-terminal descriptors pass through unchanged.
 //
-// Signal handling belongs to the caller (hostrun). It must call Restore on
-// every exit path: with defer (also on panic) and from its handler for fatal
-// signals. Restore is idempotent and safe to call from any goroutine.
+// The caller handles signals. It must defer Stop after Start succeeds. Stop
+// restores the terminal.
 package term
 
 import (

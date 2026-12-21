@@ -27,7 +27,7 @@ The review of `89f9bac` found that a failed save can discard the user's only com
 - **Done when:** `writeTemp` under a 256-byte `RLIMIT_FSIZE` (child process) leaves an empty folder. For `--edit` and `--import`, a save error gives exit 125 with `not saved, your text is in <path>`, and the file at that path holds the whole draft. A text over 1 MiB skips the prompt and keeps the draft. The unchanged-edit, declined-import, empty-text and interrupted-edit cases still work. `manual/import-edit.md` no longer says "never lost" and gives the recovery text and the message, and a test checks it.
 
 ### 02-menu-signal
-- **Status:** to do
+- **Status:** done
 - **Goal:** After a menu signal, wait a bounded time (B). Make the `runKeys` test writers stop at cleanup and add `parseKey` cases (F3). Fix the comment in `internal/term` (F2).
 - **Touches:** internal/hostrun/hostrun.go, e2e/entrypoint_test.go, internal/menu/menu_test.go, internal/term/relay.go, manual/entrypoints.md, manual/exit-codes.md
 - **Depends on:** 04-mount-hint
