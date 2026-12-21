@@ -18,10 +18,7 @@ The source is a file whose name ends in `.yaml.tmpl`, a local path or an `https:
 
 - **Only templates.** The name must end in `.yaml.tmpl`, so a saved profile is never imported by mistake. A source with `://` must be an `https://` URL: `http://` and every other scheme are refused, and so is a redirect to anything but `https://`. A download is limited to 1 MiB and 30 seconds, and masen honours `HTTPS_PROXY` and `NO_PROXY`. A local file is limited to 1 MiB too.
 - **Refused as a run is refused.** The folders and files a run refuses are refused here, with the same messages and exit code 125, before anything is read. Nothing is read and no editor starts when the profile already exists, whatever it holds.
-- **Four variables.** `${masen.WorkingDirectory}` becomes the current folder's physical path and `${masen.ClaudeCodeEscapedWorkingDirectoryPath}` the name Claude Code gives that folder under `~/.claude/projects/` (the path with every character other than an ASCII letter or digit replaced by `-`). `${masen.UserID}` becomes your numeric user id. `${masen.WaylandDisplay}` becomes `$WAYLAND_DISPLAY`, or `wayland-0` when that is unset or empty; it is a socket name, as in `/run/user/${masen.UserID}/${masen.WaylandDisplay}`. Any other `${masen.` name is an error with the line number. A folder whose path contains a control character, or a character YAML can read differently (`"`, `'`, `\`, `#`, `:`, `,`, `[`, `]`, `{` or `}`), refuses `${masen.WorkingDirectory}`; the Claude name works in every folder. `${masen.WaylandDisplay}` is refused when `$WAYLAND_DISPLAY` contains a `/`, is `.` or `..`, or contains a control character or one of those characters.
-- **The first line.** The text starts with `# masen profile for <folder>`. Nothing else in the template changes.
-
-Variables are expanded everywhere in the text, comments included, and there is no escape: a comment that mentions `${masen.` must name a known variable.
+- **The text is copied as it is.** Import expands no variable. The saved profile keeps `${masen.*}` as written, so it still works after you copy it to another folder. The first line is `# masen profile for <folder>`. If the template already starts with a line that begins with `# masen profile for `, that line is replaced: the profile has the line once. Nothing else in the template changes.
 
 You edit the text before anything is saved. If you leave it as it was, masen asks:
 
@@ -43,9 +40,9 @@ masen: x.yaml is not a profile template: --import takes a .yaml.tmpl file
 masen: /home/you/.config/masen/project-0123456789abcdef0123456789abcdef.yaml already exists; edit it with masen --edit, or remove it to import again
 masen: /home/you/.config/masen/work: the current folder overlaps the profile folder /home/you/.config/masen. Fix: run masen from a folder that doesn't contain or lie inside /home/you/.config/masen
 masen: cannot read ./missing.yaml.tmpl: open ./missing.yaml.tmpl: no such file or directory; /home/you/.config/masen/project-0123456789abcdef0123456789abcdef.yaml not created
-masen: ./agents.yaml.tmpl: line 12: unknown variable ${masen.Foo}; known: ${masen.WorkingDirectory}, ${masen.ClaudeCodeEscapedWorkingDirectoryPath}, ${masen.UserID}, ${masen.WaylandDisplay}
-masen: ./vscode.yaml.tmpl: line 4: cannot expand ${masen.WaylandDisplay}: WAYLAND_DISPLAY is "/x/y", not a socket name; write the socket path into the template instead
 ```
+
+A variable that is not known is not an import error. The text is saved as written, and the check after the save names the profile and the line (see [Variables](profiles.md#variables)).
 
 Until the text is ready, Ctrl-C ends masen at once, because nothing exists yet that needs cleaning up. After that, signals are handled as for `--edit`.
 

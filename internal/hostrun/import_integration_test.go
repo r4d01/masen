@@ -34,10 +34,9 @@ func newImportFixture(t *testing.T, template string) *editFixture {
 	return f
 }
 
-// importedText is what the editor sees for importTemplate.
+// importedText is what the editor sees for importTemplate: the variables stay.
 func (f *editFixture) importedText() string {
-	claude := strings.NewReplacer("/", "-", ".", "-").Replace(f.proj)
-	return "# masen profile for " + f.proj + "\nmounts:\n  " + f.proj + ": rw\n  ~/.claude/projects/" + claude + ": rw\nallow:\n  - example.com\n"
+	return "# masen profile for " + f.proj + "\n" + importTemplate
 }
 
 func (f *editFixture) wantNoProfile() {
@@ -234,32 +233,35 @@ func TestImportCannotReadSource(t *testing.T) {
 	}
 }
 
-func TestImportTemplateErrors(t *testing.T) {
-	f := newImportFixture(t, "allow:\n  - a\n  - ${masen.Foo}\n")
+// An unknown variable is not an import error: the text is saved as written and
+// the check names the profile, the line and the variable.
+func TestImportUnknownVariableIsSaved(t *testing.T) {
+	f := newImportFixture(t, "mounts:\n  a: ro\n  ${masen.Foo}: ro\n")
 	f.use(f.editor(`:`))
-	code, msg := f.simple("")
+	code, msg := f.simple("y\n")
 	wantCode(t, code, 125, msg)
-	wantIn(t, msg, "masen: "+f.importSrc+": line 3: unknown variable ${masen.Foo}; known: ")
-	if len(f.calls()) != 0 || f.stopCalls != 0 {
-		t.Errorf("editor %q, stop %d", f.calls(), f.stopCalls)
+	wantIn(t, msg, "masen: "+f.profilePath+": line 4: unknown variable ${masen.Foo}. Use one of: ", "; saved\n")
+	if got, _ := f.profileText(); got != "# masen profile for "+f.proj+"\nmounts:\n  a: ro\n  ${masen.Foo}: ro\n" {
+		t.Errorf("profile = %q", got)
 	}
-	f.wantNoProfile()
+}
 
-	// A folder with '#' cannot be expanded into a plain value.
-	f = newImportFixture(t, "mounts:\n  ${masen.WorkingDirectory}: rw\n")
-	hash := filepath.Join(f.home, "a#b")
-	if err := os.Mkdir(hash, 0o700); err != nil {
+// A folder with '#', ':' or a quote keeps working: the saved text holds the
+// variable, and the check expands it after the YAML decode.
+func TestImportFolderWithYAMLCharacters(t *testing.T) {
+	f := newImportFixture(t, "mounts:\n  ${masen.WorkingDirectory}: rw\n")
+	dir := filepath.Join(f.home, `a#b:c"d`)
+	if err := os.Mkdir(dir, 0o700); err != nil {
 		t.Fatal(err)
 	}
-	f.proj = hash
+	f.proj = dir
+	f.profilePath = filepath.Join(f.home, ".config", "masen", profile.FileName(dir))
 	f.use(f.editor(`:`))
-	code, msg = f.simple("")
-	wantCode(t, code, 125, msg)
-	wantIn(t, msg, "line 2: cannot expand ${masen.WorkingDirectory}")
-	if len(f.calls()) != 0 {
-		t.Error("editor started")
+	code, msg := f.simple("y\n")
+	wantCode(t, code, 0, msg)
+	if got, _ := f.profileText(); got != "# masen profile for "+dir+"\nmounts:\n  ${masen.WorkingDirectory}: rw\n" {
+		t.Errorf("profile = %q", got)
 	}
-	f.wantNoProfile()
 }
 
 func TestImportFromURL(t *testing.T) {

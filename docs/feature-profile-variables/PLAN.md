@@ -29,7 +29,7 @@ A profile keeps its `${masen.*}` variables, so it works in another folder after 
 - **Done when:** `profile.Mount`, `specMounts` and `TestSpecMounts` no longer exist. The starter, minimal and manual examples pass `spec.ResolveMounts` for a project folder. `mounts: {x: ro, ./x: rw}` and `mounts: {/proc: ro}` are refused. All tests pass.
 
 ### 02-variables
-- **Status:** to do
+- **Status:** done
 - **Goal:** Expand variables on every load, only in mount paths and entrypoint commands, with line numbers. `--import` copies the text without expansion and replaces the header.
 - **Touches:** internal/profile/ (import.go, load.go, profile.go, entrypoints.go, tests), internal/hostrun/import.go, internal/hostrun/session.go, manual/import-edit.md, manual/profiles.md, manual/recipes.md, README.md
 - **Depends on:** 01-mount-entry

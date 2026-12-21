@@ -89,6 +89,18 @@ func endBySignal(sig os.Signal) {
 	time.Sleep(time.Second) // the signal is on its way
 }
 
+// hostFor returns what the profile variables take from the host.
+func hostFor(getenv func(string) string) profile.Host {
+	return profile.Host{UserID: os.Getuid(), WaylandDisplay: getenv("WAYLAND_DISPLAY")}
+}
+
+// hostVariables returns the values of the profile variables for the project
+// folder cwd.
+func hostVariables(cwd string, getenv func(string) string) profile.Variables {
+	h := hostFor(getenv)
+	return profile.Variables{WorkingDir: cwd, UserID: h.UserID, WaylandDisplay: h.WaylandDisplay}
+}
+
 // failf prints a masen error line and returns the exit code 125. Callers
 // escape the values that come from the profile, the file system or errors.
 func failf(w io.Writer, format string, a ...any) int {
@@ -131,7 +143,7 @@ func main(args []string, d deps) int {
 	case opts.importSrc != "":
 		return d.importProfile(cfg, opts.importSrc)
 	}
-	res, err := profile.Load(home, cwd)
+	res, err := profile.Load(home, cwd, hostFor(d.getenv))
 	if err != nil {
 		return fail(err)
 	}

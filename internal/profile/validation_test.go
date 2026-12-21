@@ -13,7 +13,7 @@ import (
 // spec.Check. A value is refused if either one refuses it.
 func accepted(t *testing.T, text string) bool {
 	t.Helper()
-	p, err := profile.Parse([]byte(text))
+	p, err := profile.Parse([]byte(text), profile.Variables{})
 	if err != nil {
 		return false
 	}
@@ -139,7 +139,7 @@ func TestBaselineEmptyMounts(t *testing.T) {
 			if !accepted(t, text) {
 				t.Errorf("an empty mode must mean ro and be accepted")
 			}
-			p, err := profile.Parse([]byte(text))
+			p, err := profile.Parse([]byte(text), profile.Variables{})
 			if err != nil {
 				t.Fatal(err)
 			}

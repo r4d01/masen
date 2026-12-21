@@ -51,7 +51,7 @@ func TestManualYAMLExamplesParse(t *testing.T) {
 		}
 		for i, example := range yamlExamples(string(data)) {
 			t.Run(filepath.Base(page)+"/"+strconv.Itoa(i+1), func(t *testing.T) {
-				text, err := ImportText([]byte(example), "/home/you/src/myproject", ImportHost{UserID: 1000})
+				text, err := ImportText([]byte(example), "/home/you/src/myproject")
 				if err != nil {
 					t.Fatalf("import: %v\n%s", err, example)
 				}
