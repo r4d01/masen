@@ -23,8 +23,8 @@ type Result struct {
 }
 
 // Load finds, checks and decodes the profile of physicalCwd (see PhysicalCwd).
-// A missing profile returns the empty profile with Found false and the
-// expected path.
+// If the profile is missing, Load returns the empty profile with Found false and
+// the expected path.
 func Load(home, physicalCwd string, host Host) (Result, error) {
 	return load(home, physicalCwd, os.Geteuid(), host)
 }
@@ -50,8 +50,9 @@ func load(home, physicalCwd string, uid int, host Host) (Result, error) {
 	return res, nil
 }
 
-// checked is what readChecked returns: the bytes of the profile, whether it
-// exists, and the device and inode of the descriptor that was read.
+// checked is what readChecked returns: the bytes of the profile, a flag that
+// shows if the profile exists, and the device and inode of the descriptor that
+// readChecked read.
 type checked struct {
 	data     []byte
 	exists   bool
@@ -60,20 +61,22 @@ type checked struct {
 }
 
 // readChecked is the only function that opens a profile. Load, ReadForEdit and
-// Save use it instead of opening profiles themselves. In order it:
+// Save use it. They do not open profiles themselves. In order, it:
 //
 //  1. checks the folders up to $HOME;
-//  2. Lstats the path: missing returns exists false; a symlink is refused; any
-//     other type than a regular file (FIFO, socket, device, folder) is refused
-//     without being opened, because opening a FIFO without a writer blocks;
-//  3. opens it with O_NOFOLLOW|O_NONBLOCK|O_NOCTTY|O_CLOEXEC, so a path swapped
-//     for a FIFO or symlink after the Lstat cannot block or be followed;
-//  4. fstats the descriptor, which must be a regular file with the Lstat's
-//     device and inode, otherwise the profile "changed while being checked";
+//  2. runs Lstat on the path. A missing file gives exists false. A symlink is
+//     refused. Any other type than a regular file (FIFO, socket, device,
+//     folder) is refused and not opened, because a FIFO with no writer blocks
+//     on open;
+//  3. opens the path with O_NOFOLLOW|O_NONBLOCK|O_NOCTTY|O_CLOEXEC, so that a
+//     path changed to a FIFO or symlink after Lstat cannot block or be
+//     followed;
+//  4. runs fstat on the descriptor. It must be a regular file with the device
+//     and inode from Lstat, or the profile "changed while being checked";
 //  5. applies the hardlink, owner and mode checks to the fstat result;
-//  6. clears O_NONBLOCK and reads through the 1 MiB limit.
+//  6. clears O_NONBLOCK and reads the file through the 1 MiB limit.
 //
-// A missing file is not an error: the caller decides what that means.
+// A missing file is not an error. The caller decides what it means.
 func readChecked(home, path string, uid int) (checked, error) {
 	if err := checkFolders(home, uid); err != nil {
 		return checked{}, err
@@ -136,8 +139,8 @@ var (
 	errTooLargeFix     = "shorten the profile to 1 MiB or less"
 )
 
-// CheckSize returns the error for a text over the size limit of a profile, or
-// nil.
+// CheckSize returns the error for a text that is over the size limit of a
+// profile, or nil.
 func CheckSize(data []byte) error {
 	if len(data) > maxSize {
 		return fmt.Errorf("%s. Fix: %s", errTooLargeProblem, errTooLargeFix)
@@ -146,7 +149,7 @@ func CheckSize(data []byte) error {
 }
 
 // Host is what the variables take from the host: the numeric user id and
-// WAYLAND_DISPLAY, empty when unset.
+// WAYLAND_DISPLAY (empty when not set).
 type Host struct {
 	UserID         int
 	WaylandDisplay string
@@ -156,9 +159,10 @@ func (h Host) variables(physicalCwd string) Variables {
 	return Variables{WorkingDir: physicalCwd, UserID: h.UserID, WaylandDisplay: h.WaylandDisplay}
 }
 
-// Parse applies the size limit, strict decoding, the expansion of the
-// variables and validation to the text of a profile. Load calls it after
-// reading; hostrun calls it for edited text. Its errors don't name the file.
+// Parse applies the size limit, the strict decoding, the expansion of the
+// variables and the validation to the text of a profile. Load calls it after it
+// reads the file. hostrun calls it for edited text. Its errors do not name the
+// file.
 func Parse(data []byte, vars Variables) (Profile, error) {
 	if err := CheckSize(data); err != nil {
 		return Profile{}, err
@@ -204,9 +208,9 @@ func checkFile(st *unix.Stat_t, path string, uid int) error {
 	return nil
 }
 
-// checkFolders checks ~/.config/masen, ~/.config and $HOME. Missing folders are
-// skipped. Symlinked folders are followed and the target is checked; the
-// overlap check catches symlinks that lead into writable places.
+// checkFolders checks ~/.config/masen, ~/.config and $HOME. It skips missing
+// folders. It follows symlinked folders and checks the target. The overlap check
+// finds symlinks that lead into writable places.
 func checkFolders(home string, uid int) error {
 	dir, err := Dir(home)
 	if err != nil {

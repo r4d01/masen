@@ -29,7 +29,7 @@ func TestMinimalTemplateImports(t *testing.T) {
 	}
 }
 
-// The README shows the minimal template verbatim.
+// The README shows the minimal template word for word.
 func TestReadmeShowsMinimalTemplate(t *testing.T) {
 	tmpl, err := os.ReadFile(filepath.FromSlash(minimalPath))
 	if err != nil {

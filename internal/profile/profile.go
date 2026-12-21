@@ -1,9 +1,9 @@
-// Package profile locates, checks and strictly decodes masen profiles, and
-// checks that the profile folder isn't writable from the sandbox.
+// Package profile locates, checks and strictly decodes masen profiles. It also
+// checks that the sandbox cannot write to the profile folder.
 //
 // It imports package spec for the value rules, go.yaml.in/yaml/v3,
-// golang.org/x/sys/unix and the standard library. Its types are plain values,
-// so package spec doesn't need to import it.
+// golang.org/x/sys/unix and the standard library. Its types are plain values, so
+// package spec does not need to import it.
 package profile
 
 import (
@@ -17,8 +17,8 @@ import (
 // Mounts keeps the order of the file. After validation, no mode is empty.
 type Mounts []spec.MountEntry
 
-// Profile holds the decoded YAML. The checks of the allow entries, ports and
-// env names run later, in spec.Prepare.
+// Profile holds the decoded YAML. The later spec.Prepare call checks the allow
+// entries, the ports and the env names.
 type Profile struct {
 	Mounts      Mounts      `yaml:"mounts"`
 	Ports       []string    `yaml:"ports"`
@@ -27,8 +27,8 @@ type Profile struct {
 	Entrypoints Entrypoints `yaml:"entrypoints"`
 }
 
-// UnmarshalYAML decodes the mounts mapping through its node, so the file order
-// is kept and duplicate keys are rejected.
+// UnmarshalYAML decodes the mounts mapping through its node. This keeps the
+// order of the file and rejects duplicate keys.
 func (m *Mounts) UnmarshalYAML(n *yaml.Node) error {
 	if n.Kind == yaml.ScalarNode && n.Tag == "!!null" {
 		return nil
@@ -60,8 +60,7 @@ func (m *Mounts) UnmarshalYAML(n *yaml.Node) error {
 	return nil
 }
 
-// validate checks every mount path and mode, and normalises empty modes to
-// "ro".
+// validate checks each mount path and mode, and changes an empty mode to "ro".
 func (p *Profile) validate() error {
 	for i, m := range p.Mounts {
 		if m.Path == "" || strings.ContainsRune(m.Path, 0) {

@@ -14,7 +14,7 @@ import (
 	"time"
 )
 
-// setup returns a home with a 0755 ~/.config/masen folder.
+// setup returns a home folder with a 0755 ~/.config/masen folder.
 func setup(t *testing.T) (home, dir string) {
 	t.Helper()
 	home = t.TempDir()
@@ -88,7 +88,7 @@ func TestLoadMissing(t *testing.T) {
 	if r.Path != filepath.Join(dir, FileName("/work/proj")) {
 		t.Errorf("path %q", r.Path)
 	}
-	// Also with no profile folder at all.
+	// Also test with no profile folder.
 	home2 := t.TempDir()
 	os.Chmod(home2, 0o755)
 	if r, err := Load(home2, "/x", Host{}); err != nil || r.Found {
@@ -167,7 +167,7 @@ func TestFileChecks(t *testing.T) {
 	wantRefusal(t, err, p, "symlink", "replace the symlink with a regular file")
 	os.Remove(p)
 
-	// Dangling symlink is refused too, not treated as missing.
+	// A dangling symlink is also refused, and is not treated as missing.
 	os.Symlink(filepath.Join(home, "gone.yaml"), p)
 	_, err = Load(home, "/x", Host{})
 	wantRefusal(t, err, "symlink")
@@ -199,7 +199,7 @@ func TestFileChecks(t *testing.T) {
 		}
 	}
 
-	// Owner, through the injectable uid.
+	// Owner, through the uid that tests can replace.
 	var st unix.Stat_t
 	if err := unix.Stat(p, &st); err != nil {
 		t.Fatal(err)
@@ -207,8 +207,8 @@ func TestFileChecks(t *testing.T) {
 	wantRefusal(t, checkFile(&st, p, os.Geteuid()+1), "chown $USER", p)
 }
 
-// TestSpecialFilesNotOpened checks that a FIFO (with no writer), a socket and a
-// folder at the profile path are refused without hanging.
+// TestSpecialFilesNotOpened checks that Load refuses a FIFO (with no writer), a
+// socket and a folder at the profile path, and does not hang.
 func TestSpecialFilesNotOpened(t *testing.T) {
 	mk := map[string]func(t *testing.T, p string){
 		"fifo": func(t *testing.T, p string) {
@@ -217,7 +217,7 @@ func TestSpecialFilesNotOpened(t *testing.T) {
 			}
 		},
 		"socket": func(t *testing.T, p string) {
-			// sun_path is short: bind through a relative path in the folder.
+			// sun_path is short, so bind through a relative path in the folder.
 			wd, _ := os.Getwd()
 			defer os.Chdir(wd)
 			if err := os.Chdir(filepath.Dir(p)); err != nil {
@@ -295,7 +295,7 @@ func TestFolderChecks(t *testing.T) {
 	if _, err := Load(home, "/x", Host{}); err != nil {
 		t.Error(err)
 	}
-	// Only up to $HOME: a bad parent of home is ignored.
+	// Only the folders up to $HOME are checked. A bad parent of home is ignored.
 	parent := filepath.Dir(home)
 	if st, err := os.Stat(parent); err == nil && st.Mode().Perm()&0o022 != 0 {
 		if _, err := Load(home, "/x", Host{}); err != nil {
@@ -343,7 +343,7 @@ func parseAndPrepare(text string, vars Variables) error {
 	return err
 }
 
-// The allow and env values are checked by spec.Prepare, not by Load.
+// spec.Prepare checks the allow and env values. Load does not check them.
 func TestValueErrors(t *testing.T) {
 	cases := map[string]string{
 		"bad allow":      "allow: ['a b']\n",
@@ -430,7 +430,7 @@ func TestOverlap(t *testing.T) {
 	if err := CheckOverlap(home, other, rw); err != nil {
 		t.Fatal(err)
 	}
-	// Sibling with a common name prefix is no overlap.
+	// A sibling with a common name prefix is not an overlap.
 	sib := filepath.Join(home, ".config", "masen2")
 	os.Mkdir(sib, 0o755)
 	if err := CheckOverlap(home, sib, []string{sib}); err != nil {
@@ -480,7 +480,7 @@ func TestOverlapSymlinks(t *testing.T) {
 	os.MkdirAll(home, 0o755)
 	os.MkdirAll(filepath.Join(proj, "cfg", "masen"), 0o755)
 
-	// ~/.config symlinked into the project.
+	// ~/.config is a symlink into the project.
 	os.Symlink(filepath.Join(proj, "cfg"), filepath.Join(home, ".config"))
 	err := CheckOverlap(home, proj, nil)
 	wantRefusal(t, err, "overlaps")
@@ -491,7 +491,7 @@ func TestOverlapSymlinks(t *testing.T) {
 	}
 	os.Remove(filepath.Join(home, ".config"))
 
-	// ~/.config/masen symlinked into the project (target missing).
+	// ~/.config/masen is a symlink into the project (the target is missing).
 	os.MkdirAll(filepath.Join(home, ".config"), 0o755)
 	os.Symlink(filepath.Join(proj, "later"), filepath.Join(home, ".config", "masen"))
 	wantRefusal(t, CheckOverlap(home, proj, nil), "overlaps")
@@ -505,7 +505,7 @@ func TestOverlapSymlinks(t *testing.T) {
 	os.Symlink(home, filepath.Join(root, "homelink"))
 	wantRefusal(t, CheckOverlap(home, filepath.Join(root, "homelink"), nil), "overlaps")
 
-	// Symlink loop.
+	// A symlink loop.
 	os.Symlink(filepath.Join(home, ".config", "masen"), filepath.Join(home, ".config", "masen"))
 	if err := CheckOverlap(home, proj, nil); err == nil {
 		t.Error("loop accepted")
@@ -539,7 +539,7 @@ func TestPortsDecode(t *testing.T) {
 	}
 }
 
-// Of several unknown fields, only the first is reported, on one line.
+// Of several unknown fields, Parse reports only the first, on one line.
 func TestDecodeFirstIssue(t *testing.T) {
 	home, dir := setup(t)
 	cases := map[string]string{

@@ -8,10 +8,10 @@ import (
 	"strings"
 )
 
-// CheckOverlap refuses to start when the profile folder lies inside, contains
-// or equals the current folder or any rw mount path. It runs whether or not the
-// folder exists. Paths are resolved through symlinks as far as they exist,
-// including dangling symlinks.
+// CheckOverlap refuses to start when the profile folder is inside, contains or
+// equals the current folder or an rw mount path. It runs also when the folder
+// does not exist. It resolves symlinks as far as the paths exist, and this
+// includes dangling symlinks.
 func CheckOverlap(home, cwd string, rwPaths []string) error {
 	dir, err := Dir(home)
 	if err != nil {
@@ -45,7 +45,7 @@ func CheckOverlap(home, cwd string, rwPaths []string) error {
 	return nil
 }
 
-// within reports whether p equals base or lies below it, on a path boundary.
+// within reports whether p equals base or is below it, on a path boundary.
 func within(base, p string) bool {
 	if base == p || base == "/" {
 		return true
@@ -53,8 +53,8 @@ func within(base, p string) bool {
 	return strings.HasPrefix(p, base+"/")
 }
 
-// resolve evaluates symlinks on the longest existing prefix of p and appends
-// the rest unchanged.
+// resolve evaluates the symlinks on the longest existing prefix of p and appends
+// the rest without change.
 func resolve(p string) (string, error) {
 	pending := strings.Split(filepath.Clean(p), "/")
 	cur, links := "/", 0
