@@ -35,7 +35,7 @@ The review of `89f9bac` found that a failed save can discard the user's only com
 - **Done when:** In the e2e test, ignored `SIGHUP` and `SIGINT` end masen within 3 seconds with the terminal restored, either by the signal or with 129 or 130. The default dispositions keep their stricter checks. `go test -count=20 ./internal/menu` passes, and no test writer sleeps after cleanup. Both manual pages describe the 128+N exit.
 
 ### 03-errors
-- **Status:** to do
+- **Status:** done
 - **Goal:** Make save and run give the same first error: the profile path on check errors (C1), the first YAML issue as `line N: unknown profile field "x"` (C2), and the prompt answer on its own line when input is not a terminal (C3).
 - **Touches:** internal/hostrun/hostrun.go, internal/hostrun/session.go, internal/profile/load.go, tests next to them, manual/import-edit.md, manual/exit-codes.md
 - **Depends on:** 01-save-draft, 02-menu-signal
