@@ -13,21 +13,21 @@ import (
 )
 
 // usageText is the output of --help.
-const usageText = `First run in a folder without a profile:
+const usageText = `First run in a directory without a project file:
 
-The current folder is writable by default, including .git.
-Put masen options before the program. No profile is required.
+The working directory is writable by default, including .git.
+Put masen options before the program. No project file is required.
 
-  masen --mount .:ro ls    List the project with a read-only project mount
+  masen --mount .:ro ls    List the working directory with a read-only mount
   masen true               Show access and run a command that does nothing
 
 usage: masen [--mount PATH[:MODE]]... [--port ENTRY]...
              [PROGRAM [ARGS...] | --entrypoint NAME]
        masen --inspect [--mount PATH[:MODE]]... [--port ENTRY]...
        masen --edit
-       masen --import FILE.yaml.tmpl|https://URL.yaml.tmpl|FOLDER
+       masen --import FILE.yaml.tmpl|https://URL.yaml.tmpl|DIRECTORY
 
-Run PROGRAM in a sandbox. Without PROGRAM, run an entrypoint of the profile:
+Run PROGRAM in a sandbox. Without PROGRAM, run an entrypoint of the project file:
 the only one, or the one chosen from a menu.
 
 options:
@@ -35,14 +35,14 @@ options:
   --port ENTRY         expose a port the program listens on in the sandbox, as
                        PORT, HOSTPORT:PORT or ADDRESS:HOSTPORT:PORT, for example
                        8080:3000 or [::1]:8080:3000
-  --entrypoint NAME    run the entrypoint NAME of the profile instead of a program
+  --entrypoint NAME    run the entrypoint NAME of the project file instead of a program
   --inspect            show what a run gets and all entrypoint names, then
                        stop: no menu, no port opened, no program started
-  --edit               edit the profile of the current folder in $VISUAL or
+  --edit               edit the project file of the working directory in $VISUAL or
                        $EDITOR
-  --import SOURCE      create the profile of the current folder from a
+  --import SOURCE      create the project file of the working directory from a
                        .yaml.tmpl template (a local file or an https:// URL)
-                       or from the profile of another folder, edited in
+                       or from the project file of another directory, edited in
                        $VISUAL or $EDITOR first
   -h, --help           show this help
 `
@@ -101,7 +101,7 @@ type importFlag struct {
 	cmd *commandFlags
 }
 
-const errImportNeedsSource = "--import needs a template file, a URL or a folder"
+const errImportNeedsSource = "--import needs a template file, a URL or a directory"
 
 func (i *importFlag) String() string { return i.src }
 
@@ -141,8 +141,8 @@ func (e *usageErr) Error() string { return e.msg }
 var (
 	errMountNeedsPath     = &usageErr{"--mount needs a path", "Try masen --mount .:ro ls"}
 	errPortNeedsMapping   = &usageErr{"--port needs a mapping such as --port 8080:3000", defaultHint}
-	errNoProgramNoProfile = &usageErr{"no program or profile here", "Try masen --mount .:ro ls, masen --import TEMPLATE, or masen --help"}
-	errNoProgramNoEntry   = &usageErr{"no program and no entrypoint in the profile", "Try masen --edit to add entrypoints, or masen --help"}
+	errNoProgramNoProject = &usageErr{"no program or project file here", "Try masen --mount .:ro ls, masen --import TEMPLATE, or masen --help"}
+	errNoProgramNoEntry   = &usageErr{"no program and no entrypoint in the project file", "Try masen --edit to add entrypoints, or masen --help"}
 )
 
 // defaultHint is the correction of a usage error that has no own correction.

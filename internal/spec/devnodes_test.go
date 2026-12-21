@@ -24,7 +24,7 @@ func TestDevNodesRefused(t *testing.T) {
 			for _, mode := range []Mode{ModeRO, ModeDev} {
 				_, err := f.build(nil, []MountEntry{me(p, mode)})
 				wantErr(t, err, "refused", "own /dev node")
-				_, err = resolveMounts(nil, []MountEntry{me(p, mode)}, OriginProfile, "/home/u", "/home/u/proj")
+				_, err = resolveMounts(nil, []MountEntry{me(p, mode)}, OriginProject, "/home/u", "/home/u/proj")
 				wantErr(t, err, "refused")
 			}
 		}
@@ -36,22 +36,22 @@ func TestDevNodesRefused(t *testing.T) {
 	}
 }
 
-// realInput is a Build input for the real file system. The home folder is a
-// temporary folder dir. The current folder dir/proj is outside all paths that
+// realInput is a Build input for the real file system. The home directory is a
+// temporary directory dir. The working directory dir/proj is outside all paths that
 // the entries use.
 func realInput(t *testing.T) (in Input, dir string) {
 	t.Helper()
 	dir, _ = filepath.EvalSymlinks(t.TempDir())
 	cwd := filepath.Join(dir, "proj")
 	os.MkdirAll(cwd, 0o755)
-	return Input{Profile: mustPrepare(t, dir, cwd, nil, nil, nil, nil), Env: []string{"HOME=" + dir}, Masen: "/opt/masen"}, dir
+	return Input{Prepared: mustPrepare(t, dir, cwd, nil, nil, nil, nil), Env: []string{"HOME=" + dir}, Masen: "/opt/masen"}, dir
 }
 
 func TestDeviceModes(t *testing.T) {
 	if _, err := os.Lstat("/dev/null"); err != nil {
 		t.Skip(err)
 	}
-	// dev on a character device, through a symlink outside the current folder.
+	// dev on a character device, through a symlink outside the working directory.
 	in, dir := realInput(t)
 	link := filepath.Join(dir, "dev0")
 	if err := os.Symlink("/dev/null", link); err != nil {
@@ -71,11 +71,11 @@ func TestDeviceModes(t *testing.T) {
 		_, err := Build(in)
 		wantErr(t, err, "a character device can only be mounted with dev", ": dev\"")
 	}
-	// A symlink to a device inside the current folder belongs to the symlink check.
+	// A symlink to a device inside the working directory belongs to the symlink check.
 	in.CLI = []MountEntry{me("devlink", ModeDev)}
-	os.Symlink("/dev/null", filepath.Join(in.Profile.Cwd, "devlink"))
+	os.Symlink("/dev/null", filepath.Join(in.Prepared.Cwd, "devlink"))
 	if _, err := Build(in); err == nil {
-		t.Error("symlink to a device inside the current folder accepted")
+		t.Error("symlink to a device inside the working directory accepted")
 	}
 }
 
@@ -101,11 +101,11 @@ func TestDevOnNonDevice(t *testing.T) {
 	f.dirs("/dev/bus/usb")
 	f.files("/home/u/file")
 	_, err := f.build(nil, []MountEntry{me("/dev/bus/usb", ModeDev)})
-	wantErr(t, err, `mount "/dev/bus/usb": dev needs a device node, and this is a folder; add one entry per device`)
+	wantErr(t, err, `mount "/dev/bus/usb": dev needs a device node, and this is a directory; add one entry per device`)
 	_, err = f.build(nil, []MountEntry{me("~/file", ModeDev)})
 	wantErr(t, err, "this is a regular file", "use ro, rw, overlay or hide")
 	if _, err := f.build(nil, []MountEntry{me("~/file", ModeOverlay), me("/dev/bus/usb", ModeOverlay)}); err != nil {
-		t.Errorf("overlay on file and folder: %v", err)
+		t.Errorf("overlay on file and directory: %v", err)
 	}
 }
 
@@ -125,7 +125,7 @@ func TestDevOnNonDeviceSocketAndFIFO(t *testing.T) {
 			if mode == ModeDev {
 				wantErr(t, err, "this is a FIFO", "use ro, rw, overlay or hide")
 			} else {
-				wantErr(t, err, `mount "~/fifo"`, "overlay needs a regular file or a folder", "a FIFO", "use ro, rw or hide")
+				wantErr(t, err, `mount "~/fifo"`, "overlay needs a regular file or a directory", "a FIFO", "use ro, rw or hide")
 			}
 		case <-time.After(5 * time.Second):
 			t.Fatalf("%s on a FIFO blocked", mode)

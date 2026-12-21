@@ -1,10 +1,10 @@
-// Package profile locates, checks and strictly decodes masen profiles. It also
-// checks that the sandbox cannot write to the profile folder.
+// Package project file locates, checks and strictly decodes masen project files. It also
+// checks that the sandbox cannot write to the config directory.
 //
 // It imports package spec for the value rules, go.yaml.in/yaml/v3,
 // golang.org/x/sys/unix and the standard library. Its types are plain values, so
 // package spec does not need to import it.
-package profile
+package project
 
 import (
 	"fmt"
@@ -17,9 +17,9 @@ import (
 // Mounts keeps the order of the file. After validation, no mode is empty.
 type Mounts []spec.MountEntry
 
-// Profile holds the decoded YAML. The later spec.Prepare call checks the allow
+// File holds the decoded YAML. The later spec.Prepare call checks the allow
 // entries, the ports and the env names.
-type Profile struct {
+type File struct {
 	Mounts      Mounts      `yaml:"mounts"`
 	Ports       []string    `yaml:"ports"`
 	Allow       []string    `yaml:"allow"`
@@ -61,7 +61,7 @@ func (m *Mounts) UnmarshalYAML(n *yaml.Node) error {
 }
 
 // validate checks each mount path and mode, and changes an empty mode to "ro".
-func (p *Profile) validate() error {
+func (p *File) validate() error {
 	for i, m := range p.Mounts {
 		if m.Path == "" || strings.ContainsRune(m.Path, 0) {
 			return fmt.Errorf("mounts: invalid path %q", m.Path)

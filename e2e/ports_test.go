@@ -20,7 +20,7 @@ import (
 )
 
 // portEchoDir builds e2e/testdata/portecho with CGO_ENABLED=0 in a
-// temporary folder. It returns the folder, which the test mounts read-only.
+// temporary directory. It returns the directory, which the test mounts read-only.
 func portEchoDir(t *testing.T) string {
 	t.Helper()
 	bin := t.TempDir()
@@ -55,7 +55,7 @@ type portRun struct {
 func startPortRun(t *testing.T, e *testEnv, args ...string) *portRun {
 	t.Helper()
 	cmd := exec.Command(masenBin, args...)
-	cmd.Dir = e.Project
+	cmd.Dir = e.WorkDir
 	cmd.Env = []string{"HOME=" + e.Home, "PATH=" + os.Getenv("PATH"), "NO_COLOR=1"}
 	var se bytes.Buffer
 	cmd.Stderr = &se
@@ -174,7 +174,7 @@ func TestPortFlagAddresses(t *testing.T) {
 	}
 }
 
-func TestPortProfileSummary(t *testing.T) {
+func TestPortProjectSummary(t *testing.T) {
 	bin := portEchoDir(t)
 	e := newEnv(t)
 	loop := freePort(t, "tcp", "127.0.0.1:0")
@@ -183,7 +183,7 @@ func TestPortProfileSummary(t *testing.T) {
 		open = freePort(t, "tcp", "127.0.0.1:0")
 	}
 	sb := 40124
-	e.writeProfile(t, fmt.Sprintf("ports:\n  - \"%d:%d\"\n  - \"0.0.0.0:%d:%d\"\n", loop, sb, open, sb))
+	e.writeProject(t, fmt.Sprintf("ports:\n  - \"%d:%d\"\n  - \"0.0.0.0:%d:%d\"\n", loop, sb, open, sb))
 	r := startPortRun(t, e, "--mount", bin+":ro", filepath.Join(bin, "portecho"), "127.0.0.1:"+strconv.Itoa(sb))
 	echoOnce(t, "tcp", fmt.Sprintf("127.0.0.1:%d", loop))
 	echoOnce(t, "tcp", fmt.Sprintf("127.0.0.1:%d", open))
@@ -195,8 +195,8 @@ func TestPortProfileSummary(t *testing.T) {
 		}
 	}
 	want := []string{
-		fmt.Sprintf("127.0.0.1:%d -> sandbox %d  profile", loop, sb),
-		fmt.Sprintf("0.0.0.0:%d -> sandbox %d  profile  open to the network", open, sb),
+		fmt.Sprintf("127.0.0.1:%d -> sandbox %d  project file", loop, sb),
+		fmt.Sprintf("0.0.0.0:%d -> sandbox %d  project file  open to the network", open, sb),
 	}
 	if len(lines) != 2 {
 		t.Fatalf("Ports lines %q, want %d lines\nstderr: %s", lines, len(want), stderr)
@@ -233,7 +233,7 @@ func TestPortRefusals(t *testing.T) {
 
 	tests := []struct {
 		name    string
-		profile string
+		project string
 		args    []string
 		want    string
 	}{
@@ -245,13 +245,13 @@ func TestPortRefusals(t *testing.T) {
 		{name: "unmatched bracket", args: []string{"--port", "127.0.0.1]:8080:3000"}, want: "write PORT, HOSTPORT:PORT or ADDRESS:HOSTPORT:PORT"},
 		{name: "double bracket", args: []string{"--port", "[[::1]:8080:3000"}, want: "write PORT, HOSTPORT:PORT or ADDRESS:HOSTPORT:PORT"},
 		{name: "address without host port", args: []string{"--port", "127.0.0.1:3000"}, want: "write PORT, HOSTPORT:PORT or ADDRESS:HOSTPORT:PORT"},
-		{name: "profile and command line", profile: "ports:\n  - \"3000\"\n", args: []string{"--port", "0.0.0.0:3000:3000"}, want: "both use host port 3000"},
+		{name: "project file and command line", project: "ports:\n  - \"3000\"\n", args: []string{"--port", "0.0.0.0:3000:3000"}, want: "both use host port 3000"},
 	}
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
 			e := newEnv(t)
-			if tc.profile != "" {
-				e.writeProfile(t, tc.profile)
+			if tc.project != "" {
+				e.writeProject(t, tc.project)
 			}
 			r := run(t, e, append(tc.args, "true")...)
 			if r.Code != 125 {

@@ -1,4 +1,4 @@
-package profile
+package project
 
 import (
 	"fmt"
@@ -8,7 +8,7 @@ import (
 	"go.yaml.in/yaml/v3"
 )
 
-// Entrypoint is a named command that the profile can start in the sandbox.
+// Entrypoint is a named command that the project file can start in the sandbox.
 type Entrypoint struct {
 	Name        string
 	Command     []string // runs without a shell, as a program with its arguments

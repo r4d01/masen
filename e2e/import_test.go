@@ -5,7 +5,7 @@ package e2e
 import (
 	"bytes"
 	"context"
-	"github.com/r4d01/masen/internal/profile"
+	"github.com/r4d01/masen/internal/project"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -48,7 +48,7 @@ func importStarter(t *testing.T) string {
 	return p
 }
 
-// claudeName returns the name of the Claude Code session folder for a path.
+// claudeName returns the name of the Claude Code session directory for a path.
 // Each rune that is not an ASCII letter or digit becomes "-".
 func claudeName(p string) string {
 	var b strings.Builder
@@ -64,29 +64,29 @@ func claudeName(p string) string {
 
 func TestImportStarter(t *testing.T) {
 	e := newEnv(t)
-	if err := os.RemoveAll(e.Profile); err != nil {
+	if err := os.RemoveAll(e.ConfigDir); err != nil {
 		t.Fatal(err)
 	}
 	sd, tmp := t.TempDir(), t.TempDir()
 	env := []string{"EDITOR=" + editScript(t, sd, "exit 0"), "TMPDIR=" + tmp}
 	starter := importStarter(t)
 
-	r := importRun(t, e, e.Project, env, "y\n", "--import", starter)
-	if r.Code != 0 || r.Stdout != "" || !strings.Contains(r.Stderr, "saved "+e.profilePath()) {
+	r := importRun(t, e, e.WorkDir, env, "y\n", "--import", starter)
+	if r.Code != 0 || r.Stdout != "" || !strings.Contains(r.Stderr, "saved "+e.projectPath()) {
 		t.Fatalf("import: exit %d, stdout %q, stderr %q", r.Code, r.Stdout, r.Stderr)
 	}
-	editPerm(t, e.profilePath(), 0o600)
-	editPerm(t, e.Profile, 0o700)
+	editPerm(t, e.projectPath(), 0o600)
+	editPerm(t, e.ConfigDir, 0o700)
 	editEmpty(t, tmp)
-	saved, err := os.ReadFile(e.profilePath())
+	saved, err := os.ReadFile(e.projectPath())
 	if err != nil {
 		t.Fatal(err)
 	}
-	if first, _, _ := strings.Cut(string(saved), "\n"); first != "# masen profile for "+e.Project {
+	if first, _, _ := strings.Cut(string(saved), "\n"); first != "# masen project file for "+e.WorkDir {
 		t.Errorf("first line %q", first)
 	}
-	session := filepath.Join(".claude", "projects", claudeName(e.Project))
-	// The saved profile keeps its variables. Each run expands them again.
+	session := filepath.Join(".claude", "projects", claudeName(e.WorkDir))
+	// The saved project file keeps its variables. Each run expands them again.
 	if !strings.Contains(string(saved), "~/.claude/projects/${masen.ClaudeCodeEscapedWorkingDirectoryPath}: rw") {
 		t.Errorf("no session line with its variable in:\n%s", saved)
 	}
@@ -115,11 +115,11 @@ func TestImportStarter(t *testing.T) {
 		lines = append(lines, l)
 	}
 	saved = []byte(strings.Join(lines, "\n"))
-	if err := os.WriteFile(e.profilePath(), saved, 0o600); err != nil {
+	if err := os.WriteFile(e.projectPath(), saved, 0o600); err != nil {
 		t.Fatal(err)
 	}
 
-	// The mount paths of the starter exist. The session folder does not exist yet.
+	// The mount paths of the starter exist. The session directory does not exist yet.
 	for _, f := range []string{".claude/.credentials.json", ".claude.json", ".claude/settings.json", ".gitconfig", ".local/bin/claude"} {
 		p := filepath.Join(e.Home, f)
 		if err := os.MkdirAll(filepath.Dir(p), 0o700); err != nil {
@@ -135,8 +135,8 @@ func TestImportStarter(t *testing.T) {
 		}
 	}
 	d := run(t, e, "true")
-	if d.Code != 125 || !strings.Contains(d.Stderr, claudeName(e.Project)) || !strings.Contains(d.Stderr, "masen --edit") {
-		t.Errorf("run without the session folder: exit %d, stderr %q", d.Code, d.Stderr)
+	if d.Code != 125 || !strings.Contains(d.Stderr, claudeName(e.WorkDir)) || !strings.Contains(d.Stderr, "masen --edit") {
+		t.Errorf("run without the session directory: exit %d, stderr %q", d.Code, d.Stderr)
 	}
 
 	needOverlay(t)
@@ -153,13 +153,13 @@ func TestImportStarter(t *testing.T) {
 		}
 	}
 
-	r = importRun(t, e, e.Project, env, "y\n", "--import", starter)
+	r = importRun(t, e, e.WorkDir, env, "y\n", "--import", starter)
 	if r.Code != 125 || !strings.Contains(r.Stderr, "already exists") {
 		t.Errorf("second import: exit %d, stderr %q", r.Code, r.Stderr)
 	}
-	after, _ := os.ReadFile(e.profilePath())
+	after, _ := os.ReadFile(e.projectPath())
 	if !bytes.Equal(after, saved) {
-		t.Errorf("profile changed by the second import")
+		t.Errorf("project file changed by the second import")
 	}
 }
 
@@ -170,7 +170,7 @@ func TestImportDeclined(t *testing.T) {
 	}
 	sd, tmp := t.TempDir(), t.TempDir()
 	env := []string{"EDITOR=" + editScript(t, sd, "exit 0"), "TMPDIR=" + tmp}
-	r := importRun(t, e, e.Project, env, "n\n", "--import", importStarter(t))
+	r := importRun(t, e, e.WorkDir, env, "n\n", "--import", importStarter(t))
 	if r.Code != 0 || !strings.Contains(r.Stderr, "no changes") || strings.Contains(r.Stderr, "saved ") {
 		t.Errorf("exit %d, stderr %q", r.Code, r.Stderr)
 	}
@@ -180,49 +180,49 @@ func TestImportDeclined(t *testing.T) {
 	editEmpty(t, tmp)
 }
 
-func TestImportFromFolder(t *testing.T) {
+func TestImportFromDir(t *testing.T) {
 	e := newEnv(t)
 	other := filepath.Join(e.Home, "other")
 	if err := os.Mkdir(other, 0o700); err != nil {
 		t.Fatal(err)
 	}
-	src := filepath.Join(e.Profile, profile.FileName(other))
-	text := "# masen profile for " + other + "\nmounts:\n  ${masen.WorkingDirectory}: rw\n"
+	src := filepath.Join(e.ConfigDir, project.FileName(other))
+	text := "# masen project file for " + other + "\nmounts:\n  ${masen.WorkingDirectory}: rw\n"
 	if err := os.WriteFile(src, []byte(text), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	if err := os.RemoveAll(e.profilePath()); err != nil {
+	if err := os.RemoveAll(e.projectPath()); err != nil {
 		t.Fatal(err)
 	}
 	sd, tmp := t.TempDir(), t.TempDir()
 	env := []string{"EDITOR=" + editScript(t, sd, "exit 0"), "TMPDIR=" + tmp}
-	r := importRun(t, e, e.Project, env, "y\n", "--import", other)
-	if r.Code != 0 || !strings.Contains(r.Stderr, "saved "+e.profilePath()) {
+	r := importRun(t, e, e.WorkDir, env, "y\n", "--import", other)
+	if r.Code != 0 || !strings.Contains(r.Stderr, "saved "+e.projectPath()) {
 		t.Fatalf("import: exit %d, stderr %q", r.Code, r.Stderr)
 	}
-	saved, _ := os.ReadFile(e.profilePath())
-	if want := "# masen profile for " + e.Project + "\nmounts:\n  ${masen.WorkingDirectory}: rw\n"; string(saved) != want {
+	saved, _ := os.ReadFile(e.projectPath())
+	if want := "# masen project file for " + e.WorkDir + "\nmounts:\n  ${masen.WorkingDirectory}: rw\n"; string(saved) != want {
 		t.Errorf("saved %q, want %q", saved, want)
 	}
 }
 
-func TestImportFolderWithoutProfile(t *testing.T) {
+func TestImportDirWithoutProject(t *testing.T) {
 	e := newEnv(t)
 	other := filepath.Join(e.Home, "empty")
 	if err := os.Mkdir(other, 0o700); err != nil {
 		t.Fatal(err)
 	}
-	if err := os.RemoveAll(e.profilePath()); err != nil {
+	if err := os.RemoveAll(e.projectPath()); err != nil {
 		t.Fatal(err)
 	}
 	sd, tmp := t.TempDir(), t.TempDir()
 	env := []string{"EDITOR=" + editScript(t, sd, "exit 0"), "TMPDIR=" + tmp}
-	r := importRun(t, e, e.Project, env, "y\n", "--import", other)
-	if r.Code != 125 || !strings.Contains(r.Stderr, other+" has no masen profile") {
+	r := importRun(t, e, e.WorkDir, env, "y\n", "--import", other)
+	if r.Code != 125 || !strings.Contains(r.Stderr, other+" has no masen project file") {
 		t.Errorf("exit %d, stderr %q", r.Code, r.Stderr)
 	}
-	if _, err := os.Stat(e.profilePath()); !os.IsNotExist(err) {
-		t.Errorf("profile created: %v", err)
+	if _, err := os.Stat(e.projectPath()); !os.IsNotExist(err) {
+		t.Errorf("project file created: %v", err)
 	}
 }
 
@@ -243,7 +243,7 @@ func TestImportRefusals(t *testing.T) {
 			before := listing(t, e.Home)
 			sd, tmp := t.TempDir(), t.TempDir()
 			env := []string{"EDITOR=" + editScript(t, sd, "exit 0"), "TMPDIR=" + tmp}
-			dir := e.Project
+			dir := e.WorkDir
 			if c.home {
 				dir = e.Home
 			}
@@ -267,12 +267,12 @@ func TestImportInSandbox(t *testing.T) {
 	if err := os.WriteFile(tmpl, []byte("mounts:\n  ~/templates: ro\n"), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	ed := editScript(t, e.Project, "printf 'mounts:\\n  ~/data: ro\\n' > \"$last\"")
-	e.writeProfile(t, "env: [EDITOR]\nmounts:\n  ~/templates: ro\n")
-	before := listing(t, e.Profile)
-	outerBytes, _ := os.ReadFile(e.profilePath())
-	prog := `/run/masen/masen --import "$HOME/templates/t.yaml.tmpl"; echo "inner=$?"; cat "$HOME/.config/masen/` + filepath.Base(e.profilePath()) + `" 2>/dev/null; true`
-	r := editRun(t, e, e.Project, []string{"EDITOR=" + ed}, "sh", "-c", prog)
+	ed := editScript(t, e.WorkDir, "printf 'mounts:\\n  ~/data: ro\\n' > \"$last\"")
+	e.writeProject(t, "env: [EDITOR]\nmounts:\n  ~/templates: ro\n")
+	before := listing(t, e.ConfigDir)
+	outerBytes, _ := os.ReadFile(e.projectPath())
+	prog := `/run/masen/masen --import "$HOME/templates/t.yaml.tmpl"; echo "inner=$?"; cat "$HOME/.config/masen/` + filepath.Base(e.projectPath()) + `" 2>/dev/null; true`
+	r := editRun(t, e, e.WorkDir, []string{"EDITOR=" + ed}, "sh", "-c", prog)
 	if r.Code != 0 {
 		t.Fatalf("outer exit %d, stderr %q", r.Code, r.Stderr)
 	}

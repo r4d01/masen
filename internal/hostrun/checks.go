@@ -5,21 +5,21 @@ import (
 	"slices"
 	"strings"
 
-	"github.com/r4d01/masen/internal/profile"
+	"github.com/r4d01/masen/internal/project"
 	"github.com/r4d01/masen/internal/spec"
 )
 
 var unsafeCwds = []string{"/", "/usr", "/etc", "/proc", "/dev", "/sys", "/run", "/tmp"}
 
-// checkCwd rejects a system folder, $HOME and its ancestors as the current
-// folder. cwd is the physical current folder.
+// checkCwd rejects a system directory, $HOME and its ancestors as the current
+// directory. cwd is the physical working directory.
 func checkCwd(cwd, home string) error {
 	refuse := func(why string) error {
-		return &profile.Refusal{Path: cwd, Problem: "the current folder " + why, Fix: "run masen from a project folder"}
+		return &project.Refusal{Path: cwd, Problem: "the working directory " + why, Fix: "run masen from a directory below your home"}
 	}
 	for _, u := range unsafeCwds {
 		if cwd == u {
-			return refuse("is a system folder")
+			return refuse("is a system directory")
 		}
 	}
 	if !filepath.IsAbs(home) {
@@ -31,7 +31,7 @@ func checkCwd(cwd, home string) error {
 	}
 	for _, h := range homes {
 		if within(cwd, h) {
-			return refuse("is your home folder or contains it")
+			return refuse("is your home directory or contains it")
 		}
 	}
 	return nil
@@ -42,10 +42,10 @@ func checkCwd(cwd, home string) error {
 func checkExecutable(name, path, cwd string, rw []string) error {
 	for _, w := range append([]string{cwd}, rw...) {
 		if within(w, path) {
-			return &profile.Refusal{
+			return &project.Refusal{
 				Path:    path,
 				Problem: name + " lies inside " + w + ", where the sandbox can replace it",
-				Fix:     "install " + name + " outside the project folder and every rw mount, for example in ~/.local/bin",
+				Fix:     "install " + name + " outside the working directory and every rw mount, for example in ~/.local/bin",
 			}
 		}
 	}
@@ -53,7 +53,7 @@ func checkExecutable(name, path, cwd string, rw []string) error {
 }
 
 // rwPaths returns the different sources of the rw mounts, except the current
-// folder. The checks get the current folder as their own argument.
+// directory. The checks get the working directory as their own argument.
 func rwPaths(cwd string, s spec.Spec) []string {
 	var out []string
 	for _, m := range s.Mounts {
@@ -73,13 +73,13 @@ func within(base, p string) bool {
 	return strings.HasPrefix(p, base+"/")
 }
 
-// prepareProfile checks a profile before a run and after a save. It returns
-// the prepared values. home is the home folder. cwd is the physical project
-// folder.
+// prepareProject checks a project file before a run and after a save. It returns
+// the prepared values. home is the home directory. cwd is the physical project
+// directory.
 // First, it reports the value errors of spec.Prepare. Then it checks that the
-// project and the rw mounts are outside the profile folder. This check
+// project and the rw mounts are outside the config directory. This check
 // follows existing symlinks.
-func prepareProfile(p profile.Profile, home, cwd string) (spec.Prepared, error) {
+func prepareProject(p project.File, home, cwd string) (spec.Prepared, error) {
 	prepared, err := spec.Prepare(p.Mounts, p.Ports, p.Allow, p.Env, home, cwd)
 	if err != nil {
 		return spec.Prepared{}, err
@@ -90,7 +90,7 @@ func prepareProfile(p profile.Profile, home, cwd string) (spec.Prepared, error) 
 			rw = append(rw, m.Dest)
 		}
 	}
-	if err := profile.CheckOverlap(home, cwd, rw); err != nil {
+	if err := project.CheckOverlap(home, cwd, rw); err != nil {
 		return spec.Prepared{}, err
 	}
 	return prepared, nil

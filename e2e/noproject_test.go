@@ -8,24 +8,24 @@ import (
 	"testing"
 )
 
-func TestNoProfile(t *testing.T) {
+func TestNoProject(t *testing.T) {
 	for _, args := range [][]string{{"true"}} {
 		t.Run(strings.Join(args, " "), func(t *testing.T) {
 			e := newEnv(t)
-			if err := os.RemoveAll(e.Profile); err != nil {
+			if err := os.RemoveAll(e.ConfigDir); err != nil {
 				t.Fatal(err)
 			}
 			r := run(t, e, args...)
 			if r.Code != 0 {
 				t.Fatalf("exit code %d\nstderr: %s", r.Code, r.Stderr)
 			}
-			for _, want := range []string{"none for this folder", "masen --import <file or URL> creates " + e.Profile} {
+			for _, want := range []string{"none for this directory", "masen --import <file or URL> creates " + e.ConfigDir} {
 				if !strings.Contains(r.Stderr, want) {
 					t.Errorf("stderr lacks %q:\n%s", want, r.Stderr)
 				}
 			}
-			if _, err := os.Stat(e.Profile); !os.IsNotExist(err) {
-				t.Errorf("profile folder exists afterwards: %v", err)
+			if _, err := os.Stat(e.ConfigDir); !os.IsNotExist(err) {
+				t.Errorf("config directory exists afterwards: %v", err)
 			}
 		})
 	}

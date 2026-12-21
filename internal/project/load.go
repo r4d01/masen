@@ -1,4 +1,4 @@
-package profile
+package project
 
 import (
 	"bytes"
@@ -17,13 +17,13 @@ const maxSize = 1 << 20
 
 // Result is what Load returns.
 type Result struct {
-	Profile Profile
-	Path    string // the profile file, or the expected path when !Found
-	Found   bool   // false when the folder has no profile
+	File  File
+	Path  string // the project file, or the expected path when !Found
+	Found bool   // false when the directory has no project file
 }
 
-// Load finds, checks and decodes the profile of physicalCwd (see PhysicalCwd).
-// If the profile is missing, Load returns the empty profile with Found false and
+// Load finds, checks and decodes the project file of physicalCwd (see PhysicalCwd).
+// If the project file is missing, Load returns the empty project file with Found false and
 // the expected path.
 func Load(home, physicalCwd string, host Host) (Result, error) {
 	return load(home, physicalCwd, os.Geteuid(), host)
@@ -46,12 +46,12 @@ func load(home, physicalCwd string, uid int, host Host) (Result, error) {
 	if err != nil {
 		return res, fmt.Errorf("%s: %w", path, err)
 	}
-	res.Profile, res.Found = p, true
+	res.File, res.Found = p, true
 	return res, nil
 }
 
-// checked is what readChecked returns: the bytes of the profile, a flag that
-// shows if the profile exists, and the device and inode of the descriptor that
+// checked is what readChecked returns: the bytes of the project file, a flag that
+// shows if the project file exists, and the device and inode of the descriptor that
 // readChecked read.
 type checked struct {
 	data     []byte
@@ -60,25 +60,25 @@ type checked struct {
 	mode     uint32 // permission bits of the file (fstat Mode & 0777)
 }
 
-// readChecked is the only function that opens a profile. Load, ReadForEdit and
-// Save use it. They do not open profiles themselves. In order, it:
+// readChecked is the only function that opens a project file. Load, ReadForEdit and
+// Save use it. They do not open project files themselves. In order, it:
 //
-//  1. checks the folders up to $HOME;
+//  1. checks the directories up to $HOME;
 //  2. runs Lstat on the path. A missing file gives exists false. A symlink is
 //     refused. Any other type than a regular file (FIFO, socket, device,
-//     folder) is refused and not opened, because a FIFO with no writer blocks
+//     directory) is refused and not opened, because a FIFO with no writer blocks
 //     on open;
 //  3. opens the path with O_NOFOLLOW|O_NONBLOCK|O_NOCTTY|O_CLOEXEC, so that a
 //     path changed to a FIFO or symlink after Lstat cannot block or be
 //     followed;
 //  4. runs fstat on the descriptor. It must be a regular file with the device
-//     and inode from Lstat, or the profile "changed while being checked";
+//     and inode from Lstat, or the project file "changed while being checked";
 //  5. applies the hardlink, owner and mode checks to the fstat result;
 //  6. clears O_NONBLOCK and reads the file through the 1 MiB limit.
 //
 // A missing file is not an error. The caller decides what it means.
 func readChecked(home, path string, uid int) (checked, error) {
-	if err := checkFolders(home, uid); err != nil {
+	if err := checkDirs(home, uid); err != nil {
 		return checked{}, err
 	}
 	var lst unix.Stat_t
@@ -135,12 +135,12 @@ func readChecked(home, path string, uid int) (checked, error) {
 }
 
 var (
-	errTooLargeProblem = fmt.Sprintf("the profile is larger than %d bytes", maxSize)
-	errTooLargeFix     = "shorten the profile to 1 MiB or less"
+	errTooLargeProblem = fmt.Sprintf("the project file is larger than %d bytes", maxSize)
+	errTooLargeFix     = "shorten the project file to 1 MiB or less"
 )
 
 // CheckSize returns the error for a text that is over the size limit of a
-// profile, or nil.
+// project file, or nil.
 func CheckSize(data []byte) error {
 	if len(data) > maxSize {
 		return fmt.Errorf("%s. Fix: %s", errTooLargeProblem, errTooLargeFix)
@@ -160,58 +160,58 @@ func (h Host) variables(physicalCwd string) Variables {
 }
 
 // Parse applies the size limit, the strict decoding, the expansion of the
-// variables and the validation to the text of a profile. Load calls it after it
+// variables and the validation to the text of a project file. Load calls it after it
 // reads the file. hostrun calls it for edited text. Its errors do not name the
 // file.
-func Parse(data []byte, vars Variables) (Profile, error) {
+func Parse(data []byte, vars Variables) (File, error) {
 	if err := CheckSize(data); err != nil {
-		return Profile{}, err
+		return File{}, err
 	}
 	p, err := decode(bytes.NewReader(data))
 	if err != nil {
-		return Profile{}, err
+		return File{}, err
 	}
-	if err := expandProfile(&p, data, vars); err != nil {
-		return Profile{}, err
+	if err := expandProject(&p, data, vars); err != nil {
+		return File{}, err
 	}
 	if err := p.validate(); err != nil {
-		return Profile{}, err
+		return File{}, err
 	}
 	return p, nil
 }
 
 func errSymlink(path string) error {
-	return &Refusal{path, "the profile is a symlink", "replace the symlink with a regular file"}
+	return &Refusal{path, "the project file is a symlink", "replace the symlink with a regular file"}
 }
 
 func errNotRegular(path string) error {
-	return &Refusal{path, "the profile is not a regular file", "replace it with a regular file"}
+	return &Refusal{path, "the project file is not a regular file", "replace it with a regular file"}
 }
 
 func errChanged(path string) error {
-	return &Refusal{path, "the profile changed while being checked", "check the file and run masen again"}
+	return &Refusal{path, "the project file changed while being checked", "check the file and run masen again"}
 }
 
 // checkFile applies the hardlink, owner and mode checks to the fstat result of
-// the opened profile.
+// the opened project file.
 func checkFile(st *unix.Stat_t, path string, uid int) error {
 	switch {
 	case st.Mode&unix.S_IFMT != unix.S_IFREG:
 		return errNotRegular(path)
 	case st.Nlink != 1:
-		return &Refusal{path, "the profile has more than one hardlink", "remove the extra hardlink"}
+		return &Refusal{path, "the project file has more than one hardlink", "remove the extra hardlink"}
 	case int(st.Uid) != uid:
-		return &Refusal{path, "the profile is not owned by you", "chown $USER " + path}
+		return &Refusal{path, "the project file is not owned by you", "chown $USER " + path}
 	case st.Mode&0o022 != 0:
-		return &Refusal{path, "the profile is writable by group or others", "chmod go-w " + path}
+		return &Refusal{path, "the project file is writable by group or others", "chmod go-w " + path}
 	}
 	return nil
 }
 
-// checkFolders checks ~/.config/masen, ~/.config and $HOME. It skips missing
-// folders. It follows symlinked folders and checks the target. The overlap check
+// checkDirs checks ~/.config/masen, ~/.config and $HOME. It skips missing
+// directories. It follows symlinked directories and checks the target. The overlap check
 // finds symlinks that lead into writable places.
-func checkFolders(home string, uid int) error {
+func checkDirs(home string, uid int) error {
 	dir, err := Dir(home)
 	if err != nil {
 		return err
@@ -226,41 +226,41 @@ func checkFolders(home string, uid int) error {
 		}
 		switch {
 		case st.Mode&unix.S_IFMT != unix.S_IFDIR:
-			return &Refusal{d, "not a folder", "remove it and create a folder"}
+			return &Refusal{d, "not a directory", "remove it and create a directory"}
 		case int(st.Uid) != uid:
-			return &Refusal{d, "the folder is not owned by you", "chown $USER " + d}
+			return &Refusal{d, "the directory is not owned by you", "chown $USER " + d}
 		case st.Mode&0o022 != 0:
-			return &Refusal{d, "the folder is writable by group or others", "chmod go-w " + d}
+			return &Refusal{d, "the directory is writable by group or others", "chmod go-w " + d}
 		}
 	}
 	return nil
 }
 
-func decode(r io.Reader) (Profile, error) {
+func decode(r io.Reader) (File, error) {
 	dec := yaml.NewDecoder(r)
 	dec.KnownFields(true)
-	var p Profile
+	var p File
 	if err := dec.Decode(&p); err != nil && !errors.Is(err, io.EOF) {
 		// Report only the first issue. The decoder joins all issues with
 		// newlines, and one line is easier to read.
 		var issues *yaml.TypeError
 		if errors.As(err, &issues) && len(issues.Errors) > 0 {
 			first := issues.Errors[0]
-			if head, ok := strings.CutSuffix(first, " not found in type profile.Profile"); ok {
+			if head, ok := strings.CutSuffix(first, " not found in type project.File"); ok {
 				if line, field, ok := strings.Cut(head, ": field "); ok {
-					return Profile{}, fmt.Errorf("%s: unknown profile field %q", line, field)
+					return File{}, fmt.Errorf("%s: unknown project file field %q", line, field)
 				}
 			}
-			return Profile{}, errors.New(first)
+			return File{}, errors.New(first)
 		}
-		return Profile{}, err
+		return File{}, err
 	}
 	var extra yaml.Node
 	if err := dec.Decode(&extra); !errors.Is(err, io.EOF) {
 		if err != nil {
-			return Profile{}, err
+			return File{}, err
 		}
-		return Profile{}, errors.New("the profile must contain exactly one YAML document")
+		return File{}, errors.New("the project file must contain exactly one YAML document")
 	}
 	return p, nil
 }

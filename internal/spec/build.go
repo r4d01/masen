@@ -21,7 +21,7 @@ var hiddenEtc = []string{
 	"/etc/NetworkManager/system-connections", "/etc/wpa_supplicant",
 }
 
-// sysDirs are the system folders that masen copies as they are on the host.
+// sysDirs are the system directories that masen copies as they are on the host.
 var sysDirs = []string{"/bin", "/sbin", "/lib", "/lib64", "/lib32", "/libx32"}
 
 // MasenDest is where the masen binary is inside the sandbox.
@@ -38,22 +38,22 @@ func Build(in Input) (Spec, error) {
 		return Spec{}, fmt.Errorf("HOME must be set to an absolute path")
 	}
 	home = path.Clean(home)
-	if home != in.Profile.Home {
-		return Spec{}, fmt.Errorf("the profile was prepared for the home folder %q, not %q", in.Profile.Home, home)
+	if home != in.Prepared.Home {
+		return Spec{}, fmt.Errorf("the project file was prepared for the home directory %q, not %q", in.Prepared.Home, home)
 	}
-	cwd := in.Profile.Cwd
+	cwd := in.Prepared.Cwd
 	if in.Masen == "" {
 		return Spec{}, fmt.Errorf("the path of the masen executable is missing")
 	}
 
-	ports, err := appendPorts(slices.Clone(in.Profile.Ports), in.CLIPorts, OriginCLI)
+	ports, err := appendPorts(slices.Clone(in.Prepared.Ports), in.CLIPorts, OriginCLI)
 	if err != nil {
 		return Spec{}, err
 	}
 
 	// 1. Add the --mount entries to the prepared mounts. Parse them, expand them,
 	// refuse the bad ones and remove the duplicates.
-	entries, err := resolveMounts(in.Profile.Mounts, in.CLI, OriginCLI, home, cwd)
+	entries, err := resolveMounts(in.Prepared.Mounts, in.CLI, OriginCLI, home, cwd)
 	if err != nil {
 		return Spec{}, err
 	}
@@ -65,7 +65,7 @@ func Build(in Input) (Spec, error) {
 	// 2. Check that each path exists. Find the symlinks and the sources.
 	cwdSrc, err := f.EvalSymlinks(cwd)
 	if err != nil {
-		return Spec{}, fmt.Errorf("current folder %s: %v", cwd, err)
+		return Spec{}, fmt.Errorf("working directory %s: %v", cwd, err)
 	}
 	roots := []string{cwd, cwdSrc}
 	resolved := make([]hostMount, len(entries))
@@ -131,11 +131,11 @@ func Build(in Input) (Spec, error) {
 		return mounts[i].Dest < mounts[j].Dest
 	})
 
-	vars, unset, err := buildEnv(in.Env, in.Profile.EnvKeys, home)
+	vars, unset, err := buildEnv(in.Env, in.Prepared.EnvKeys, home)
 	if err != nil {
 		return Spec{}, err
 	}
-	return Spec{Home: home, Mounts: mounts, Ports: ports, Env: vars, Unset: unset, Allow: in.Profile.Allow}, nil
+	return Spec{Home: home, Mounts: mounts, Ports: ports, Env: vars, Unset: unset, Allow: in.Prepared.Allow}, nil
 }
 
 // hostMount is one mount entry with the host file that it resolved to and the
@@ -149,8 +149,8 @@ type hostMount struct {
 
 func defaultMounts(f fsys, home, cwd, cwdSrc, masen string) ([]Mount, error) {
 	var ms []Mount
-	// The home folder is an empty in-memory folder. The current folder is rw.
-	// If they have the same path, the current folder wins.
+	// The home directory is an empty in-memory directory. The working directory is rw.
+	// If they have the same path, the working directory wins.
 	if home != cwd {
 		ms = append(ms, Mount{Dest: home, Mode: ModeHide, Dir: true})
 	}
@@ -211,9 +211,9 @@ func defaultMounts(f fsys, home, cwd, cwdSrc, masen string) ([]Mount, error) {
 	return ms, nil
 }
 
-// selfBinds returns, for each mount inside a folder mount, a self-bind of each
-// folder between the parent and the mount. The agent cannot rename these
-// folders away. The parent is the nearest enclosing folder mount of any mode.
+// selfBinds returns, for each mount inside a directory mount, a self-bind of each
+// directory between the parent and the mount. The agent cannot rename these
+// directories away. The parent is the nearest enclosing directory mount of any mode.
 // Self-binds are made only under an rw or overlay parent, because a writable
 // self-bind under a ro or hide parent would undo it. The function runs before
 // any self-bind exists, so it never chooses a self-bind as a parent.
@@ -244,7 +244,7 @@ func selfBinds(mounts []Mount) []Mount {
 }
 
 // missingHint tells how to fix a mount whose source is missing. The fix
-// depends on the origin of the entry. It suggests a folder only when the path
+// depends on the origin of the entry. It suggests a directory only when the path
 // in the entry ends in a slash.
 func missingHint(e ResolvedMount) string {
 	create := "create it"

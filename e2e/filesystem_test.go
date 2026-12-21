@@ -17,20 +17,20 @@ import (
 // fsEntry is one mount. It has a path and a mode.
 type fsEntry struct{ Path, Mode string }
 
-// fsVia states how mounts reach masen: from a profile or from --mount.
-var fsVia = []string{"profile", "flag"}
+// fsVia states how mounts reach masen: from a project file or from --mount.
+var fsVia = []string{"project file", "flag"}
 
-// fsArgs returns the masen options for the entries. With via "profile" it
-// writes the profile "fs" and selects it. With "flag" it uses --mount.
+// fsArgs returns the masen options for the entries. With via "project file" it
+// writes the project file "fs" and selects it. With "flag" it uses --mount.
 func fsArgs(t *testing.T, e *testEnv, via string, entries ...fsEntry) []string {
 	t.Helper()
-	if via == "profile" {
+	if via == "project file" {
 		var b strings.Builder
 		b.WriteString("mounts:\n")
 		for _, m := range entries {
 			fmt.Fprintf(&b, "  %q: %s\n", m.Path, m.Mode)
 		}
-		e.writeProfile(t, b.String())
+		e.writeProject(t, b.String())
 		return nil
 	}
 	var args []string
@@ -129,8 +129,8 @@ func fsWantRefused(t *testing.T, r result, words ...string) {
 	}
 }
 
-// fsOutside creates the own folder of the test, outside the project and below the
-// temporary home. The folder has a folder "d" (with the file "f") and a file "file".
+// fsOutside creates the own directory of the test, outside the working directory and below the
+// temporary home. The directory has a directory "d" (with the file "f") and a file "file".
 func fsOutside(t *testing.T, e *testEnv) (dir, file string) {
 	t.Helper()
 	base := filepath.Join(e.Home, "ext")
@@ -170,7 +170,7 @@ echo "pid1: $(cat /proc/1/comm)"
 	}
 	check() // the written home file is absent and nothing else changed
 
-	// Folders that the default view omits. Skip a folder when the own folder
+	// Dirs that the default view omits. Skip a directory when the own directory
 	// of the test is below it, because then masen mounts it there.
 	for _, p := range []string{"/var", "/opt", "/srv"} {
 		if strings.HasPrefix(e.Home, p+"/") {
@@ -183,16 +183,16 @@ echo "pid1: $(cat /proc/1/comm)"
 	}
 }
 
-func TestFSCurrentFolderWritable(t *testing.T) {
+func TestFSCurrentDirWritable(t *testing.T) {
 	e := newEnv(t)
 	r := fsRunSh(t, e, nil, "echo data > created && echo ok")
 	fsWantOK(t, r, "ok\n")
-	if got := fsRead(t, filepath.Join(e.Project, "created")); got != "data\n" {
+	if got := fsRead(t, filepath.Join(e.WorkDir, "created")); got != "data\n" {
 		t.Errorf("host file content %q", got)
 	}
 }
 
-func TestFSMountModesFolder(t *testing.T) {
+func TestFSMountModesDir(t *testing.T) {
 	for _, via := range fsVia {
 		for _, mode := range []string{"ro", "rw", "overlay", "hide"} {
 			t.Run(via+"/"+mode, func(t *testing.T) {
@@ -345,20 +345,20 @@ func TestFSMountErrors(t *testing.T) {
 			})
 		}
 	})
-	t.Run("duplicate in profile", func(t *testing.T) {
+	t.Run("duplicate in project file", func(t *testing.T) {
 		e := newEnv(t)
 		dir, _ := fsOutside(t, e)
-		// The same folder with two spellings.
-		e.writeProfile(t, fmt.Sprintf("mounts:\n  %q: ro\n  %q: rw\n", dir, dir+"/"))
+		// The same directory with two spellings.
+		e.writeProject(t, fmt.Sprintf("mounts:\n  %q: ro\n  %q: rw\n", dir, dir+"/"))
 		check := fsWatch(t, e.Home)
 		r := run(t, e, "touch", "ran")
 		fsWantRefused(t, r, dir)
 		check()
 	})
-	t.Run("duplicate between profile and flag", func(t *testing.T) {
+	t.Run("duplicate between project file and flag", func(t *testing.T) {
 		e := newEnv(t)
 		dir, _ := fsOutside(t, e)
-		e.writeProfile(t, fmt.Sprintf("mounts:\n  %q: ro\n", dir))
+		e.writeProject(t, fmt.Sprintf("mounts:\n  %q: ro\n", dir))
 		check := fsWatch(t, e.Home)
 		r := run(t, e, "--mount", dir+":rw", "touch", "ran")
 		fsWantRefused(t, r, dir)
@@ -377,7 +377,7 @@ func TestFSMountErrors(t *testing.T) {
 func TestFSRenameProtection(t *testing.T) {
 	setup := func(t *testing.T) *testEnv {
 		e := newEnv(t)
-		fsWrite(t, filepath.Join(e.Project, "a", "b", "c", "f"), "f\n")
+		fsWrite(t, filepath.Join(e.WorkDir, "a", "b", "c", "f"), "f\n")
 		return e
 	}
 	mvScript := `
@@ -391,17 +391,17 @@ done
 			opts := fsArgs(t, e, via, fsEntry{".", "rw"}, fsEntry{"a/b/c", "ro"})
 			// When mv copies as a fallback, it can leave a copy in the writable project.
 			// The protected tree must not move.
-			check := fsWatch(t, e.Profile, filepath.Join(e.Project, "a"))
+			check := fsWatch(t, e.ConfigDir, filepath.Join(e.WorkDir, "a"))
 			r := fsRunSh(t, e, opts, mvScript)
 			fsWantOK(t, r, "a blocked\na/b blocked\na/b/c blocked\n")
 			check()
-			if got := fsRead(t, filepath.Join(e.Project, "a", "b", "c", "f")); got != "f\n" {
+			if got := fsRead(t, filepath.Join(e.WorkDir, "a", "b", "c", "f")); got != "f\n" {
 				t.Errorf("the protected file changed: %q", got)
 			}
-			// The intermediate folders stay writable.
+			// The intermediate directories stay writable.
 			r = fsRunSh(t, e, opts, "touch a/b/new && echo ok")
 			fsWantOK(t, r, "ok\n")
-			if !fsExists(filepath.Join(e.Project, "a", "b", "new")) {
+			if !fsExists(filepath.Join(e.WorkDir, "a", "b", "new")) {
 				t.Errorf("a write into a/b did not reach the host")
 			}
 		})
@@ -412,7 +412,7 @@ done
 			check := fsWatch(t, e.Home)
 			r := fsRunSh(t, e, opts, "touch a/in-a a/b/in-b && echo ok && ls a a/b | tr '\\n' ' '")
 			fsWantOK(t, r, "ok\na: b in-a  a/b: c in-b ")
-			check() // nothing reached the host, also not in the intermediate folders
+			check() // nothing reached the host, also not in the intermediate directories
 		})
 	}
 }
@@ -422,22 +422,22 @@ done
 func TestFSRestrictiveParent(t *testing.T) {
 	setup := func(t *testing.T) *testEnv {
 		e := newEnv(t)
-		fsWrite(t, filepath.Join(e.Project, "a", "b", "secret", "key"), "k\n")
-		fsWrite(t, filepath.Join(e.Project, "a", "b", "sibling"), "s\n")
+		fsWrite(t, filepath.Join(e.WorkDir, "a", "b", "secret", "key"), "k\n")
+		fsWrite(t, filepath.Join(e.WorkDir, "a", "b", "sibling"), "s\n")
 		return e
 	}
 	t.Run("ro", func(t *testing.T) {
 		e := setup(t)
-		opts := fsArgs(t, e, "profile", fsEntry{"a", "ro"}, fsEntry{"a/b/secret", "hide"})
-		check := fsWatch(t, e.Profile, filepath.Join(e.Project, "a"), filepath.Join(e.Project, "a", "b"))
+		opts := fsArgs(t, e, "project file", fsEntry{"a", "ro"}, fsEntry{"a/b/secret", "hide"})
+		check := fsWatch(t, e.ConfigDir, filepath.Join(e.WorkDir, "a"), filepath.Join(e.WorkDir, "a", "b"))
 		r := fsRunSh(t, e, opts, "if touch a/b/new 2>/dev/null; then echo writable; else echo blocked; fi; cat a/b/sibling; ls a/b/secret | wc -l")
 		fsWantOK(t, r, "blocked\ns\n0\n")
 		check()
 	})
 	t.Run("hide", func(t *testing.T) {
 		e := setup(t)
-		opts := fsArgs(t, e, "profile", fsEntry{"a", "hide"}, fsEntry{"a/b/secret", "hide"})
-		check := fsWatch(t, e.Profile, filepath.Join(e.Project, "a", "b"))
+		opts := fsArgs(t, e, "project file", fsEntry{"a", "hide"}, fsEntry{"a/b/secret", "hide"})
+		check := fsWatch(t, e.ConfigDir, filepath.Join(e.WorkDir, "a", "b"))
 		r := fsRunSh(t, e, opts, "if test -e a/b/sibling; then echo visible; else echo missing; fi")
 		fsWantOK(t, r, "missing\n")
 		check()
@@ -506,7 +506,7 @@ func TestFSDefaultPaths(t *testing.T) {
 		})
 		t.Run(via+"/project-ro", func(t *testing.T) {
 			e := newEnv(t)
-			fsWrite(t, filepath.Join(e.Project, "f"), "f\n")
+			fsWrite(t, filepath.Join(e.WorkDir, "f"), "f\n")
 			opts := fsArgs(t, e, via, fsEntry{".", "ro"})
 			check := fsWatch(t, e.Home)
 			fsWantOK(t, fsRunSh(t, e, opts, `cat f; if touch new 2>/dev/null; then echo WRITABLE; fi`), "f\n")
@@ -515,7 +515,7 @@ func TestFSDefaultPaths(t *testing.T) {
 		t.Run(via+"/project-overlay", func(t *testing.T) {
 			needOverlay(t)
 			e := newEnv(t)
-			fsWrite(t, filepath.Join(e.Project, "f"), "f\n")
+			fsWrite(t, filepath.Join(e.WorkDir, "f"), "f\n")
 			opts := fsArgs(t, e, via, fsEntry{".", "overlay"})
 			check := fsWatch(t, e.Home)
 			script := `echo changed > f && touch new && rm -f f2 && echo "$(cat f) $(ls | tr '\n' ' ')"`
@@ -535,7 +535,7 @@ func TestFSRefusedMountPaths(t *testing.T) {
 				check := fsWatch(t, e.Home)
 				// If the sandbox started, the program would create a marker in the
 				// project.
-				r := fsRunSh(t, e, opts, "touch "+filepath.Join(e.Project, "marker")+"; echo ran")
+				r := fsRunSh(t, e, opts, "touch "+filepath.Join(e.WorkDir, "marker")+"; echo ran")
 				fsWantRefused(t, r, p)
 				check()
 			})
@@ -588,11 +588,11 @@ func TestFSSymlinkCheck(t *testing.T) {
 			e := newEnv(t)
 			ssh := filepath.Join(e.Home, ".ssh")
 			fsWrite(t, filepath.Join(ssh, "id"), "private\n")
-			hooks := filepath.Join(e.Project, ".git", "hooks")
+			hooks := filepath.Join(e.WorkDir, ".git", "hooks")
 			fsSymlink(t, ssh, hooks)
 			opts := fsArgs(t, e, via, fsEntry{".git/hooks", "ro"})
 			check := fsWatch(t, e.Home)
-			r := fsRunSh(t, e, opts, "touch "+filepath.Join(e.Project, "marker")+"; echo ran")
+			r := fsRunSh(t, e, opts, "touch "+filepath.Join(e.WorkDir, "marker")+"; echo ran")
 			fsWantRefused(t, r, hooks, ssh)
 			check()
 		})
@@ -600,11 +600,11 @@ func TestFSSymlinkCheck(t *testing.T) {
 			e := newEnv(t)
 			other := filepath.Join(e.Home, "other")
 			fsWrite(t, filepath.Join(other, "key"), "key\n")
-			secrets := filepath.Join(e.Project, "secrets")
+			secrets := filepath.Join(e.WorkDir, "secrets")
 			fsSymlink(t, other, secrets)
 			opts := fsArgs(t, e, via, fsEntry{"secrets/key", "hide"})
 			check := fsWatch(t, e.Home)
-			r := fsRunSh(t, e, opts, "touch "+filepath.Join(e.Project, "marker")+"; echo ran")
+			r := fsRunSh(t, e, opts, "touch "+filepath.Join(e.WorkDir, "marker")+"; echo ran")
 			fsWantRefused(t, r, secrets, other)
 			check()
 		})
@@ -640,15 +640,15 @@ func TestFSSymlinkMountsCreateNothing(t *testing.T) {
 	check()
 }
 
-// Masen refuses a link in the project that is reachable only through the target
-// of another link (~/trusted-alias -> project/planted -> ~/private).
+// Masen refuses a link in the working directory that is reachable only through the target
+// of another link (~/trusted-alias -> workdir/planted -> ~/private).
 func TestFSSymlinkChain(t *testing.T) {
 	for _, via := range fsVia {
 		t.Run(via, func(t *testing.T) {
 			e := newEnv(t)
 			private := filepath.Join(e.Home, "private")
 			fsWrite(t, filepath.Join(private, "secret"), "secret\n")
-			planted := filepath.Join(e.Project, "planted")
+			planted := filepath.Join(e.WorkDir, "planted")
 			fsSymlink(t, private, planted)
 			fsSymlink(t, planted, filepath.Join(e.Home, "trusted-alias"))
 			opts := fsArgs(t, e, via, fsEntry{"~/trusted-alias", "ro"})

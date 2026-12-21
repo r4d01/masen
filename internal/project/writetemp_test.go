@@ -1,4 +1,4 @@
-package profile
+package project
 
 import (
 	"bytes"
@@ -9,7 +9,7 @@ import (
 	"testing"
 )
 
-// A failed write leaves no partial file in the folder. Only a child process
+// A failed write leaves no partial file in the directory. Only a child process
 // sets the write limit.
 func TestWriteTempFailureLeavesNothing(t *testing.T) {
 	if dir := os.Getenv("MASEN_WRITETEMP_DIR"); dir != "" {
@@ -30,6 +30,6 @@ func TestWriteTempFailureLeavesNothing(t *testing.T) {
 		t.Fatalf("child: %v\n%s", err, out)
 	}
 	if got := listing(t, dir); len(got) != 0 {
-		t.Errorf("folder not empty: %v", got)
+		t.Errorf("directory not empty: %v", got)
 	}
 }

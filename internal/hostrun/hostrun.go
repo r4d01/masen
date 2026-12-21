@@ -19,7 +19,7 @@ import (
 	"github.com/r4d01/masen/internal/bwrap"
 	"github.com/r4d01/masen/internal/forward"
 	"github.com/r4d01/masen/internal/menu"
-	"github.com/r4d01/masen/internal/profile"
+	"github.com/r4d01/masen/internal/project"
 	"github.com/r4d01/masen/internal/spec"
 	"github.com/r4d01/masen/internal/summary"
 )
@@ -39,7 +39,7 @@ type deps struct {
 	endBySignal      func(os.Signal)
 	run              func(runConfig) int
 	edit             func(editConfig) int
-	importProfile    func(editConfig, string) int
+	importProject    func(editConfig, string) int
 }
 
 // Main runs the role and returns the exit code.
@@ -47,7 +47,7 @@ func Main(args []string) int {
 	return main(args, deps{
 		getenv:      os.Getenv,
 		environ:     os.Environ,
-		physicalCwd: profile.PhysicalCwd,
+		physicalCwd: project.PhysicalCwd,
 		executable: func() (string, error) {
 			p, err := os.Executable()
 			if err != nil {
@@ -67,7 +67,7 @@ func Main(args []string) int {
 		endBySignal:   endBySignal,
 		run:           run,
 		edit:          edit,
-		importProfile: importProfile,
+		importProject: importProject,
 	})
 }
 
@@ -90,20 +90,20 @@ func endBySignal(sig os.Signal) {
 	time.Sleep(time.Second) // the signal is on its way
 }
 
-// hostFor returns the values that the profile variables take from the host.
-func hostFor(getenv func(string) string) profile.Host {
-	return profile.Host{UserID: os.Getuid(), WaylandDisplay: getenv("WAYLAND_DISPLAY")}
+// hostFor returns the values that the project file variables take from the host.
+func hostFor(getenv func(string) string) project.Host {
+	return project.Host{UserID: os.Getuid(), WaylandDisplay: getenv("WAYLAND_DISPLAY")}
 }
 
-// hostVariables returns the values of the profile variables for the project
-// folder cwd.
-func hostVariables(cwd string, getenv func(string) string) profile.Variables {
+// hostVariables returns the values of the project file variables for the working
+// directory cwd.
+func hostVariables(cwd string, getenv func(string) string) project.Variables {
 	h := hostFor(getenv)
-	return profile.Variables{WorkingDir: cwd, UserID: h.UserID, WaylandDisplay: h.WaylandDisplay}
+	return project.Variables{WorkingDir: cwd, UserID: h.UserID, WaylandDisplay: h.WaylandDisplay}
 }
 
 // failf prints a masen error line and returns the exit code 125. The callers
-// must escape the values from the profile, the file system or errors.
+// must escape the values from the project file, the file system or errors.
 func failf(w io.Writer, format string, a ...any) int {
 	fmt.Fprintf(w, "masen: "+format+"\n", a...)
 	return 125
@@ -129,11 +129,11 @@ func main(args []string, d deps) int {
 	home := d.getenv("HOME")
 	cwd, err := d.physicalCwd()
 	if err != nil {
-		return fail(fmt.Errorf("cannot find the current folder: %v", err))
+		return fail(fmt.Errorf("cannot find the working directory: %v", err))
 	}
 	if err := checkCwd(cwd, home); err != nil {
 		if opts.edit || opts.importSrc != "" {
-			return failf(d.stderr, "does not run in %s; work in a project folder below it", summary.Escape(cwd))
+			return failf(d.stderr, "does not run in %s; work in a directory below it", summary.Escape(cwd))
 		}
 		return fail(err)
 	}
@@ -142,13 +142,13 @@ func main(args []string, d deps) int {
 	case opts.edit:
 		return d.edit(cfg)
 	case opts.importSrc != "":
-		return d.importProfile(cfg, opts.importSrc)
+		return d.importProject(cfg, opts.importSrc)
 	}
-	res, err := profile.Load(home, cwd, hostFor(d.getenv))
+	res, err := project.Load(home, cwd, hostFor(d.getenv))
 	if err != nil {
 		return fail(err)
 	}
-	prepared, err := prepareProfile(res.Profile, home, cwd)
+	prepared, err := prepareProject(res.File, home, cwd)
 	if err != nil {
 		if res.Found {
 			return fail(fmt.Errorf("%s: %w", res.Path, err))
@@ -173,7 +173,7 @@ func main(args []string, d deps) int {
 	}
 
 	in := spec.Input{
-		Profile:  prepared,
+		Prepared: prepared,
 		CLI:      opts.mounts,
 		CLIPorts: opts.ports,
 		Env:      d.environ(),
@@ -185,7 +185,7 @@ func main(args []string, d deps) int {
 	}
 
 	rw := rwPaths(cwd, sp)
-	if err := profile.CheckOverlap(home, cwd, rw); err != nil {
+	if err := project.CheckOverlap(home, cwd, rw); err != nil {
 		return fail(err)
 	}
 	if err := checkExecutable("masen", masen, cwd, rw); err != nil {
@@ -193,8 +193,8 @@ func main(args []string, d deps) int {
 	}
 	if opts.inspect {
 		color := summary.UseColor(d.stderrIsTerminal, d.getenv("NO_COLOR"))
-		summary.Print(d.stderr, summary.Info{ProfilePath: res.Path, ProfileFound: res.Found, ProjectDir: cwd, Spec: sp}, color)
-		summary.PrintPlan(d.stderr, entrypointItems(res.Profile.Entrypoints), color)
+		summary.Print(d.stderr, summary.Info{ProjectPath: res.Path, ProjectFound: res.Found, WorkDir: cwd, Spec: sp}, color)
+		summary.PrintPlan(d.stderr, entrypointItems(res.File.Entrypoints), color)
 		return 0
 	}
 	if err := checkExecutable("bwrap", bwrapPath, cwd, rw); err != nil {
@@ -215,7 +215,7 @@ func main(args []string, d deps) int {
 	}
 
 	color := summary.UseColor(d.stderrIsTerminal, d.getenv("NO_COLOR"))
-	summary.Print(d.stderr, summary.Info{ProfilePath: res.Path, ProfileFound: res.Found, Entrypoint: entrypoint, ProjectDir: cwd, Spec: sp}, color)
+	summary.Print(d.stderr, summary.Info{ProjectPath: res.Path, ProjectFound: res.Found, Entrypoint: entrypoint, WorkDir: cwd, Spec: sp}, color)
 
 	return d.run(runConfig{Bwrap: bwrapPath, Argv: argv, Files: files, Forward: fwd, Spec: sp, Color: color})
 }
@@ -224,7 +224,7 @@ func main(args []string, d deps) int {
 const maxListedNames = 10
 
 // entrypointNames lists at most maxListedNames names, then "and N more".
-func entrypointNames(eps []profile.Entrypoint) string {
+func entrypointNames(eps []project.Entrypoint) string {
 	var names []string
 	for i, ep := range eps {
 		if i == maxListedNames {
@@ -237,7 +237,7 @@ func entrypointNames(eps []profile.Entrypoint) string {
 }
 
 // entrypointItems returns the names of the entrypoints.
-func entrypointItems(eps []profile.Entrypoint) []string {
+func entrypointItems(eps []project.Entrypoint) []string {
 	names := make([]string, len(eps))
 	for i, ep := range eps {
 		names[i] = ep.Name
@@ -248,15 +248,15 @@ func entrypointItems(eps []profile.Entrypoint) []string {
 // chooseProgram returns the command to run and the name of its entrypoint
 // (empty for a program from the command line). The program is one of these:
 // the program from the command line, the entrypoint that --entrypoint names,
-// the only entrypoint of the profile, or the entrypoint that the user chose
+// the only entrypoint of the project file, or the entrypoint that the user chose
 // from the menu.
 // When there is no program, it has printed the error. It then returns a nil
 // program and the exit code.
-func chooseProgram(opts options, res profile.Result, d deps) ([]string, string, int) {
+func chooseProgram(opts options, res project.Result, d deps) ([]string, string, int) {
 	if len(opts.program) > 0 {
 		return opts.program, "", 0
 	}
-	eps := res.Profile.Entrypoints
+	eps := res.File.Entrypoints
 	if opts.entrypoint != "" {
 		for _, ep := range eps {
 			if ep.Name == opts.entrypoint {
@@ -265,18 +265,18 @@ func chooseProgram(opts options, res profile.Result, d deps) ([]string, string, 
 		}
 		switch {
 		case !res.Found:
-			return nil, "", failf(d.stderr, "--entrypoint %s needs a profile, and there is none for this folder; create one with masen --import <file or URL>", summary.Escape(opts.entrypoint))
+			return nil, "", failf(d.stderr, "--entrypoint %s needs a project file, and there is none for this directory; create one with masen --import <file or URL>", summary.Escape(opts.entrypoint))
 		case len(eps) == 0:
-			return nil, "", failf(d.stderr, "--entrypoint %s: the profile has no entrypoints; add them with masen --edit", summary.Escape(opts.entrypoint))
+			return nil, "", failf(d.stderr, "--entrypoint %s: the project file has no entrypoints; add them with masen --edit", summary.Escape(opts.entrypoint))
 		}
-		return nil, "", failf(d.stderr, "no entrypoint %q in the profile; entrypoints: %s", opts.entrypoint, entrypointNames(eps))
+		return nil, "", failf(d.stderr, "no entrypoint %q in the project file; entrypoints: %s", opts.entrypoint, entrypointNames(eps))
 	}
 	switch len(eps) {
 	case 0:
 		if res.Found {
 			return nil, "", usageError(d.stderr, errNoProgramNoEntry)
 		}
-		return nil, "", usageError(d.stderr, errNoProgramNoProfile)
+		return nil, "", usageError(d.stderr, errNoProgramNoProject)
 	case 1:
 		return eps[0].Command, eps[0].Name, 0
 	}
