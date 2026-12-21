@@ -31,7 +31,7 @@ Daily work has small obstacles. A narrow menu can show two names that look the s
 - **Done when:** Two names with the same first 27 characters at 32 columns cause a refusal before raw mode, with exit 125 and the names. A menu with 24 entries on 24 rows lists ten names, `and 14 more` and `masen --inspect`. A long description is cut and the menu shows. Normal selection at 80 columns works. The manual quotes the messages and a test checks them. `go test -count=20 ./internal/menu` passes.
 
 ### 02-manual
-- **Status:** to do
+- **Status:** done
 - **Goal:** Correct the manual and README text that is still wrong (D1–D4).
 - **Touches:** README.md, manual/ports.md, manual/import-edit.md, manual/exit-codes.md, manual/mounts.md, manual/install.md, manual/recipes.md, internal/spec/ports_test.go, internal/profile/manual_examples_test.go
 - **Depends on:** none

@@ -6,6 +6,8 @@ import (
 	"strconv"
 	"strings"
 	"testing"
+
+	"github.com/r4d01/masen/internal/spec"
 )
 
 const (
@@ -67,4 +69,104 @@ func TestYAMLExamplesFinder(t *testing.T) {
 	if len(got) != 2 || got[0] != "x: 1\n" || got[1] != "y: 2\n" {
 		t.Errorf("yamlExamples = %q", got)
 	}
+}
+
+// manualPage returns the text of a manual page.
+func manualPage(t *testing.T, name string) string {
+	t.Helper()
+	data, err := os.ReadFile(filepath.Join("..", "..", "manual", name))
+	if err != nil {
+		t.Fatal(err)
+	}
+	return string(data)
+}
+
+// The profile of the ports page and its --port command use different host ports.
+func TestManualPortsExampleWithPortFlag(t *testing.T) {
+	examples := yamlExamples(manualPage(t, "ports.md"))
+	if len(examples) == 0 {
+		t.Fatal("no yaml example in ports.md")
+	}
+	p, err := Parse([]byte(examples[0]), Variables{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	seen := map[uint16]bool{}
+	for _, entry := range append(p.Ports, "3000") {
+		port, err := spec.ParsePort(entry)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if seen[port.HostPort] {
+			t.Errorf("host port %d is used twice", port.HostPort)
+		}
+		seen[port.HostPort] = true
+	}
+	if len(seen) != 2 {
+		t.Errorf("host ports = %v, want 2", seen)
+	}
+}
+
+// The recipe lines use variables, and they expand for another user and project.
+func TestManualRecipeVariables(t *testing.T) {
+	text := manualPage(t, "recipes.md")
+	for _, hard := range []string{"-home-you-src-myproject", "/run/user/1000/wayland-0"} {
+		if strings.Contains(text, hard) {
+			t.Errorf("recipes.md has the fixed text %q", hard)
+		}
+	}
+	var joined string
+	for _, example := range yamlExamples(text) {
+		joined += example
+	}
+	if !strings.Contains(joined, "${masen.UserID}") || !strings.Contains(joined, "${masen.ClaudeCodeEscapedWorkingDirectoryPath}") {
+		t.Fatal("the recipes do not use the variables")
+	}
+	vars := Variables{WorkingDir: "/home/me/work/app", UserID: 1234, WaylandDisplay: "wayland-1"}
+	for _, example := range yamlExamples(text) {
+		if !strings.Contains(example, "${masen.WaylandDisplay}") {
+			continue
+		}
+		p, err := Parse([]byte(example), vars)
+		if err != nil {
+			t.Fatal(err)
+		}
+		found := false
+		for _, m := range p.Mounts {
+			found = found || m.Path == "/run/user/1234/wayland-1"
+		}
+		if !found {
+			t.Errorf("no /run/user/1234/wayland-1 in %v", p.Mounts)
+		}
+	}
+}
+
+// A command block with several import sources runs one import: the other
+// sources are comments.
+func TestManualImportBlocksRunOneImport(t *testing.T) {
+	for _, name := range []string{"import-edit.md", "recipes.md", "profiles.md", "usage.md"} {
+		for _, block := range shBlocks(manualPage(t, name)) {
+			n := 0
+			for _, line := range strings.Split(block, "\n") {
+				if strings.HasPrefix(strings.TrimSpace(line), "masen --import ") {
+					n++
+				}
+			}
+			if n > 1 {
+				t.Errorf("%s: a block runs %d imports:\n%s", name, n, block)
+			}
+		}
+	}
+}
+
+// shBlocks returns the bodies of the ```sh fenced blocks of text.
+func shBlocks(text string) []string {
+	var out []string
+	parts := strings.Split(text, "```sh\n")
+	for _, part := range parts[1:] {
+		if end := strings.Index(part, "```"); end >= 0 {
+			out = append(out, part[:end])
+		}
+	}
+	return out
 }

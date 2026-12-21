@@ -60,7 +60,7 @@ mounts:
   ~/.claude/.credentials.json: rw    # credentials; rw keeps refreshes, overlay loses them
   ~/.claude.json: overlay            # stops the theme and trust prompts; overlay: holds mcpServers
   ~/.claude/settings.json: overlay   # e.g. permissions.defaultMode; overlay: holds hooks
-  ~/.claude/projects/-home-you-src-myproject: rw   # this folder's sessions and auto-memory; replace it for another folder; must exist: mkdir -p it
+  ~/.claude/projects/${masen.ClaudeCodeEscapedWorkingDirectoryPath}: rw   # this folder's sessions and auto-memory; must exist: mkdir -p it
 allow:
   - api.anthropic.com                # model requests
   - platform.claude.com              # token exchange and refresh
@@ -105,7 +105,7 @@ Requirements: a Wayland desktop; VS Code installed from the `.deb` or `.rpm` pac
 
 ```yaml
 mounts:
-  /run/user/1000/wayland-0: ro       # the Wayland socket of your session; the starter template uses variables for your user id and $WAYLAND_DISPLAY
+  /run/user/${masen.UserID}/${masen.WaylandDisplay}: ro   # the Wayland socket of your session
   ~/.config/Code: overlay            # VS Code writes logs and state here; ro fails at startup
   /usr/bin/xdg-open: hide            # a clicked link fails instead of starting a browser with an empty profile; delete on a host without it
   ~/.vscode/extensions: ro           # host extensions, Claude Code's included; install them on the host
@@ -151,14 +151,15 @@ masen --entrypoint vscode
 ```sh
 cd ~/src/myproject
 masen --import ~/opt/masen-src/templates/starter.yaml.tmpl
-masen --import https://raw.githubusercontent.com/r4d01/masen/main/templates/starter.yaml.tmpl
+# Instead, after you read the remote template, use this command:
+# masen --import https://raw.githubusercontent.com/r4d01/masen/main/templates/starter.yaml.tmpl
 ```
 
 Use it only when you want all four tools in one folder, and read the first section of this page: every entrypoint shares every mount, `env` name and allowed host. So `claude` can read the GitHub CLI login and use the Wayland socket, and `vscode` can read the Claude Code credentials. Delete the parts you don't need, change the lines marked `adapt`, then run `masen true` and read the summary.
 
 It does not run on a host without the listed tools: with the Claude installation missing, both `masen true` and `masen --entrypoint claude` fail.
 
-The template uses four variables. masen expands them on every run (see [profiles.md](profiles.md#variables)):
+A profile can use four variables. The recipes and the starter template use the folder name for Claude Code, the user ID and the Wayland display. The profile file keeps the names as written. masen expands them on every run (see [profiles.md](profiles.md#variables)):
 
 - `${masen.WorkingDirectory}`: the current folder's physical path.
 - `${masen.ClaudeCodeEscapedWorkingDirectoryPath}`: the name Claude Code gives that folder under `~/.claude/projects/`. In a new folder, that folder may not exist yet: make it with `mkdir -p` on the host.
