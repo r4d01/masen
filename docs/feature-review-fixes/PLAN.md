@@ -19,7 +19,7 @@ An external review found a loss of data: `--edit` and `--import` delete an unrea
 ## Tasks
 
 ### 01-keep-draft
-- **Status:** to do
+- **Status:** done
 - **Goal:** Keep an unreadable regular draft of `--edit` and `--import`, and tell the user where it is.
 - **Touches:** internal/hostrun/session.go, internal/hostrun/edit_integration_test.go, internal/hostrun/import_integration_test.go, manual/import-edit.md
 - **Depends on:** none
