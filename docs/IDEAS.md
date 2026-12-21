@@ -1,6 +1,5 @@
 # Ideas
 
-- Feature `ste-comments` (after `profile-variables`, before `everyday-usability`): rewrite all existing code comments in `cmd`, `internal` and `e2e` (about 1,180 lines) in ASD-STE100 Simplified Technical English; comments only, no code change.
 - Feature `everyday-usability` (after `ste-comments`): G2 menu refuses names that do not fit, G3 short usage errors and help examples (both point to `masen --inspect` for all names), and D manual fixes re-checked against run-time expansion (D3/D4 partly obsolete).
 - everyday-usability: a mistyped folder path for `--import` gets the template error "x is not a profile template: --import takes a .yaml.tmpl file"; consider a message that also names folders.
 - everyday-usability: `--inspect` shows the ports two times (the "Ports:" section and the "Planned port:" lines); consider removing one.
