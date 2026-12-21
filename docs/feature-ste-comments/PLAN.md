@@ -24,7 +24,7 @@ CLAUDE.md requires ASD-STE100 for code comments, but the existing comments came 
 ## Tasks
 
 ### 01-hostrun
-- **Status:** to do
+- **Status:** done
 - **Goal:** Rewrite the comments in `internal/hostrun` (about 220 lines).
 - **Touches:** internal/hostrun/
 - **Depends on:** none
@@ -32,7 +32,7 @@ CLAUDE.md requires ASD-STE100 for code comments, but the existing comments came 
 - **Done when:** Every comment follows the checklist. The comment-only check passes. Lint, unit, integration and e2e tests pass.
 
 ### 02-spec
-- **Status:** to do
+- **Status:** done
 - **Goal:** Rewrite the comments in `internal/spec`, `internal/bwrap` and `internal/summary` (about 280 lines).
 - **Touches:** internal/spec/, internal/bwrap/, internal/summary/
 - **Depends on:** none
@@ -40,7 +40,7 @@ CLAUDE.md requires ASD-STE100 for code comments, but the existing comments came 
 - **Done when:** Same as 01-hostrun, for these packages.
 
 ### 03-profile
-- **Status:** to do
+- **Status:** done
 - **Goal:** Rewrite the comments in `internal/profile`, `internal/source` and `internal/menu` (about 250 lines).
 - **Touches:** internal/profile/, internal/source/, internal/menu/
 - **Depends on:** none
@@ -48,7 +48,7 @@ CLAUDE.md requires ASD-STE100 for code comments, but the existing comments came 
 - **Done when:** Same as 01-hostrun, for these packages.
 
 ### 04-e2e
-- **Status:** to do
+- **Status:** done
 - **Goal:** Rewrite the comments in `e2e` and `cmd/masen` (about 175 lines).
 - **Touches:** e2e/, cmd/masen/
 - **Depends on:** none
@@ -56,7 +56,7 @@ CLAUDE.md requires ASD-STE100 for code comments, but the existing comments came 
 - **Done when:** Same as 01-hostrun, for these packages.
 
 ### 05-runtime
-- **Status:** to do
+- **Status:** done
 - **Goal:** Rewrite the comments in `internal/control`, `sandboxinit`, `term`, `proxy`, `forward`, `connect` and `pipe` (about 330 lines).
 - **Touches:** internal/control/, internal/sandboxinit/, internal/term/, internal/proxy/, internal/forward/, internal/connect/, internal/pipe/
 - **Depends on:** none
@@ -64,7 +64,7 @@ CLAUDE.md requires ASD-STE100 for code comments, but the existing comments came 
 - **Done when:** Same as 01-hostrun, for these packages. The integration tests of the concurrent packages also pass with `-count=20`.
 
 ### 06-templates
-- **Status:** to do
+- **Status:** done
 - **Goal:** Rewrite the comments in `templates/*.yaml.tmpl`.
 - **Touches:** templates/
 - **Depends on:** none
