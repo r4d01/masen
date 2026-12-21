@@ -89,14 +89,19 @@ A project file applies only to the directory where you created it. In a subdirec
 
 ## Inspect
 
-`masen --inspect` shows what a run of `masen PROGRAM` gets in this directory: the top level only. It loads and checks the project file, resolves the mounts and prints the full summary with the last line. Then it lists each entrypoint with its profiles:
+`masen --inspect` shows what a run of `masen PROGRAM` gets in this directory: the top level only. It loads and checks the project file, resolves the mounts and prints the full summary with the last line. If the project file has entrypoints, the output starts with a label and ends with a list of the entrypoints with their profiles:
 
 ```
+Preview for masen PROGRAM (top level only).
+...
 Entrypoints:
   build  top level only
   review  uses git, claude
+To preview an entrypoint, run masen --inspect --entrypoint NAME
 No ports opened. No program started.
 ```
+
+The line `...` stands for the summary. If there is only one entrypoint, the line `To preview an entrypoint` has its name in place of `NAME`. Without entrypoints, there is no label and no such line.
 
 `masen --inspect --entrypoint NAME` prints the same summary as a run of that entrypoint, with the line `Entrypoint: NAME`. It does not list the entrypoints. It ends with the line `No ports opened. No program started.`
 

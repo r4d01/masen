@@ -17,7 +17,7 @@ The working directory is read-write, `.git` included. The program can read, chan
 - Mounts (`hide`, `ro`, `overlay`, `rw`, `dev`) from the project file or `--mount`.
 - Profiles: named sets of mounts, env names, allowed hosts and ports. Each entrypoint gets only the top level and the profiles in its `use` list.
 - One project file per directory, created with `--import` (from a template, a URL or a different directory) and changed with `--edit`. A project file keeps its `${masen.*}` variables.
-- `--inspect` shows what a run gets, but does not start a run.
+- `--inspect` shows what a run gets, but does not start a run. `--inspect --entrypoint NAME` shows what an entrypoint gets.
 - Network only through a proxy to allowed hosts, with refused requests listed after the run.
 - Exposed ports with `--port` or `ports:`.
 - A warning and a summary of everything the sandbox can reach, before every run.
@@ -94,10 +94,11 @@ Imported project file has not been modified. Do you want to use it anyway? [y/N]
 Answer `y` to keep it. The source can also be an `https://` URL, or a different directory that has a masen project file: masen then copies the project file of that directory. Then run it:
 
 ```sh
+masen --inspect --entrypoint hello   # show what hello gets, without a run
 masen                       # runs the only entrypoint; with several, shows a menu
 masen --entrypoint hello    # runs it by name
 masen --edit                # change this directory's project file
-masen --inspect             # show what a run gets, without a run
+masen --inspect             # show what masen PROGRAM gets, and list all entrypoints
 ```
 
 `--edit` saves your text as you typed it, also when the project file has errors. A message that ends in `; saved` means your text is in the project file: run `masen --edit` again to fix it. See the [editing outcomes](manual/import-edit.md#exit-codes) for other cases. Project files are kept in `~/.config/masen/`, one per directory, outside the sandbox: the program cannot reach them unless you mount that directory.

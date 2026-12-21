@@ -192,9 +192,15 @@ type PlanEntry struct {
 	Use  []string
 }
 
+// PrintPreviewLabel tells that the summary that follows is the one of a run of
+// a program from the command line, not of an entrypoint.
+func PrintPreviewLabel(w io.Writer) {
+	fmt.Fprintln(w, "Preview for masen PROGRAM (top level only).")
+}
+
 // PrintPlan writes what --inspect adds to the summary: each entrypoint with
-// its profiles. The summary already lists the ports. It says that masen opened
-// and started nothing.
+// its profiles, and the command that previews an entrypoint. The summary
+// already lists the ports. It says that masen opened and started nothing.
 func PrintPlan(w io.Writer, entrypoints []PlanEntry, color bool) {
 	st := style{color}
 	p := func(format string, a ...any) { fmt.Fprintf(w, format+"\n", a...) }
@@ -213,6 +219,13 @@ func PrintPlan(w io.Writer, entrypoints []PlanEntry, color bool) {
 			use = "uses " + strings.Join(esc, ", ")
 		}
 		p("  %s  %s", Escape(ep.Name), use)
+	}
+	if len(entrypoints) > 0 {
+		name := "NAME"
+		if len(entrypoints) == 1 {
+			name = Escape(entrypoints[0].Name)
+		}
+		p("To preview an entrypoint, run masen --inspect --entrypoint %s", name)
 	}
 	PrintNothingRan(w)
 }

@@ -38,7 +38,8 @@ options:
   --entrypoint NAME    run the entrypoint NAME of the project file instead of a program
   --inspect            show what a run gets, then stop: no menu, no port opened,
                        no program started. With --entrypoint, show what that
-                       entrypoint gets. Without it, list all entrypoints
+                       entrypoint gets. Without it, show what masen PROGRAM
+                       gets, and list all entrypoints
   --edit               edit the project file of the working directory in $VISUAL or
                        $EDITOR
   --import SOURCE      create the project file of the working directory from a
