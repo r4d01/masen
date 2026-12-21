@@ -247,7 +247,7 @@ func TestRefUnsafeCurrentDirs(t *testing.T) {
 		t.Run(d, func(t *testing.T) {
 			before := listing(t, e.Home)
 			r := refRun(t, e, d, "true")
-			refWantRefused(t, r, "masen: ", "the working directory", "run masen from a working directory")
+			refWantRefused(t, r, "masen: ", "the working directory", "run masen from a directory below your home")
 			if d != "/" && !strings.Contains(r.Stderr, d) {
 				t.Errorf("stderr does not name %s:\n%s", d, r.Stderr)
 			}
