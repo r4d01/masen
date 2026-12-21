@@ -1,34 +1,40 @@
 # masen
 
-Go CLI that runs coding agents in a bubblewrap sandbox. Entry point `cmd/masen`, code in `internal/`, end-to-end tests in `e2e/`.
+masen uses the dev-team plugin. This file tells you how to work with its agents. The product, its rules and the test commands are in the documents below.
 
-## Docs and workflow
+## Documents and owners
 
-- `docs/VISION.md` (product-manager) and `docs/ARCHITECTURE.md` (architect) are each owned by one dev-team agent; the planner keeps `docs/IDEAS.md`. Change them through that agent.
-- Each feature is planned in `docs/feature-<name>/PLAN.md` on `feature/<name>`; its tasks are built in worktrees under `../masen-worktrees/`.
-- Merge features into `main` one at a time with `--no-ff`, running `git pull --ff-only` first and the tests after each merge.
+| Document | Owner | Content |
+|---|---|---|
+| `docs/VISION.md` | product-manager | Problem, users, goals, non-goals, product decisions |
+| `docs/ARCHITECTURE.md` | architect | Tech stack, components, project rules, test commands |
+| `docs/IDEAS.md` | planner | Ideas for later features |
+| `docs/feature-<name>/PLAN.md` | planner | The tasks of one feature |
+| `docs/FEEDBACK.md` | none | Review findings for the product-manager and the planner |
+
+- Change a document only through its owner.
+- Read `docs/ARCHITECTURE.md` before you change code. Obey its rules and run its test commands.
+
+## Workflow
+
+1. **product-manager:** changes the vision.
+2. **architect:** changes the architecture when a decision changes how masen is built.
+3. **planner:** plans a feature on the branch `feature/<name>`.
+4. **developer:** does one task on `task/<name>/<task-id>` in a worktree under `../masen-worktrees/`. It merges the task into the feature branch after the user agrees.
+5. **planner:** finishes the feature. Merge features into `main` one at a time with `git merge --no-ff`. Run `git pull --ff-only` before the merge and the tests after it.
+6. **release-manager:** makes a release only when the user asks.
+
+- Use **devils-advocate** to test a document or an idea, **rubber-duck** to think a problem through and **workflow-guide** to find the next step.
 - Push or release only when the user asks.
 
-## Tests
+## Language
 
-Read `docs/ARCHITECTURE.md` "Test commands" for the full list.
+Write in ASD-STE100 Simplified Technical English. This applies to the documents, the README, the `manual/` pages, messages to the user, error messages and code comments.
 
-```sh
-test -z "$(gofmt -l .)" && go vet ./... && go vet -tags integration ./... && go vet -tags e2e ./...
-go test ./...                              # unit
-go test -tags integration ./internal/...   # integration
-go test -tags e2e ./e2e                    # end-to-end (needs bwrap)
-GOTOOLCHAIN=go1.27.5 go run golang.org/x/vuln/cmd/govulncheck@latest ./...
-```
-
-- `-race` runs only in CI: ThreadSanitizer fails on this arm64 host.
-- `TestRefOwnership` skips without root.
-- Build releases with Go 1.27.5 or newer (standard-library vulnerabilities in 1.27.4).
-
-## Rules
-
-- Profiles are per folder: `~/.config/masen/project-<hash>.yaml`. They are created with `masen --import <.yaml.tmpl path or https URL>` and changed with `masen --edit`.
-- No backward compatibility (no release yet): no code, message, test or README note exists only to say that something was removed.
-- Never mount masen's own config folder `rw`.
-- Error messages are quoted in the README or on their topic's `manual/` page and checked by tests. Change both together.
-- Code, comments and tests never refer to `docs/VISION.md`, `docs/ARCHITECTURE.md`, `docs/IDEAS.md` or `docs/feature-*/`, and no test reads them. Comments state the rule themselves. Tests may read the README.
+- Use the approved words of the STE dictionary with their approved meaning. Use technical names and technical verbs for the domain (for example, `mount`, `sandbox`, `profile`).
+- Use one word for one meaning, and one meaning for one word.
+- Write procedures in the imperative, with one instruction in each sentence. A sentence in a procedure has a maximum of 20 words.
+- A descriptive sentence has a maximum of 25 words. A paragraph has a maximum of six sentences and one topic.
+- Use the active voice and simple verb tenses: past, present and future.
+- Use articles (`a`, `the`) where possible. Do not use a noun cluster of more than three words.
+- Apply these rules to new and changed text. Change an error message only with its quote in the README or `manual/` and its test.
