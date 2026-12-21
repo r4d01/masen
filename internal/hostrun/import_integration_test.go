@@ -489,3 +489,17 @@ func TestManualQuotesMissingSource(t *testing.T) {
 	wantIn(t, msg, "masen: ~/src/no-such-directory does not exist; --import needs a .yaml.tmpl template file, an https:// URL or a directory that has a project file")
 	f.wantNoProject()
 }
+
+func TestImportUnreadableCopyIsKept(t *testing.T) {
+	skipAsRoot(t)
+	f := newImportFixture(t, importTemplate)
+	f.use(f.editor(`printf 'allow: [new.example]\n' > "$f"; chmod 000 "$f"`))
+	code, msg := f.simple("")
+	wantCode(t, code, 125, msg)
+	if _, ok := f.projectText(); ok {
+		t.Error("a project file was created")
+	}
+	draft := restoreKeptDraft(t, f)
+	wantIn(t, msg, "masen: cannot read the editing copy: open "+draft+": permission denied; not saved, your text is in "+draft+"\n")
+	wantKeptDraft(t, f, msg, "allow: [new.example]\n")
+}
