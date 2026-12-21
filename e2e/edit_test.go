@@ -13,8 +13,8 @@ import (
 	"testing"
 )
 
-// editRun runs masen in dir with EDITOR and TMPDIR set and nothing else but
-// HOME, PATH and NO_COLOR (no VISUAL, so the host's editor never leaks in).
+// editRun runs masen in dir with EDITOR and TMPDIR set. The only other variables are
+// HOME, PATH and NO_COLOR. VISUAL is not set, so the editor of the host cannot enter.
 func editRun(t *testing.T, e *testEnv, dir string, env []string, args ...string) result {
 	t.Helper()
 	ctx, cancel := context.WithTimeout(context.Background(), runTimeout)
@@ -39,8 +39,8 @@ func editRun(t *testing.T, e *testEnv, dir string, env []string, args ...string)
 	return result{Code: code, Stdout: so.String(), Stderr: se.String()}
 }
 
-// editScript writes an executable editor script into dir. It records its
-// arguments in dir/record, then runs body ($last is the copy to edit).
+// editScript writes an executable editor script in dir. It records its
+// arguments in dir/record. Then it runs body ($last is the copy to edit).
 func editScript(t *testing.T, dir, body string) string {
 	t.Helper()
 	p := filepath.Join(dir, "editor.sh")
@@ -192,8 +192,8 @@ func TestEditFailingEditor(t *testing.T) {
 	editEmpty(t, tmp)
 }
 
-// editInSandbox runs masen --edit inside a sandbox. The editor script and its
-// record live in the project folder. withRO mounts the profile folder ro.
+// editInSandbox runs masen --edit in a sandbox. The editor script and its
+// record are in the project folder. withRO mounts the profile folder ro.
 func editInSandbox(t *testing.T, withRO bool) (e *testEnv, r result, before []string, outerBytes []byte) {
 	t.Helper()
 	e = newEnv(t)

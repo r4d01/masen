@@ -1,5 +1,5 @@
 // Command portecho listens on the TCP address in its first argument, prints
-// "listening" once it does, and echoes every connection until it is killed.
+// "listening" when it does, and echoes each connection until a signal kills it.
 package main
 
 import (

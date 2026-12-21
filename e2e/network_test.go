@@ -21,15 +21,15 @@ import (
 	"time"
 )
 
-// Pitfall for every command below that targets a test server on the host's
-// 127.0.0.1: the sandbox sets NO_PROXY and no_proxy to
-// "localhost,127.0.0.1,::1", so curl and git would connect to 127.0.0.1
-// directly, inside the sandbox's own empty loopback, and fail. Those commands
-// clear both variables (netNoNoProxy) so that they go through the proxy.
+// Warning for each command below that connects to a test server on 127.0.0.1 of the host.
+// The sandbox sets NO_PROXY and no_proxy to "localhost,127.0.0.1,::1".
+// Then curl and git connect to 127.0.0.1 directly, in the empty loopback of the
+// sandbox, and fail. Those commands clear both variables (netNoNoProxy).
+// Then they use the proxy.
 const netNoNoProxy = "env -u NO_PROXY -u no_proxy "
 
-// netServer is a test HTTP(S) server on the host's loopback that records the
-// Host header of every request.
+// netServer is a test HTTP(S) server on the loopback of the host. It records the
+// Host header of each request.
 type netServer struct {
 	*httptest.Server
 	mu    sync.Mutex
@@ -60,10 +60,10 @@ func netNewServer(t *testing.T, tls bool) *netServer {
 	return s
 }
 
-// netAddr is the "127.0.0.1:port" address of a test server.
+// netAddr returns the "127.0.0.1:port" address of a test server.
 func netAddr(s *httptest.Server) string { return s.Listener.Addr().String() }
 
-// netDeadPort returns a loopback port with nothing listening on it.
+// netDeadPort returns a loopback port that has no listener.
 func netDeadPort(t *testing.T) string {
 	t.Helper()
 	l, err := net.Listen("tcp", "127.0.0.1:0")
@@ -75,7 +75,7 @@ func netDeadPort(t *testing.T) string {
 	return addr
 }
 
-// netProfile writes the profile "net" allowing the given entries.
+// netProfile writes the profile "net" that allows the given entries.
 func netProfile(t *testing.T, e *testEnv, allow ...string) {
 	t.Helper()
 	var b strings.Builder
@@ -86,8 +86,8 @@ func netProfile(t *testing.T, e *testEnv, allow ...string) {
 	e.writeProfile(t, b.String())
 }
 
-// netRun runs script with sh -c in the sandbox and checks that the temporary
-// HOME (with the project) is unchanged on the host afterwards.
+// netRun runs script with sh -c in the sandbox. Then it checks that the temporary
+// HOME (with the project) is the same on the host.
 func netRun(t *testing.T, e *testEnv, extra []string, script string) result {
 	t.Helper()
 	before := listing(t, e.Home)
@@ -97,7 +97,7 @@ func netRun(t *testing.T, e *testEnv, extra []string, script string) result {
 }
 
 // netRunNoCheck is netRun for a test that changes the project folder on
-// purpose and checks the host itself.
+// purpose. That test checks the host itself.
 func netRunNoCheck(t *testing.T, e *testEnv, extra []string, script string) result {
 	t.Helper()
 	args := append([]string(nil), extra...)
@@ -143,8 +143,8 @@ func TestNetCurlHTTP(t *testing.T) {
 	}
 }
 
-// netWriteCert writes the server's certificate as PEM to a new folder below
-// the host's /tmp and returns the file.
+// netWriteCert writes the certificate of the server as PEM to a new folder below
+// /tmp of the host. It returns the file.
 func netWriteCert(t *testing.T, s *httptest.Server) string {
 	t.Helper()
 	pemBytes := pem.EncodeToMemory(&pem.Block{Type: "CERTIFICATE", Bytes: s.Certificate().Raw})
@@ -171,7 +171,7 @@ func TestNetCurlHTTPS(t *testing.T) {
 
 func TestNetGitHTTPS(t *testing.T) {
 	netNeed(t, "git")
-	// Build a bare repository with one commit, outside the project.
+	// Create a bare repository with one commit, outside the project.
 	gitEnv := append(os.Environ(), "GIT_CONFIG_GLOBAL=/dev/null", "GIT_CONFIG_SYSTEM=/dev/null",
 		"GIT_AUTHOR_NAME=t", "GIT_AUTHOR_EMAIL=t@example.com",
 		"GIT_COMMITTER_NAME=t", "GIT_COMMITTER_EMAIL=t@example.com")
@@ -215,8 +215,8 @@ func TestNetGitHTTPS(t *testing.T) {
 	ca := netWriteCert(t, srv)
 	e := newEnv(t)
 	netProfile(t, e, netAddr(srv))
-	// The clone is the one deliberate change, so the project is not compared;
-	// the rest of the temporary HOME (the profile folder) is.
+	// The clone is the one deliberate change, so the test does not compare the project.
+	// It compares the rest of the temporary HOME (the profile folder).
 	before := listing(t, e.Profile)
 	r := netRunNoCheck(t, e, []string{"--mount", ca + ":ro"},
 		netNoNoProxy+"git -c http.sslCAInfo="+ca+" clone -q https://"+netAddr(srv)+"/repo.git . && git rev-parse HEAD && cat hello.txt")
@@ -232,7 +232,7 @@ func TestNetGitHTTPS(t *testing.T) {
 	}
 }
 
-// A TCP server that sends an SSH banner and then closes.
+// A TCP server sends an SSH banner and then closes.
 func netBannerServer(t *testing.T) string {
 	t.Helper()
 	l, err := net.Listen("tcp", "127.0.0.1:0")
@@ -251,7 +251,7 @@ func netBannerServer(t *testing.T) string {
 				fmt.Fprint(c, "SSH-2.0-masen-e2e\r\n")
 				c.SetReadDeadline(time.Now().Add(5 * time.Second))
 				buf := make([]byte, 256)
-				c.Read(buf) // wait for the client's banner, then close
+				c.Read(buf) // wait for the banner of the client, then close
 			}()
 		}
 	}()
@@ -268,9 +268,9 @@ func TestNetSSHProxyCommand(t *testing.T) {
 	e := newEnv(t)
 	netProfile(t, e, addr)
 
-	// Debian and Ubuntu: the host file includes root-owned ssh_config.d files, which
-	// ssh in the sandbox refuses ("Bad owner or permissions", root appears as
-	// nobody). masen drops the Include lines, so ssh works.
+	// On Debian and Ubuntu, the host file includes ssh_config.d files that root owns.
+	// In the sandbox, ssh refuses them ("Bad owner or permissions"), because root
+	// shows as nobody. Masen removes the Include lines, so ssh works.
 	if host, _ := os.ReadFile("/etc/ssh/ssh_config"); regexp.MustCompile(`(?im)^[ \t]*include[ \t=]`).Match(host) {
 		r := netRun(t, e, nil, "cat /etc/ssh/ssh_config")
 		if r.Code != 0 || !strings.Contains(r.Stdout, "# masen: dropped: ") {
@@ -282,8 +282,8 @@ func TestNetSSHProxyCommand(t *testing.T) {
 		t.Errorf("ssh -G: exit %d, no ProxyCommand line\nstdout: %s\nstderr: %s", r.Code, r.Stdout, r.Stderr)
 	}
 
-	// There is no real ssh server, so ssh fails; its debug output shows the
-	// banner, which proves the route through __connect, the relay and the proxy.
+	// There is no real ssh server, so ssh fails. Its debug output shows the
+	// banner. This proves the route through __connect, the relay and the proxy.
 	r = netRun(t, e, nil, "ssh -v -o BatchMode=yes -o ConnectTimeout=20 -p "+port+" 127.0.0.1 true 2>&1; true")
 	if !strings.Contains(r.Stdout, "remote software version masen-e2e") {
 		t.Errorf("the banner of the test server did not arrive through the tunnel:\n%s\n%s", r.Stdout, r.Stderr)
@@ -353,7 +353,7 @@ func TestNetRefusals(t *testing.T) {
 		e := newEnv(t)
 		srv := netNewServer(t, false)
 		_, port, _ := net.SplitHostPort(netAddr(srv.Server))
-		// Allowing 127.0.0.1 does not allow 127.0.0.2.
+		// Permission for 127.0.0.1 does not give permission for 127.0.0.2.
 		netProfile(t, e, netAddr(srv.Server))
 		r := netRun(t, e, nil, netNoNoProxy+"curl "+status+"http://127.0.0.2:"+port+"/")
 		netCode(t, r, "403")
@@ -363,7 +363,7 @@ func TestNetRefusals(t *testing.T) {
 	})
 }
 
-// An allowed request that fails upstream is a 502, not a refusal.
+// An allowed request that fails upstream gives a 502 and not a refusal.
 func TestNetUpstreamFailure(t *testing.T) {
 	netNeed(t, "curl")
 	e := newEnv(t)
@@ -390,7 +390,7 @@ func TestNetNoDNSNoDirectConnections(t *testing.T) {
 		t.Errorf("a name resolved inside the sandbox: %q", r.Stdout)
 	}
 
-	// The sandbox's loopback has no server on the host test server's port.
+	// The loopback of the sandbox has no server on the port of the host test server.
 	r = netRun(t, e, nil, "curl --noproxy '*' -sS -m 20 http://"+netAddr(srv.Server)+"/")
 	if r.Code == 0 {
 		t.Errorf("direct connection to the host's loopback worked: %q", r.Stdout)
@@ -399,7 +399,7 @@ func TestNetNoDNSNoDirectConnections(t *testing.T) {
 		t.Errorf("the host test server was reached directly: %v", srv.seenHosts())
 	}
 
-	// No route out: curl exit 7 (cannot connect) at once, not 28 (timeout).
+	// There is no route out. Curl exits at once with code 7 (cannot connect) and not 28 (timeout).
 	start := time.Now()
 	r = netRun(t, e, nil, "curl --noproxy '*' -sS -m 20 http://192.0.2.1/; echo exit=$?")
 	if !strings.Contains(r.Stdout, "exit=7") {
@@ -427,7 +427,7 @@ func TestNetAbstractSocketUnreachable(t *testing.T) {
 	go hs.Serve(l)
 	t.Cleanup(func() { hs.Close() })
 
-	// Control: the host reaches the socket.
+	// Control: the host can reach the socket.
 	out, err := exec.Command("curl", "-sS", "-m", "20", "--abstract-unix-socket", name, "http://localhost/").CombinedOutput()
 	if err != nil || string(out) != "abstract-ok" {
 		t.Fatalf("control request on the host failed: %v %q", err, out)

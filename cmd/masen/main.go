@@ -1,8 +1,8 @@
 // Command masen runs programs in a sandbox.
 //
 // The first argument selects the role. "__init" (sandbox init) and
-// "__connect" (SSH connect helper) are reserved names for internal use;
-// anything else is the host-side CLI.
+// "__connect" (SSH connect helper) are reserved names for internal use.
+// Any other argument starts the host-side CLI.
 package main
 
 import (
@@ -23,7 +23,7 @@ var defaultRoles = roles{
 	host:    hostrun.Main,
 }
 
-// dispatch picks the role from args[1] and returns its exit code.
+// dispatch selects the role from args[1] and returns its exit code.
 func dispatch(args []string, r roles) int {
 	if len(args) > 1 {
 		switch args[1] {

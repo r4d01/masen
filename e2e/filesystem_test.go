@@ -11,17 +11,17 @@ import (
 	"testing"
 )
 
-// Every identifier in this file starts with fs or TestFS, so it can't collide
+// Each identifier in this file starts with fs or TestFS. Then it cannot collide
 // with the other files of package e2e.
 
-// fsEntry is one mount: a path and a mode.
+// fsEntry is one mount. It has a path and a mode.
 type fsEntry struct{ Path, Mode string }
 
-// fsVia says how mounts reach masen: from a profile or from --mount.
+// fsVia states how mounts reach masen: from a profile or from --mount.
 var fsVia = []string{"profile", "flag"}
 
 // fsArgs returns the masen options for the entries. With via "profile" it
-// writes the profile "fs" and selects it; with "flag" it uses --mount.
+// writes the profile "fs" and selects it. With "flag" it uses --mount.
 func fsArgs(t *testing.T, e *testEnv, via string, entries ...fsEntry) []string {
 	t.Helper()
 	if via == "profile" {
@@ -40,15 +40,15 @@ func fsArgs(t *testing.T, e *testEnv, via string, entries ...fsEntry) []string {
 	return args
 }
 
-// fsRunSh runs a shell script inside the sandbox with the given masen options.
+// fsRunSh runs a shell script in the sandbox with the given masen options.
 func fsRunSh(t *testing.T, e *testEnv, opts []string, script string) result {
 	t.Helper()
 	args := append(append([]string{}, opts...), "sh", "-c", script)
 	return run(t, e, args...)
 }
 
-// fsWatch records the listings of dirs and returns a function that fails the
-// test when any of them has changed since.
+// fsWatch records the listings of dirs. It returns a function that fails the
+// test when one of them changed after that.
 func fsWatch(t *testing.T, dirs ...string) func() {
 	t.Helper()
 	before := make([][]string, len(dirs))
@@ -112,8 +112,8 @@ func fsWantOK(t *testing.T, r result, stdout string) {
 	}
 }
 
-// fsWantRefused fails the test unless masen refused to start (exit 125) and
-// its message contains every one of words.
+// fsWantRefused fails the test unless masen refused to start (exit code 125) and
+// its message contains each of words.
 func fsWantRefused(t *testing.T, r result, words ...string) {
 	t.Helper()
 	if r.Code != 125 {
@@ -129,8 +129,8 @@ func fsWantRefused(t *testing.T, r result, words ...string) {
 	}
 }
 
-// fsOutside creates the test's own folder with a folder "d" (holding the file
-// "f") and a file "file", outside the project, below the temporary home.
+// fsOutside creates the own folder of the test, outside the project and below the
+// temporary home. The folder has a folder "d" (with the file "f") and a file "file".
 func fsOutside(t *testing.T, e *testEnv) (dir, file string) {
 	t.Helper()
 	base := filepath.Join(e.Home, "ext")
@@ -141,7 +141,7 @@ func fsOutside(t *testing.T, e *testEnv) (dir, file string) {
 
 func TestFSDefaultView(t *testing.T) {
 	e := newEnv(t)
-	token := filepath.Base(filepath.Dir(e.Home)) // unique per test run
+	token := filepath.Base(filepath.Dir(e.Home)) // unique for each test run
 	hostTmp := filepath.Join("/tmp", "masen-e2e-host-"+token)
 	fsWrite(t, hostTmp, "host\n")
 	t.Cleanup(func() { os.Remove(hostTmp) })
@@ -168,10 +168,10 @@ echo "pid1: $(cat /proc/1/comm)"
 	if fsExists(insideTmp) {
 		t.Errorf("a file written to /tmp inside the sandbox reached the host: %s", insideTmp)
 	}
-	check() // the written home file is gone and nothing else changed
+	check() // the written home file is absent and nothing else changed
 
-	// Folders that the default view leaves out. Skipped when the test's own
-	// folder lives below one of them, because then it is mounted there.
+	// Folders that the default view omits. Skip a folder when the own folder
+	// of the test is below it, because then masen mounts it there.
 	for _, p := range []string{"/var", "/opt", "/srv"} {
 		if strings.HasPrefix(e.Home, p+"/") {
 			continue
@@ -348,7 +348,7 @@ func TestFSMountErrors(t *testing.T) {
 	t.Run("duplicate in profile", func(t *testing.T) {
 		e := newEnv(t)
 		dir, _ := fsOutside(t, e)
-		// The same folder spelled two ways.
+		// The same folder with two spellings.
 		e.writeProfile(t, fmt.Sprintf("mounts:\n  %q: ro\n  %q: rw\n", dir, dir+"/"))
 		check := fsWatch(t, e.Home)
 		r := run(t, e, "touch", "ran")
@@ -389,8 +389,8 @@ done
 		t.Run(via+"/rw", func(t *testing.T) {
 			e := setup(t)
 			opts := fsArgs(t, e, via, fsEntry{".", "rw"}, fsEntry{"a/b/c", "ro"})
-			// mv may leave a copy in the writable project when it falls back to
-			// copying; what must not happen is that the protected tree moves.
+			// When mv copies as a fallback, it can leave a copy in the writable project.
+			// The protected tree must not move.
 			check := fsWatch(t, e.Profile, filepath.Join(e.Project, "a"))
 			r := fsRunSh(t, e, opts, mvScript)
 			fsWantOK(t, r, "a blocked\na/b blocked\na/b/c blocked\n")
@@ -412,13 +412,13 @@ done
 			check := fsWatch(t, e.Home)
 			r := fsRunSh(t, e, opts, "touch a/in-a a/b/in-b && echo ok && ls a a/b | tr '\\n' ' '")
 			fsWantOK(t, r, "ok\na: b in-a  a/b: c in-b ")
-			check() // nothing reached the host, not even in the intermediate folders
+			check() // nothing reached the host, also not in the intermediate folders
 		})
 	}
 }
 
-// TestFSRestrictiveParent: a nested entry under a ro or hide parent must not
-// get a writable self-bind that undoes the parent.
+// TestFSRestrictiveParent checks that a nested entry under a ro or hide parent does not
+// get a writable self-bind that cancels the parent.
 func TestFSRestrictiveParent(t *testing.T) {
 	setup := func(t *testing.T) *testEnv {
 		e := newEnv(t)
@@ -533,8 +533,8 @@ func TestFSRefusedMountPaths(t *testing.T) {
 				e := newEnv(t)
 				opts := fsArgs(t, e, via, fsEntry{p, "ro"})
 				check := fsWatch(t, e.Home)
-				// The program would create a marker in the project if the
-				// sandbox started.
+				// If the sandbox started, the program would create a marker in the
+				// project.
 				r := fsRunSh(t, e, opts, "touch "+filepath.Join(e.Project, "marker")+"; echo ran")
 				fsWantRefused(t, r, p)
 				check()
@@ -621,15 +621,15 @@ func TestFSSymlinkCheck(t *testing.T) {
 	}
 }
 
-// Runs with mounted symlinks leave the host as it was: bubblewrap must not
-// create mount points or anything else on the host.
+// A run with mounted symlinks does not change the host. Bubblewrap must not
+// create mount points or other items on the host.
 func TestFSSymlinkMountsCreateNothing(t *testing.T) {
 	e := newEnv(t)
 	dot := filepath.Join(e.Home, "dotfiles")
 	fsWrite(t, filepath.Join(dot, "gitconfig"), "[user]\n")
 	gitconfig := filepath.Join(e.Home, ".gitconfig")
 	fsSymlink(t, filepath.Join(dot, "gitconfig"), gitconfig)
-	// A symlink inside a read-only mount is allowed too.
+	// A symlink in a read-only mount is also allowed.
 	ro := filepath.Join(e.Home, "ext", "ro")
 	fsWrite(t, filepath.Join(ro, "real"), "real\n")
 	fsSymlink(t, "real", filepath.Join(ro, "link"))
@@ -640,8 +640,8 @@ func TestFSSymlinkMountsCreateNothing(t *testing.T) {
 	check()
 }
 
-// A link planted in the project and reached only through another link's
-// target (~/trusted-alias -> project/planted -> ~/private) is refused.
+// Masen refuses a link in the project that is reachable only through the target
+// of another link (~/trusted-alias -> project/planted -> ~/private).
 func TestFSSymlinkChain(t *testing.T) {
 	for _, via := range fsVia {
 		t.Run(via, func(t *testing.T) {
