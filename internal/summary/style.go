@@ -1,8 +1,8 @@
 package summary
 
-// UseColor reports whether to colour output: stderr must be a terminal and
-// NO_COLOR unset or empty. The caller checks the terminal, so this package
-// has no terminal code.
+// UseColor reports whether to use colour for output: stderr must be a terminal
+// and NO_COLOR must be unset or empty. The caller checks the terminal, so this
+// package has no terminal code.
 func UseColor(isTerminal bool, noColor string) bool {
 	return isTerminal && noColor == ""
 }

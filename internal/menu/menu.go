@@ -27,7 +27,7 @@ type Item struct {
 }
 
 // Interrupted is returned when a signal arrived while the menu was shown. The
-// menu has cleared itself and restored the terminal before it returns.
+// menu clears itself and restores the terminal before it returns.
 type Interrupted struct {
 	Signal os.Signal
 }
@@ -43,15 +43,15 @@ var ErrDoesNotFit = errors.New("the entrypoint menu doesn't fit the terminal; us
 
 const footer = "↑/↓ move · Enter run · Esc cancel · masen --edit changes the list"
 
-// Choose shows the menu on out, reads keys from in with the terminal in raw
-// mode and returns the index of the chosen item. Both files must be
-// terminals. The menu is cleared before Choose returns. SIGINT, SIGTERM,
-// SIGHUP and SIGQUIT end the menu with Interrupted; Ctrl-C typed as a key
-// is a cancel.
+// Choose shows the menu on out, reads keys from in with the terminal in raw mode
+// and returns the index of the chosen item. Both files must be terminals. Choose
+// clears the menu before it returns. SIGINT, SIGTERM, SIGHUP and SIGQUIT end the
+// menu with Interrupted. Ctrl-C typed as a key is a cancel.
 func Choose(in, out *os.File, items []Item) (int, error) {
 	width := 0 // no cutting and no height check when the size is unknown
 	if w, h, err := term.GetSize(int(out.Fd())); err == nil {
-		// Every line ends in a newline, so the footer's must not scroll the screen.
+		// Every line ends in a newline, so the newline of the footer must not scroll
+		// the screen.
 		if len(items)+1 > h-1 {
 			return 0, ErrDoesNotFit
 		}
@@ -63,8 +63,8 @@ func Choose(in, out *os.File, items []Item) (int, error) {
 	}
 	defer wake.Close()
 	defer wakeW.Close()
-	// Subscribe before raw mode, so no signal can find the terminal raw
-	// and the default action running.
+	// Subscribe before raw mode, so that no signal can find the terminal raw and
+	// the default action running.
 	signals := make(chan os.Signal, 1)
 	signal.Notify(signals, unix.SIGINT, unix.SIGTERM, unix.SIGHUP, unix.SIGQUIT)
 	defer signal.Stop(signals)
@@ -97,9 +97,10 @@ func Choose(in, out *os.File, items []Item) (int, error) {
 // escWait is how long a lone Esc waits for the rest of a key sequence.
 const escWait = 50 * time.Millisecond
 
-// run is Choose without the terminal mode, so tests can script the keys. It
-// waits on in and on wake with poll and reads in only when it is readable, so
-// nothing is left reading in when run returns. A byte on wake ends the menu with errWoken.
+// run is Choose without the terminal mode, so that tests can script the keys. It
+// waits on in and on wake with poll. It reads in only when in is readable, so
+// nothing is left reading in when run returns. A byte on wake ends the menu with
+// errWoken.
 func run(in, wake *os.File, out io.Writer, items []Item, width int) (int, error) {
 	if len(items) == 0 {
 		return 0, errors.New("menu: no items")
@@ -162,9 +163,9 @@ const (
 	keyDown
 )
 
-// parseKey reads one key from the start of b and returns it with the number
-// of bytes it used. It returns 0 bytes when b is the start of an escape
-// sequence that is not complete yet.
+// parseKey reads one key from the start of b and returns it with the number of
+// bytes that it used. It returns 0 bytes when b is the start of an escape
+// sequence that is not complete.
 func parseKey(b []byte) (key, int) {
 	switch b[0] {
 	case '\r', '\n':
@@ -232,10 +233,10 @@ func waitReadable(in, wake *os.File, timeout int) (waitResult, error) {
 	}
 }
 
-// cut shortens s to at most width-1 columns (0 means no limit), so that every
-// row takes exactly one screen line and the cursor moves back by row count. An
-// ASCII character takes one column and any other character two, so wide
-// characters are never under-counted.
+// cut shortens s to at most width-1 columns (0 means no limit). Then every row
+// takes exactly one screen line and the cursor moves back by the number of rows.
+// An ASCII character takes one column and any other character takes two, so wide
+// characters are never counted too low.
 func cut(s string, width int) string {
 	if width <= 0 {
 		return s
@@ -257,7 +258,7 @@ func runeColumns(r rune) int {
 	return 2
 }
 
-// draw writes the rows and the footer. With redraw it first moves the cursor
+// draw writes the rows and the footer. With redraw, it first moves the cursor
 // back to the top of the previous drawing. Lines end in \r\n because raw mode
 // does not translate newlines.
 func draw(out io.Writer, items []Item, cur, width int, redraw bool) {

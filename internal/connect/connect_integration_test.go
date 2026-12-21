@@ -12,7 +12,7 @@ import (
 	"time"
 )
 
-// fakeProxy accepts one connection, reads the request head, then calls fn.
+// fakeProxy accepts one connection, reads the request head and then calls fn.
 func fakeProxy(t *testing.T, fn func(c net.Conn, br *bufio.Reader, head string)) string {
 	t.Helper()
 	ln, err := net.Listen("tcp", "127.0.0.1:0")

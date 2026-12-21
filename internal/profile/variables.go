@@ -18,7 +18,7 @@ const (
 	knownVariables = "${masen." + varWorkingDir + "}, ${masen." + varClaudeName + "}, ${masen." + varUserID + "}, ${masen." + varWayland + "}"
 
 	// defaultWaylandDisplay is the socket name when the host has no
-	// WAYLAND_DISPLAY, so the variable is never empty.
+	// WAYLAND_DISPLAY. The variable is then never empty.
 	defaultWaylandDisplay = "wayland-0"
 )
 
@@ -29,9 +29,9 @@ type Variables struct {
 	WaylandDisplay string // WAYLAND_DISPLAY of the host, empty when unset
 }
 
-// waylandDisplay returns the display name, or wayland-0 when it is empty. It
-// refuses a name that is not a plain file name, so a path built from it stays
-// inside the runtime folder.
+// waylandDisplay returns the display name, or wayland-0 when the name is empty.
+// It refuses a name that is not a plain file name, so that a path built from it
+// stays inside the runtime folder.
 func (v Variables) waylandDisplay() (string, error) {
 	d := v.WaylandDisplay
 	switch {
@@ -64,8 +64,8 @@ func (v Variables) value(name string) (string, error) {
 	return "", fmt.Errorf("unknown variable %s%s}. Use one of: %s", variablePrefix, name, knownVariables)
 }
 
-// expand scans s once, from left to right, and replaces each variable. The
-// inserted values are not scanned again.
+// expand scans s once, from left to right, and replaces each variable. It does
+// not scan the inserted values again.
 func (v Variables) expand(s string) (string, error) {
 	var out strings.Builder
 	for {
@@ -90,12 +90,12 @@ func (v Variables) expand(s string) (string, error) {
 }
 
 // expandProfile expands the variables in the mount paths and the entrypoint
-// commands of p. data is the text that p was decoded from: it gives the line of
-// each value for the errors. Other values stay as written.
+// commands of p. data is the text that p came from. It gives the line of each
+// value for the errors. Other values stay as written.
 func expandProfile(p *Profile, data []byte, v Variables) error {
 	var doc yaml.Node
 	if err := yaml.Unmarshal(data, &doc); err != nil || len(doc.Content) == 0 {
-		return nil // nothing was decoded, so nothing has variables
+		return nil // nothing was decoded, so there are no variables
 	}
 	root := doc.Content[0]
 	mounts := mapValue(root, "mounts")
@@ -130,8 +130,9 @@ func followAlias(n *yaml.Node) *yaml.Node {
 }
 
 // child returns the i-th child of n. It follows the aliases of n and of the
-// child. When there is no such child, it returns the nearest node that exists,
-// so that its line can be used. A nil n gives an empty node, which has line 0.
+// child. If there is no such child, it returns the nearest node that exists, so
+// that the caller can use its line. A nil n gives an empty node, which has line
+// 0.
 func child(n *yaml.Node, i int) *yaml.Node {
 	n = followAlias(n)
 	if n == nil {
@@ -158,8 +159,8 @@ func mapValue(n *yaml.Node, key string) *yaml.Node {
 	return nil
 }
 
-// claudeName replaces every rune that is not an ASCII letter or digit with
-// one "-", the name of Claude Code's session folder for a path.
+// claudeName replaces each rune that is not an ASCII letter or digit with one
+// "-". The result is the name of the Claude Code session folder for a path.
 func claudeName(path string) string {
 	var b strings.Builder
 	for _, r := range path {

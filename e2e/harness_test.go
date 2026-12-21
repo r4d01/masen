@@ -24,7 +24,7 @@ import (
 )
 
 var (
-	masenBin string // the built binary, outside every test project
+	masenBin string // the built binary, outside each test project
 	bwrapBin string // the real bubblewrap
 )
 
@@ -62,7 +62,7 @@ func testMain(m *testing.M) int {
 	return m.Run()
 }
 
-// testEnv is a temporary HOME with a profile folder and a project folder.
+// testEnv is a temporary HOME. It has a profile folder and a project folder.
 type testEnv struct {
 	Home    string
 	Project string
@@ -71,7 +71,7 @@ type testEnv struct {
 
 func newEnv(t *testing.T) *testEnv {
 	t.Helper()
-	// EvalSymlinks: masen works with physical paths.
+	// Use EvalSymlinks because masen uses physical paths.
 	base, err := filepath.EvalSymlinks(t.TempDir())
 	if err != nil {
 		t.Fatal(err)
@@ -87,12 +87,12 @@ func newEnv(t *testing.T) *testEnv {
 	return e
 }
 
-// profilePath is the current folder's profile.
+// profilePath is the profile of the current folder.
 func (e *testEnv) profilePath() string {
 	return filepath.Join(e.Profile, profile.FileName(e.Project))
 }
 
-// writeProfile writes the project folder's profile with mode 0600.
+// writeProfile writes the profile of the project folder with mode 0600.
 func (e *testEnv) writeProfile(t *testing.T, yaml string) {
 	t.Helper()
 	if err := os.WriteFile(e.profilePath(), []byte(yaml), 0o600); err != nil {
@@ -105,10 +105,10 @@ type result struct {
 	Stdout, Stderr string
 }
 
-// runOpts adjusts one masen run.
+// runOpts changes one masen run.
 type runOpts struct {
-	PathPrefix string   // folders put before the usual PATH
-	Stdin      *os.File // replaces the default (nothing)
+	PathPrefix string   // folders to put before the usual PATH
+	Stdin      *os.File // replaces the default (no input)
 	Stdout     *os.File // replaces the default (captured)
 	Stderr     *os.File // replaces the default (captured)
 }
@@ -157,8 +157,8 @@ func runOptsIn(t *testing.T, e *testEnv, o runOpts, args ...string) result {
 	return result{Code: code, Stdout: so.String(), Stderr: se.String()}
 }
 
-// listing returns a sorted description of every entry below dir: path, mode,
-// size and, for symlinks, the target.
+// listing returns a sorted description of each entry below dir. It has the path, the mode,
+// the size and, for symlinks, the target.
 func listing(t *testing.T, dir string) []string {
 	t.Helper()
 	var out []string
@@ -182,7 +182,7 @@ func listing(t *testing.T, dir string) []string {
 	return out
 }
 
-// sameListing fails when the listing of dir is not the one in before.
+// sameListing fails when the listing of dir is not the same as before.
 func sameListing(t *testing.T, dir string, before []string) {
 	t.Helper()
 	after := listing(t, dir)
@@ -211,7 +211,7 @@ func needOverlay(t *testing.T) {
 	}
 }
 
-// openPTY opens a pseudo-terminal pair; both sides are blocking. The caller
+// openPTY opens a pseudo-terminal pair. Both sides block. The caller
 // closes them.
 func openPTY(t *testing.T) (master, slave *os.File) {
 	t.Helper()
@@ -237,8 +237,8 @@ func openPTY(t *testing.T) (master, slave *os.File) {
 	return master, slave
 }
 
-// withPTY opens a pseudo-terminal and calls fn with its slave side, while a
-// goroutine drains the master side. It returns what the master read.
+// withPTY opens a pseudo-terminal and calls fn with its slave side. A
+// goroutine reads all data from the master side. It returns what the master read.
 func withPTY(t *testing.T, fn func(slave *os.File)) string {
 	t.Helper()
 	master, slave := openPTY(t)
@@ -248,15 +248,15 @@ func withPTY(t *testing.T, fn func(slave *os.File)) string {
 	done := make(chan struct{})
 	go func() {
 		defer close(done)
-		io.Copy(&buf, master) // ends with EIO when the slave side is gone
+		io.Copy(&buf, master) // ends with EIO when the slave side closes
 	}()
 	fn(slave)
 	slave.Close()
 	select {
 	case <-done:
 	case <-time.After(5 * time.Second):
-		// Closing the master ends io.Copy; wait for it, so buf is never read
-		// while the copier may still write.
+		// Closing the master ends io.Copy. Wait for it, so that the test never reads
+		// buf while the copier can write to it.
 		master.Close()
 		<-done
 	}

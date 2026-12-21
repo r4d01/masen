@@ -2,7 +2,7 @@ package profile
 
 import "fmt"
 
-// Refusal is a refusal that names the path and the fix.
+// Refusal is an error that names the path and the fix.
 type Refusal struct {
 	Path    string
 	Problem string
@@ -13,7 +13,8 @@ func (r *Refusal) Error() string {
 	return fmt.Sprintf("%s: %s. Fix: %s", r.Path, r.Problem, r.Fix)
 }
 
-// Conflict is returned by Save when the profile changed since ReadForEdit.
+// Conflict is the error that Save returns when the profile changed after
+// ReadForEdit.
 type Conflict struct {
 	Path string
 }
@@ -22,8 +23,8 @@ func (c *Conflict) Error() string {
 	return fmt.Sprintf("%s changed since it was opened for editing", c.Path)
 }
 
-// SyncError is returned by Save when the new profile is in place but opening or
-// syncing its folder failed, so it may not survive a crash.
+// SyncError is the error that Save returns when the new profile is in place, but
+// Save could not open or sync its folder. The profile can be lost after a crash.
 type SyncError struct {
 	Dir string
 	Err error

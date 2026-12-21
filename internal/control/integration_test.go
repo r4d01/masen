@@ -98,7 +98,7 @@ func TestStarted(t *testing.T) {
 		t.Fatal(err)
 	}
 	waitClosed(t, r.l.Started(), "started")
-	// A second started is malformed and closes the channel.
+	// A second started message is malformed and closes the channel.
 	if err := r.s.SendStarted(); err != nil {
 		t.Fatal(err)
 	}
@@ -132,8 +132,8 @@ func TestPassConnBothWays(t *testing.T) {
 
 func TestReceivedDescriptorIsCloexec(t *testing.T) {
 	r := newRig(t)
-	// Inspect the descriptor before the listener wraps it: read from a
-	// second pair using the same flags the listener uses.
+	// Examine the descriptor before the listener wraps it. Read from a second
+	// pair with the same flags as the listener.
 	h, s, err := Pair()
 	if err != nil {
 		t.Fatal(err)
@@ -191,7 +191,7 @@ func TestInvalidDescriptorsRefused(t *testing.T) {
 	for _, fd := range []int{int(file.Fd()), dgram, inet, seq} {
 		r.sendRaw(t, []byte{msgConn}, fd)
 	}
-	// A valid one afterwards shows the channel stayed open.
+	// A valid message afterwards shows that the channel stayed open.
 	c, err := r.s.SendConn()
 	if err != nil {
 		t.Fatal(err)
@@ -215,7 +215,7 @@ func TestTwoDescriptorsCloseChannel(t *testing.T) {
 
 func TestCtruncClosesChannel(t *testing.T) {
 	r := newRig(t)
-	// Three descriptors do not fit the one-descriptor control buffer.
+	// Three descriptors do not fit in the control buffer for one descriptor.
 	var fds []int
 	for i := 0; i < 3; i++ {
 		fd, _ := unix.Socket(unix.AF_UNIX, unix.SOCK_STREAM, 0)
@@ -274,7 +274,7 @@ func TestConnectionCap(t *testing.T) {
 		}
 		locals = append(locals, c)
 	}
-	// Over the cap: closed at once and counted.
+	// Over the cap: the connection is closed immediately and counted.
 	extra, err := r.s.SendConn()
 	if err != nil {
 		t.Fatal(err)
@@ -288,13 +288,13 @@ func TestConnectionCap(t *testing.T) {
 		t.Fatalf("refused = %d, want 1", got)
 	}
 
-	// Accept them all; closing one frees a slot.
+	// Accept them all. A close of one frees a slot.
 	var accepted []net.Conn
 	for i := 0; i < MaxConns; i++ {
 		accepted = append(accepted, accept(t, r.l))
 	}
 	accepted[0].Close()
-	accepted[0].Close() // a second Close must free no second slot
+	accepted[0].Close() // a second Close must not free a second slot
 	one, err := r.s.SendConn()
 	if err != nil {
 		t.Fatal(err)

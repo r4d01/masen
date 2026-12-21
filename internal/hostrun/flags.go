@@ -38,7 +38,7 @@ options:
 `
 
 // entrypointFlag is --entrypoint NAME. It counts its uses and keeps its own
-// error, because the flag package wraps what Set returns.
+// error, because the flag package wraps the error that Set returns.
 type entrypointFlag struct {
 	name string
 	n    int
@@ -57,11 +57,11 @@ func (e *entrypointFlag) Set(v string) error {
 	return nil
 }
 
-// commandFlags records which of --edit and --import came first on the
-// command line, so the message about other options names that one.
+// commandFlags records which of --edit and --import is first on the command
+// line. The message about other options then names that flag.
 type commandFlags struct{ first string }
 
-// editFlag is the boolean --edit.
+// editFlag is the boolean flag --edit.
 type editFlag struct {
 	on  bool
 	cmd *commandFlags
@@ -83,7 +83,7 @@ func (e *editFlag) Set(v string) error {
 }
 
 // importFlag is --import SOURCE. It counts its uses and keeps its own error,
-// because the flag package wraps what Set returns.
+// because the flag package wraps the error that Set returns.
 type importFlag struct {
 	src string
 	n   int
@@ -114,16 +114,17 @@ type options struct {
 	edit      bool
 	inspect   bool
 	importSrc string
-	// entrypoint is the name given with --entrypoint; empty when absent.
+	// entrypoint is the name from --entrypoint. It is empty when the flag is
+	// absent.
 	entrypoint string
-	// program is empty when an entrypoint is to be run.
+	// program is empty when the command must run an entrypoint.
 	program []string
 }
 
 var errHelp = flag.ErrHelp
 
 // parseFlags parses args (without the program name). Parsing stops at the
-// first argument that isn't an option.
+// first argument that is not an option.
 func parseFlags(args []string) (options, error) {
 	var o options
 	var mounts, ports []string
@@ -199,7 +200,7 @@ func parseFlags(args []string) (options, error) {
 }
 
 // missingValue reports that parsing failed because the flag was the last
-// argument. Only then does the flag package complain about a missing value.
+// argument. Only then does the flag package report a missing value.
 func missingValue(args []string, err error, name string) bool {
 	if len(args) == 0 || !strings.HasPrefix(err.Error(), "flag needs an argument") {
 		return false
@@ -208,9 +209,9 @@ func missingValue(args []string, err error, name string) bool {
 	return last == "--"+name || last == "-"+name
 }
 
-// parseMount splits PATH[:MODE] at the last ':', so a path may contain colons.
-// A value without ':' is a path with the default mode; after a ':' the mode
-// is required and must be a known one.
+// parseMount splits PATH[:MODE] at the last ':', so a path can contain
+// colons. A value without ':' is a path with the default mode. After a ':'
+// the mode is necessary and must be a known mode.
 func parseMount(v string) (spec.MountEntry, error) {
 	i := strings.LastIndex(v, ":")
 	if i < 0 {

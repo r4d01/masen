@@ -7,9 +7,8 @@ import (
 	"golang.org/x/sys/unix"
 )
 
-// OpenPTY opens a new pseudo-terminal pair. The master is non-blocking, so
-// read deadlines work on it; the slave is blocking and meant to be handed to
-// another process.
+// OpenPTY opens a new pseudo-terminal pair. The master is non-blocking, so read
+// deadlines work on it. The slave is blocking. Give it to another process.
 func OpenPTY() (master, slave *os.File, err error) {
 	mfd, err := unix.Open("/dev/ptmx", unix.O_RDWR|unix.O_NOCTTY|unix.O_CLOEXEC|unix.O_NONBLOCK, 0)
 	if err != nil {

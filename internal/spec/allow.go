@@ -9,10 +9,10 @@ import (
 
 // AllowEntry is one parsed allowlist entry.
 //
-// Port 0 means the default ports: plain HTTP to 80 and CONNECT to 443.
-// An entry with a port permits that port only.
+// Port 0 means the default ports: plain HTTP to port 80 and CONNECT to port 443.
+// An entry with a port permits only that port.
 type AllowEntry struct {
-	Host string // lower case, no trailing dot; IP literals in canonical form, without brackets
+	Host string // lower case, no final dot; an IP literal is in canonical form, without brackets
 	Port int    // 0 for the default ports
 	Raw  string // the entry as written
 }
@@ -21,8 +21,8 @@ type AllowEntry struct {
 type AllowList []AllowEntry
 
 // ParseAllow parses "host", "host:port", an IPv4 literal, "[v6]" or
-// "[v6]:port". A bare IPv6 address is refused because it can't be told from
-// a host with a port; write it in brackets.
+// "[v6]:port". It refuses a bare IPv6 address, because it looks like a host
+// with a port. Write the address in brackets.
 func ParseAllow(s string) (AllowEntry, error) {
 	e := AllowEntry{Raw: s}
 	host, portStr := s, ""
@@ -81,8 +81,8 @@ func ParseAllow(s string) (AllowEntry, error) {
 	return e, nil
 }
 
-// normalizeHost lower-cases a name, removes one trailing dot and checks it.
-// IP literals are returned in canonical form.
+// normalizeHost makes a name lower case, removes one final dot and checks the
+// name. It returns an IP literal in canonical form.
 func normalizeHost(h string) (string, error) {
 	h = strings.TrimSuffix(strings.ToLower(h), ".")
 	if h == "" {
@@ -108,8 +108,8 @@ func normalizeHost(h string) (string, error) {
 
 func isAlnum(c byte) bool { return c >= 'a' && c <= 'z' || c >= '0' && c <= '9' }
 
-// Matches reports whether a request to host:port is permitted by the entry.
-// host may be a name or an IP literal, with or without brackets.
+// Matches reports whether the entry permits a request to host:port.
+// The host can be a name or an IP literal, with or without brackets.
 func (e AllowEntry) Matches(host string, port int) bool {
 	if strings.HasPrefix(host, "[") && strings.HasSuffix(host, "]") {
 		host = host[1 : len(host)-1]

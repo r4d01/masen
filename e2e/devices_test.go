@@ -15,8 +15,8 @@ import (
 	"github.com/r4d01/masen/internal/spec"
 )
 
-// deviceLink makes ~/devlink, a symlink to /dev/null, in the temporary home.
-// It is outside the project, so the symlink check doesn't apply.
+// deviceLink creates ~/devlink in the temporary home. It is a symlink to /dev/null.
+// It is outside the project, so the symlink check does not apply.
 func deviceLink(t *testing.T, e *testEnv) string {
 	t.Helper()
 	p := filepath.Join(e.Home, "devlink")
@@ -143,7 +143,7 @@ func TestDeviceDevListComplete(t *testing.T) {
 	check := func(t *testing.T, out string) {
 		t.Helper()
 		out = strings.ReplaceAll(out, "\r\n", "\n")
-		// On a terminal, masen's own warning and summary share the output.
+		// On a terminal, the warning and the summary of masen use the same output.
 		i := strings.LastIndex(out, "devlist-begin\n")
 		if i < 0 {
 			t.Fatalf("the listing is missing:\n%q", out)

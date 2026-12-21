@@ -2,8 +2,9 @@ package term
 
 import "golang.org/x/sys/unix"
 
-// wakePipe lets one goroutine wake another that polls its read end. The zero
-// value and a nil pointer are a pipe that is not open: Close does nothing.
+// wakePipe lets one goroutine wake another goroutine that polls its read end.
+// The zero value and a nil pointer are a pipe that is not open: Close does
+// nothing.
 type wakePipe struct {
 	r, w int
 	open bool
@@ -17,11 +18,11 @@ func newWakePipe() (*wakePipe, error) {
 	return &wakePipe{r: p[0], w: p[1], open: true}, nil
 }
 
-// Fd returns the read end, which becomes readable once Wake has been called.
+// Fd returns the read end. It becomes readable after Wake is called.
 func (p *wakePipe) Fd() int { return p.r }
 
-// Wake makes the read end readable. If the pipe is full it already is, so
-// the write error (EAGAIN) is ignored.
+// Wake makes the read end readable. If the pipe is full, it is already
+// readable, so Wake ignores the write error (EAGAIN).
 func (p *wakePipe) Wake() {
 	_, _ = unix.Write(p.w, []byte{0})
 }

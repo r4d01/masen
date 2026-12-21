@@ -69,7 +69,7 @@ func TestAllowedException(t *testing.T) {
 		{"example.com", "169.254.169.254", false},
 		{"example.com", "93.184.216.34", true},
 		{"10.0.0.5", "10.0.0.5", true},
-		{"[2001::1]:80", "2001::1", false}, // Teredo, even when named
+		{"[2001::1]:80", "2001::1", false}, // Teredo, also when named
 		{"[2002:7f00:1::]:80", "2002:7f00:1::", true},
 		{"example.com", "64:ff9b:1:7f00:0:100:808:808", false},
 		{"[64:ff9b:1:7f00:0:100:808:808]:80", "64:ff9b:1:7f00:0:100:808:808", true},

@@ -7,15 +7,16 @@ import (
 	"github.com/r4d01/masen/internal/spec"
 )
 
-// sandboxinit doesn't import bwrap, so the two descriptor numbers must be
-// kept equal by this test.
+// sandboxinit does not import bwrap, so this test keeps the two descriptor
+// numbers equal.
 func TestControlFDAgreesWithBwrap(t *testing.T) {
 	if controlFD != bwrap.ControlFD {
 		t.Fatalf("sandboxinit controlFD = %d, bwrap.ControlFD = %d", controlFD, bwrap.ControlFD)
 	}
 }
 
-// sandboxinit doesn't import spec either; the relay port is kept equal here.
+// sandboxinit does not import spec, so this test keeps the relay port equal
+// too.
 func TestRelayPortAgreesWithSpec(t *testing.T) {
 	if relayPort != spec.RelayPort {
 		t.Fatalf("sandboxinit relayPort = %d, spec.RelayPort = %d", relayPort, spec.RelayPort)

@@ -35,8 +35,8 @@ func TestExitCodes(t *testing.T) {
 	}
 }
 
-// A bwrap wrapper that adds an invalid option makes bubblewrap itself fail
-// before the program starts. It lives outside the project and every mount.
+// A bwrap wrapper adds an invalid option. This causes bubblewrap to fail
+// before the program starts. The wrapper is outside the project and each mount.
 func TestSetupFailureExits125(t *testing.T) {
 	e := newEnv(t)
 	bin := t.TempDir()
@@ -58,8 +58,8 @@ func TestSetupFailureExits125(t *testing.T) {
 	sameListing(t, e.Project, before)
 }
 
-// __init exits 125 when it can't take the terminal as its controlling
-// terminal; a terminal session must not hit that.
+// __init exits with code 125 when it cannot take the terminal as its controlling
+// terminal. A terminal session must not cause this.
 func TestTrueUnderPTY(t *testing.T) {
 	e := newEnv(t)
 	before := listing(t, e.Project)

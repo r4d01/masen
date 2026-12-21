@@ -12,7 +12,7 @@ import (
 	"github.com/r4d01/masen/internal/spec"
 )
 
-// Lookup returns the resolved path of bwrap found on PATH.
+// Lookup returns the resolved path of bwrap that it found on PATH.
 func Lookup() (string, error) {
 	p, err := exec.LookPath("bwrap")
 	if err != nil {
@@ -25,8 +25,8 @@ func Lookup() (string, error) {
 	return r, nil
 }
 
-// NeedsOverlay reports whether any mount, self-binds included, is an
-// overlay of a folder.
+// NeedsOverlay reports whether any mount, with the self-binds, is an overlay
+// of a folder.
 func NeedsOverlay(s spec.Spec) bool {
 	for _, m := range s.Mounts {
 		if m.Mode == spec.ModeOverlay && m.Dir {
@@ -42,9 +42,9 @@ const (
 	minKernel = "5.11"
 )
 
-// CheckVersion verifies, when overlay is needed, that the bubblewrap at path
-// is 0.11.0 or newer and not setuid, and that the kernel is 5.11 or newer.
-// It does nothing when overlay is not needed.
+// CheckVersion verifies, when overlay is necessary, that the bubblewrap at path
+// is version 0.11.0 or newer and is not setuid, and that the kernel is version
+// 5.11 or newer. It does nothing when overlay is not necessary.
 func CheckVersion(path string, needOverlay bool) error {
 	if !needOverlay {
 		return nil
@@ -100,7 +100,7 @@ func less(a, b version) bool {
 func fmtVer(v version) string { return fmt.Sprintf("%d.%d.%d", v[0], v[1], v[2]) }
 
 // mustParse parses a version constant of this package. It panics when the
-// constant is malformed, so it is only called with constants.
+// constant is not correct, so call it only with constants.
 func mustParse(s string) version {
 	v, ok := parseNumbers(s)
 	if !ok {

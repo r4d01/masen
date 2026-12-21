@@ -12,9 +12,9 @@ import (
 
 // Info is what Print shows.
 type Info struct {
-	ProfilePath  string // the profile used, or the path where one is expected
+	ProfilePath  string // the profile in use, or the path where a profile is expected
 	ProfileFound bool
-	Entrypoint   string // the entrypoint's name, empty for a program of the command line
+	Entrypoint   string // the name of the entrypoint, empty for a program of the command line
 	ProjectDir   string // the physical current folder
 	Spec         spec.Spec
 }
@@ -169,7 +169,7 @@ func projectMode(s spec.Spec, dir string) spec.Mode {
 }
 
 // lastLine is the one line that ends the summary. The mode of the project
-// mount is first, so that a long path cannot push it out of view.
+// mount is first, so a long path cannot push it out of view.
 func lastLine(st style, info Info) string {
 	mode := string(projectMode(info.Spec, info.ProjectDir))
 	if mode == string(spec.ModeRW) || mode == string(spec.ModeOverlay) {
@@ -187,8 +187,8 @@ func lastLine(st style, info Info) string {
 }
 
 // PrintPlan writes what --inspect adds to the summary: all entrypoint names
-// and the ports that a run would open. It says that nothing was opened or
-// started.
+// and the ports that a run would open. It says that masen opened and started
+// nothing.
 func PrintPlan(w io.Writer, entrypoints []string, ports []spec.Port, color bool) {
 	st := style{color}
 	p := func(format string, a ...any) { fmt.Fprintf(w, format+"\n", a...) }
@@ -243,8 +243,8 @@ func userLine(st style, m spec.Mount) string {
 	return line
 }
 
-// portLine describes one exposed port. A host address other than loopback is
-// highlighted and marked, because anyone who can reach the host can connect.
+// portLine describes one exposed port. It highlights and marks a host address
+// that is not loopback, because anyone who can reach the host can connect.
 func portLine(st style, p spec.Port) string {
 	hostPort := ":" + strconv.Itoa(int(p.HostPort))
 	addr := strings.TrimSuffix(netip.AddrPortFrom(p.Addr, p.HostPort).String(), hostPort)

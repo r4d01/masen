@@ -5,13 +5,13 @@ import (
 	"github.com/r4d01/masen/internal/summary"
 )
 
-// editConfig is what the --edit entry point needs.
+// editConfig holds the values that the --edit entry point needs.
 type editConfig struct {
 	Home string
 	Cwd  string // physical current folder
 }
 
-// edit runs masen --edit and returns masen's exit code.
+// edit runs masen --edit and returns the exit code of masen.
 func edit(cfg editConfig) int {
 	return editWith(cfg, defaultEditEnv())
 }

@@ -8,12 +8,12 @@ import (
 	"strings"
 )
 
-// RelayPort is the port of the relay inside the sandbox, which hands every
-// connection to the host-side proxy. A program in the sandbox can't use it.
+// RelayPort is the port of the relay inside the sandbox. The relay hands each
+// connection to the proxy on the host. A program in the sandbox cannot use it.
 const RelayPort = 3128
 
-// Port is one exposed port: connections to HostPort on Addr reach SandboxPort
-// on the sandbox's loopback.
+// Port is one exposed port. A connection to HostPort on Addr reaches SandboxPort
+// on the loopback of the sandbox.
 type Port struct {
 	Entry       string // as written
 	Addr        netip.Addr
@@ -22,13 +22,12 @@ type Port struct {
 	Origin      Origin
 }
 
-// Loopback reports whether the host address is a loopback address, so that
-// only programs on the host can connect.
+// Loopback reports whether the host address is a loopback address. Then only
+// programs on the host can connect.
 func (p Port) Loopback() bool { return p.Addr.Unmap().IsLoopback() }
 
 // ParsePort parses one profile or --port entry: PORT, HOSTPORT:PORT or
-// ADDRESS:HOSTPORT:PORT. It does no I/O. The Origin is left for the caller to
-// set.
+// ADDRESS:HOSTPORT:PORT. It does no I/O. The caller sets the Origin.
 func ParsePort(entry string) (Port, error) {
 	addrText, hostText, portText, ok := splitPort(entry)
 	if !ok {
@@ -56,15 +55,15 @@ func ParsePort(entry string) (Port, error) {
 }
 
 // badPortEntry is the error for an entry of the wrong shape. It lists the
-// three forms, so that the reader needs nothing else to correct the entry.
+// three forms, so the reader can correct the entry with no other help.
 func badPortEntry(entry, reason string) error {
 	return fmt.Errorf("port %q: %s; write PORT, HOSTPORT:PORT or ADDRESS:HOSTPORT:PORT, for example 3000, 8080:3000, 127.0.0.1:8080:3000 or [::1]:8080:3000", entry, reason)
 }
 
-// splitPort cuts the entry into its address (with brackets, if any), host
-// port and sandbox port texts. The host port text is empty when the entry has
-// one part. ok is false unless the entry has one of the three forms with no
-// empty part.
+// splitPort cuts the entry into the address (with brackets, if any), the host
+// port text and the sandbox port text. The host port text is empty when the
+// entry has one part. ok is false, unless the entry has one of the three forms
+// and has no empty part.
 func splitPort(entry string) (addr, host, port string, ok bool) {
 	rest := entry
 	if strings.HasPrefix(entry, "[") {
@@ -129,8 +128,8 @@ func checkSandboxPort(entry string, port uint16) error {
 	return nil
 }
 
-// appendPorts parses entries and adds them to out, which holds the ports
-// parsed before. It refuses an entry with the host port of an earlier one.
+// appendPorts parses the entries and adds them to out, which holds the ports
+// parsed before. It refuses an entry with the same host port as an earlier entry.
 func appendPorts(out []Port, entries []string, origin Origin) ([]Port, error) {
 	first := map[uint16]Port{}
 	for _, p := range out {

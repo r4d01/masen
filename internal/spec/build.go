@@ -10,8 +10,8 @@ import (
 	"strings"
 )
 
-// hiddenEtc is the built-in list of /etc entries that are hidden when they
-// exist on the host. Entries ending in "*_key" are globs.
+// hiddenEtc is the built-in list of /etc entries that masen hides when they
+// exist on the host. An entry that ends in "*_key" is a glob.
 var hiddenEtc = []string{
 	"/etc/environment", "/etc/environment.d",
 	"/etc/machine-id", "/etc/hostid",
@@ -21,10 +21,10 @@ var hiddenEtc = []string{
 	"/etc/NetworkManager/system-connections", "/etc/wpa_supplicant",
 }
 
-// sysDirs are the system folders that are copied as they are on the host.
+// sysDirs are the system folders that masen copies as they are on the host.
 var sysDirs = []string{"/bin", "/sbin", "/lib", "/lib64", "/lib32", "/libx32"}
 
-// MasenDest is where the masen binary appears inside the sandbox.
+// MasenDest is where the masen binary is inside the sandbox.
 const MasenDest = "/run/masen/masen"
 
 // Build resolves and checks the sandbox spec.
@@ -51,8 +51,8 @@ func Build(in Input) (Spec, error) {
 		return Spec{}, err
 	}
 
-	// 1. Add the --mount entries to the prepared mounts: parse, expand,
-	// refuse and de-duplicate.
+	// 1. Add the --mount entries to the prepared mounts. Parse them, expand them,
+	// refuse the bad ones and remove the duplicates.
 	entries, err := resolveMounts(in.Profile.Mounts, in.CLI, OriginCLI, home, cwd)
 	if err != nil {
 		return Spec{}, err
@@ -62,7 +62,7 @@ func Build(in Input) (Spec, error) {
 		byDest[e.Dest] = true
 	}
 
-	// 2. Existence, symlinks and sources.
+	// 2. Check that each path exists. Find the symlinks and the sources.
 	cwdSrc, err := f.EvalSymlinks(cwd)
 	if err != nil {
 		return Spec{}, fmt.Errorf("current folder %s: %v", cwd, err)
@@ -105,7 +105,7 @@ func Build(in Input) (Spec, error) {
 		mounts = append(mounts, r.mount)
 	}
 
-	// 3. Defaults, replaced by entries at the same path.
+	// 3. Add the defaults. An entry at the same path replaces a default.
 	defaults, err := defaultMounts(f, home, cwd, cwdSrc, in.Masen)
 	if err != nil {
 		return Spec{}, err
@@ -138,8 +138,8 @@ func Build(in Input) (Spec, error) {
 	return Spec{Home: home, Mounts: mounts, Ports: ports, Env: vars, Unset: unset, Allow: in.Profile.Allow}, nil
 }
 
-// hostMount is one mount entry with the host file it resolved to and the
-// symlinks met on the way.
+// hostMount is one mount entry with the host file that it resolved to and the
+// symlinks that the resolution met.
 type hostMount struct {
 	entry ResolvedMount
 	info  fs.FileInfo
@@ -149,8 +149,8 @@ type hostMount struct {
 
 func defaultMounts(f fsys, home, cwd, cwdSrc, masen string) ([]Mount, error) {
 	var ms []Mount
-	// The home folder is an empty in-memory folder; the current folder is rw.
-	// If they are the same path, the current folder wins.
+	// The home folder is an empty in-memory folder. The current folder is rw.
+	// If they have the same path, the current folder wins.
 	if home != cwd {
 		ms = append(ms, Mount{Dest: home, Mode: ModeHide, Dir: true})
 	}
@@ -160,7 +160,7 @@ func defaultMounts(f fsys, home, cwd, cwdSrc, masen string) ([]Mount, error) {
 	for _, d := range []string{"/usr", "/etc"} {
 		fi, err := f.Lstat(d)
 		if err != nil {
-			continue // missing on the host: skipped
+			continue // the host has no such file: skipped
 		}
 		if fi.Mode()&fs.ModeSymlink != 0 {
 			src, err := f.EvalSymlinks(d)
@@ -211,12 +211,12 @@ func defaultMounts(f fsys, home, cwd, cwdSrc, masen string) ([]Mount, error) {
 	return ms, nil
 }
 
-// selfBinds returns, for every mount nested inside a folder mount, a
-// self-bind of each folder between the parent and the mount, so the agent
-// can't rename them away. The parent is the nearest enclosing folder mount of
-// any mode, and self-binds are made only under an rw or overlay parent: a
-// writable self-bind under a ro or hide parent would undo it. It is called
-// before any self-bind exists, so a self-bind is never chosen as a parent.
+// selfBinds returns, for each mount inside a folder mount, a self-bind of each
+// folder between the parent and the mount. The agent cannot rename these
+// folders away. The parent is the nearest enclosing folder mount of any mode.
+// Self-binds are made only under an rw or overlay parent, because a writable
+// self-bind under a ro or hide parent would undo it. The function runs before
+// any self-bind exists, so it never chooses a self-bind as a parent.
 func selfBinds(mounts []Mount) []Mount {
 	have := map[string]bool{}
 	for _, m := range mounts {
@@ -244,8 +244,8 @@ func selfBinds(mounts []Mount) []Mount {
 }
 
 // missingHint tells how to fix a mount whose source is missing. The fix
-// depends on where the entry came from. It suggests a directory only when
-// the path in the entry ends in a slash.
+// depends on the origin of the entry. It suggests a folder only when the path
+// in the entry ends in a slash.
 func missingHint(e ResolvedMount) string {
 	create := "create it"
 	if strings.HasSuffix(e.Path, "/") {

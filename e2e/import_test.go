@@ -13,7 +13,7 @@ import (
 	"testing"
 )
 
-// importRun is editRun with stdin: the answers masen reads.
+// importRun is editRun with stdin. Stdin has the answers that masen reads.
 func importRun(t *testing.T, e *testEnv, dir string, env []string, stdin string, args ...string) result {
 	t.Helper()
 	ctx, cancel := context.WithTimeout(context.Background(), runTimeout)
@@ -48,8 +48,8 @@ func importStarter(t *testing.T) string {
 	return p
 }
 
-// claudeName is Claude Code's session folder name for a path: every rune that
-// is not an ASCII letter or digit becomes "-".
+// claudeName returns the name of the Claude Code session folder for a path.
+// Each rune that is not an ASCII letter or digit becomes "-".
 func claudeName(p string) string {
 	var b strings.Builder
 	for _, r := range p {
@@ -86,12 +86,12 @@ func TestImportStarter(t *testing.T) {
 		t.Errorf("first line %q", first)
 	}
 	session := filepath.Join(".claude", "projects", claudeName(e.Project))
-	// The saved profile keeps its variables; every run expands them again.
+	// The saved profile keeps its variables. Each run expands them again.
 	if !strings.Contains(string(saved), "~/.claude/projects/${masen.ClaudeCodeEscapedWorkingDirectoryPath}: rw") {
 		t.Errorf("no session line with its variable in:\n%s", saved)
 	}
 
-	// The socket line keeps its variables; point it at a file we can create.
+	// The socket line keeps its variables. Point it at a file that the test can create.
 	socket := "/run/user/${masen.UserID}/${masen.WaylandDisplay}"
 	if !strings.Contains(string(saved), "\n  "+socket) {
 		t.Errorf("no Wayland socket line %s in:\n%s", socket, saved)
@@ -100,7 +100,7 @@ func TestImportStarter(t *testing.T) {
 	if err := os.WriteFile(fakeSocket, nil, 0o600); err != nil {
 		t.Fatal(err)
 	}
-	// The hidden /usr/bin/xdg-open is a host path that may not exist: drop it.
+	// The hidden /usr/bin/xdg-open is a host path that can be absent. Remove it.
 	if !strings.Contains(string(saved), "\n  /usr/bin/xdg-open: hide") {
 		t.Errorf("no xdg-open line in:\n%s", saved)
 	}
@@ -119,7 +119,7 @@ func TestImportStarter(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	// The starter's mount paths exist; the session folder does not yet.
+	// The mount paths of the starter exist. The session folder does not exist yet.
 	for _, f := range []string{".claude/.credentials.json", ".claude.json", ".claude/settings.json", ".gitconfig", ".local/bin/claude"} {
 		p := filepath.Join(e.Home, f)
 		if err := os.MkdirAll(filepath.Dir(p), 0o700); err != nil {

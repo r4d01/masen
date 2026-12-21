@@ -34,7 +34,8 @@ func newImportFixture(t *testing.T, template string) *editFixture {
 	return f
 }
 
-// importedText is what the editor sees for importTemplate: the variables stay.
+// importedText is what the editor sees for importTemplate. The variables
+// stay.
 func (f *editFixture) importedText() string {
 	return "# masen profile for " + f.proj + "\n" + importTemplate
 }
@@ -53,7 +54,8 @@ func (f *editFixture) wantNoProfile() {
 func TestImportEditedAndSaved(t *testing.T) {
 	for _, umask := range []string{"022", "002"} {
 		f := newImportFixture(t, importTemplate)
-		// The editor sees the first line plus the expanded text, and appends a comment.
+		// The editor sees the first line plus the expanded text, and it adds a
+		// comment.
 		f.use(f.editor(`umask ` + umask + `
 cp "$f" '` + f.rec + `.seen'
 echo '# edited' >> "$f"`))
@@ -132,7 +134,7 @@ func TestImportInvalidTextIsSaved(t *testing.T) {
 	}
 }
 
-// An entrypoint command without a program is refused with its line, and the
+// An entrypoint command without a program is rejected with its line, and the
 // text is saved.
 func TestImportInvalidEntrypointCommand(t *testing.T) {
 	f := newImportFixture(t, importTemplate)
@@ -145,7 +147,7 @@ func TestImportInvalidEntrypointCommand(t *testing.T) {
 func TestImportExistingProfile(t *testing.T) {
 	for _, text := range []string{goodText, badText} {
 		f := newImportFixture(t, importTemplate)
-		f.readSource = nil // fails the test when called
+		f.readSource = nil // the test fails when this is called
 		f.existing(text)
 		f.use(f.editor(`:`))
 		code, msg := f.simple("y\n")
@@ -233,8 +235,8 @@ func TestImportCannotReadSource(t *testing.T) {
 	}
 }
 
-// An unknown variable is not an import error: the text is saved as written and
-// the check names the profile, the line and the variable.
+// An unknown variable is not an import error. The text is saved as it is
+// written, and the check names the profile, the line and the variable.
 func TestImportUnknownVariableIsSaved(t *testing.T) {
 	f := newImportFixture(t, "mounts:\n  a: ro\n  ${masen.Foo}: ro\n")
 	f.use(f.editor(`:`))
@@ -246,7 +248,7 @@ func TestImportUnknownVariableIsSaved(t *testing.T) {
 	}
 }
 
-// A folder with '#', ':' or a quote keeps working: the saved text holds the
+// A folder with '#', ':' or a quote keeps working. The saved text holds the
 // variable, and the check expands it after the YAML decode.
 func TestImportFolderWithYAMLCharacters(t *testing.T) {
 	f := newImportFixture(t, "mounts:\n  ${masen.WorkingDirectory}: rw\n")
@@ -306,11 +308,11 @@ mkdir -p "$(dirname "$PROFILE")" && printf '%s' 'allow:
 	}
 }
 
-// A project inside the profile folder is refused before the template is read;
-// no file is written.
+// A project inside the profile folder is rejected before the template is
+// read. No file is written.
 func TestImportRefusedProjectInConfigFolder(t *testing.T) {
 	f := newImportFixture(t, importTemplate)
-	f.readSource = nil // reading the template fails the test
+	f.readSource = nil // the test fails when the template is read
 	f.proj = filepath.Join(f.home, ".config", "masen", "sub")
 	if err := os.MkdirAll(f.proj, 0o700); err != nil {
 		t.Fatal(err)
@@ -370,8 +372,8 @@ func TestImportUnchangedErrorStartsOnOwnLine(t *testing.T) {
 	}
 }
 
-// newFolderFixture is a fixture whose import source is a second project folder
-// that has a profile with the given text and mode.
+// newFolderFixture is a fixture whose import source is a second project
+// folder. The folder has a profile with the given text and mode.
 func newFolderFixture(t *testing.T, text string, mode os.FileMode) (f *editFixture, other string) {
 	t.Helper()
 	f = newEditFixture(t)

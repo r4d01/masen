@@ -41,13 +41,13 @@ func TestSingleEntrypointRunsDirectly(t *testing.T) {
 	}
 }
 
-// TestMenuSignalEndsMasenBySignal sends a signal to masen while its menu
-// is shown on a terminal. masen must give the terminal back and end by that
-// signal, so that the parent sees the signal and not an exit code.
+// TestMenuSignalEndsMasenBySignal sends a signal to masen when its menu
+// shows on a terminal. Masen must release the terminal and end by that
+// signal. Then the parent sees the signal and not an exit code.
 func TestMenuSignalEndsMasenBySignal(t *testing.T) {
 	for _, tc := range []struct {
 		sig     syscall.Signal
-		ignored bool // the parent set the signal to ignored before it started masen
+		ignored bool // the parent ignored the signal before it started masen
 	}{
 		{syscall.SIGTERM, false}, {syscall.SIGHUP, false}, {syscall.SIGINT, false}, {syscall.SIGQUIT, false},
 		{syscall.SIGHUP, true}, {syscall.SIGINT, true},
@@ -85,7 +85,7 @@ func TestMenuSignalEndsMasenBySignal(t *testing.T) {
 			go func() { exited <- cmd.Wait() }()
 			t.Cleanup(func() { cmd.Process.Kill() })
 
-			// The footer is drawn once the menu has subscribed to signals.
+			// The menu draws the footer after it subscribes to signals.
 			drawn := make(chan struct{})
 			go func() {
 				var got []byte

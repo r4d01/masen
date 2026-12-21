@@ -71,7 +71,7 @@ Options go before the program. Everything after the program is passed to it unch
 A profile holds the mounts, network hosts, environment variable names, ports and named commands (entrypoints) for one folder. This one is credential-free and grants no access, only a command:
 
 ```yaml
-# A minimal masen profile: one entrypoint, no extra mounts, no network, no credentials.
+# This is a minimal masen profile. It has one entrypoint, no extra mounts, no network and no credentials.
 entrypoints:
   - name: hello
     command: [echo, hello]

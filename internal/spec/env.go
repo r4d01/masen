@@ -9,12 +9,13 @@ import (
 
 var envName = regexp.MustCompile(`^[A-Za-z_][A-Za-z0-9_]*$`)
 
-// safeEnv is passed from the host if set; LC_* is passed as a prefix.
+// masen passes safeEnv from the host if the variable is set. It passes LC_* as
+// a prefix.
 var safeEnv = []string{"TERM", "COLORTERM", "LANG", "LANGUAGE", "TZ", "PATH", "USER", "LOGNAME", "SHELL", "NO_COLOR"}
 
 const proxyURL = "http://127.0.0.1:3128"
 
-// masenEnv returns the variables masen sets, with HOME.
+// masenEnv returns the variables that masen sets, with HOME.
 func masenEnv(home string) []EnvVar {
 	set := func(n, v string) EnvVar { return EnvVar{Name: n, Value: v} }
 	return []EnvVar{
@@ -78,7 +79,7 @@ func buildEnv(env, keys []string, home string) (vars []EnvVar, unset []string, e
 	for _, v := range masen {
 		seen[v.Name] = true
 	}
-	// Safe variables, in host order of first appearance, de-duplicated.
+	// Safe variables, in the order of their first appearance on the host, without duplicates.
 	vars = append(vars, masen...)
 	done := map[string]bool{}
 	for _, kv := range env {

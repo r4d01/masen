@@ -1,18 +1,18 @@
-// Package control is the channel between the host side of masen and the
-// sandbox init process (`__init`).
+// Package control is the channel between the host side of masen and the sandbox
+// init process (`__init`).
 //
-// Wire format: the channel is a SOCK_SEQPACKET socketpair, and each message is
-// exactly one packet. Byte 0 is the message type. Two messages have a payload,
-// both in big-endian order: msgSignal carries the signal number (4 bytes) and
-// msgInbound carries the sandbox port of the inbound connection (2 bytes).
+// Wire format: the channel is a SOCK_SEQPACKET socketpair. Each message is one
+// packet. Byte 0 is the message type. Two messages have a payload in big-endian
+// order: msgSignal carries the signal number (4 bytes) and msgInbound carries
+// the sandbox port of the inbound connection (2 bytes).
 //
 //	msgConn    sandbox to host: 1 byte, carries exactly one descriptor (SCM_RIGHTS)
 //	msgStarted sandbox to host: 1 byte, carries no descriptor
 //	msgSignal  host to sandbox: 5 bytes, carries no descriptor
 //	msgInbound host to sandbox: 3 bytes, carries exactly one descriptor
 //
-// Anything with a wrong length, an unknown type, a type sent in the wrong
-// direction, or a wrong number of descriptors is malformed.
+// A message is malformed if it has a wrong length, an unknown type, a type for
+// the wrong direction, or a wrong number of descriptors.
 package control
 
 import (
@@ -31,23 +31,24 @@ const (
 
 	signalLen  = 5
 	inboundLen = 3
-	// readBuf is larger than any valid message so that an oversized packet is
-	// seen as such (with MSG_TRUNC) instead of being cut to a valid length.
+	// readBuf is larger than any valid message. An oversized packet is then
+	// seen as oversized (with MSG_TRUNC) and is not cut to a valid length.
 	readBuf = 16
 
-	// MaxConns is the number of proxy connections that may be open at once.
+	// MaxConns is the maximum number of proxy connections that can be open at
+	// the same time.
 	MaxConns = 256
 )
 
-// Inbound is a connection from the host for the program's loopback port.
-// Conn is one end of a stream socketpair; the receiver owns it.
+// Inbound is a connection from the host for the loopback port of the program.
+// Conn is one end of a stream socketpair. The receiver owns it.
 type Inbound struct {
 	Port uint16
 	Conn *os.File
 }
 
-// Message is what the sandbox receives from the host: a signal (Signal is
-// non-zero) or an inbound connection (Inbound is non-nil).
+// Message is what the sandbox receives from the host: a signal (Signal is not
+// zero) or an inbound connection (Inbound is not nil).
 type Message struct {
 	Signal  unix.Signal
 	Inbound *Inbound
@@ -62,7 +63,7 @@ func encodeSignal(sig unix.Signal) []byte {
 	return b
 }
 
-// decodeSignal checks a packet received by the sandbox side.
+// decodeSignal checks a packet that the sandbox side received.
 func decodeSignal(b []byte) (unix.Signal, error) {
 	if len(b) != signalLen || b[0] != msgSignal {
 		return 0, errMalformed
@@ -81,7 +82,7 @@ func encodeInbound(port uint16) []byte {
 	return b
 }
 
-// decodeInbound checks an inbound packet received by the sandbox side and
+// decodeInbound checks an inbound packet that the sandbox side received and
 // returns its port.
 func decodeInbound(b []byte) (uint16, error) {
 	if len(b) != inboundLen || b[0] != msgInbound {
@@ -94,9 +95,9 @@ func decodeInbound(b []byte) (uint16, error) {
 	return port, nil
 }
 
-// decodeSandbox checks a packet received by the sandbox side for its length,
-// type and descriptor count. A signal carries no descriptor, an inbound
-// message exactly one; fds are the received descriptors.
+// decodeSandbox checks the length, type and descriptor count of a packet that
+// the sandbox side received. A signal carries no descriptor. An inbound message
+// carries exactly one. fds are the received descriptors.
 func decodeSandbox(b []byte, fds []int) (Message, error) {
 	if len(b) > 0 && b[0] == msgInbound {
 		port, err := decodeInbound(b)
@@ -112,7 +113,7 @@ func decodeSandbox(b []byte, fds []int) (Message, error) {
 	return Message{Signal: sig}, nil
 }
 
-// hostMsg is the kind of a validated packet received by the host side.
+// hostMsg is the kind of a validated packet that the host side received.
 type hostMsg int
 
 const (
@@ -120,8 +121,8 @@ const (
 	hostStarted
 )
 
-// classifyHost checks a packet received by the host side for its length, type
-// and descriptor count.
+// classifyHost checks the length, type and descriptor count of a packet that
+// the host side received.
 func classifyHost(b []byte, nfds int) (hostMsg, error) {
 	if len(b) != 1 {
 		return 0, errMalformed

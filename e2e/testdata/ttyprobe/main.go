@@ -1,7 +1,7 @@
 // Command ttyprobe is a helper for the process end-to-end tests. It runs
-// inside the sandbox with a terminal on fds 0, 1 and 2 and prints key=value
+// in the sandbox with a terminal on fds 0, 1 and 2. It prints key=value
 // lines about that terminal. The one argument is the /dev/pts number of a
-// terminal that must not be reachable from the sandbox.
+// terminal that the sandbox must not reach.
 package main
 
 import (
@@ -26,7 +26,7 @@ func main() {
 	hostTerminal(os.Args[1])
 }
 
-// tiocsti injects one byte into fd 0 and reads it back.
+// tiocsti puts one byte into fd 0 and reads it back.
 func tiocsti() {
 	if tio, err := unix.IoctlGetTermios(0, unix.TCGETS); err == nil {
 		raw := *tio
@@ -82,7 +82,7 @@ func sameTerminal() {
 	}
 }
 
-// hostTerminal tries to open the test's own pseudo-terminal.
+// hostTerminal tries to open the own pseudo-terminal of the test.
 func hostTerminal(n string) {
 	f, err := os.OpenFile("/dev/pts/"+n, os.O_RDWR|unix.O_NOCTTY, 0)
 	if err == nil {

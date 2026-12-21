@@ -8,17 +8,17 @@ import (
 
 type closeWriter interface{ CloseWrite() error }
 
-// Join copies both ways between a and b until both directions end, passing a
-// half-close on, then closes both.
+// Join copies in both directions between a and b until both directions end. It
+// passes on a half-close. It then closes both.
 func Join(a, b net.Conn) {
 	done := make(chan struct{}, 2)
 	copyOne := func(dst, src net.Conn) {
-		// A copy error means one side went away. Unlike a proxy that closes
-		// both ends on error, this half-closes dst and lets the other
-		// direction finish on its own; Join closes both at the end.
+		// A copy error means that one side went away. A proxy closes both ends
+		// on an error. Join does not: it half-closes dst and lets the other
+		// direction finish on its own. Join closes both at the end.
 		_, _ = io.Copy(dst, src)
 		if cw, ok := dst.(closeWriter); ok {
-			_ = cw.CloseWrite() // the peer may already be closed
+			_ = cw.CloseWrite() // the peer can already be closed
 		} else {
 			dst.Close()
 		}

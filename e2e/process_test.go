@@ -17,7 +17,7 @@ import (
 	"time"
 )
 
-// procBuf is a buffer that the test can read while masen still writes to it.
+// procBuf is a buffer. The test can read it while masen writes to it.
 type procBuf struct {
 	mu sync.Mutex
 	b  bytes.Buffer
@@ -35,7 +35,7 @@ func (p *procBuf) String() string {
 	return p.b.String()
 }
 
-// procRun is a masen run that was started and not yet waited for.
+// procRun is a masen run that started and that the test did not wait for yet.
 type procRun struct {
 	cmd    *exec.Cmd
 	stdout procBuf
@@ -45,7 +45,7 @@ type procRun struct {
 }
 
 // procStart starts masen in the project folder with the clean environment of
-// the harness plus extra host variables, without waiting for it.
+// the harness and extra host variables. It does not wait for masen.
 func procStart(t *testing.T, e *testEnv, extraEnv []string, args ...string) *procRun {
 	t.Helper()
 	ctx, cancel := context.WithTimeout(context.Background(), runTimeout)
@@ -64,7 +64,7 @@ func procStart(t *testing.T, e *testEnv, extraEnv []string, args ...string) *pro
 	return p
 }
 
-// procWait waits for masen to end and returns its result.
+// procWait waits for masen to end and returns the result.
 func (p *procRun) wait(t *testing.T) result {
 	t.Helper()
 	err := <-p.done
@@ -79,7 +79,7 @@ func (p *procRun) wait(t *testing.T) result {
 	return result{Code: code, Stdout: p.stdout.String(), Stderr: p.stderr.String()}
 }
 
-// procAwait waits until cond holds, up to a deadline.
+// procAwait waits until cond is true, or until a deadline.
 func procAwait(t *testing.T, what string, d time.Duration, cond func() bool) {
 	t.Helper()
 	deadline := time.Now().Add(d)
@@ -117,14 +117,14 @@ func TestProcEnvironment(t *testing.T) {
 	proxy := "http://127.0.0.1:3128"
 	noProxy := "localhost,127.0.0.1,::1"
 	want := map[string]string{
-		// from the host, safe list
+		// from the host (safe list)
 		"TERM": "xterm-256color", "LANG": "C.UTF-8", "LC_ALL": "C.UTF-8", "TZ": "UTC",
 		"PATH": os.Getenv("PATH"), "NO_COLOR": "1",
 		// set by masen
 		"HOME": e.Home, "MASEN": "1", "PWD": e.Project,
 		"HTTP_PROXY": proxy, "HTTPS_PROXY": proxy, "http_proxy": proxy, "https_proxy": proxy,
 		"NO_PROXY": noProxy, "no_proxy": noProxy, "NODE_USE_ENV_PROXY": "1",
-		// named by the profile
+		// named in the profile
 		"GOFLAGS": "-mod=mod",
 	}
 	for k, v := range want {
@@ -214,8 +214,8 @@ func TestProcSignalForwarding(t *testing.T) {
 	}
 }
 
-// procKV parses the "R:key=value" lines of terminal output, which has CRLF
-// line ends. Other lines (the summary, which quotes the script) are ignored.
+// procKV parses the "R:key=value" lines of terminal output. The line ends are CRLF.
+// It ignores other lines (the summary quotes the script).
 func procKV(out string) map[string]string {
 	m := map[string]string{}
 	for _, l := range strings.Split(strings.ReplaceAll(out, "\r", ""), "\n") {
@@ -227,8 +227,8 @@ func procKV(out string) map[string]string {
 	return m
 }
 
-// procTerminalScript prints the process relations of the shell and of the
-// sandbox's PID 1.
+// procTerminalScript prints the process relations of the shell and of
+// PID 1 of the sandbox.
 const procTerminalScript = `
 if test -t 0; then echo R:stdin_tty=yes; else echo R:stdin_tty=no; fi
 if : </dev/tty 2>/dev/null; then echo R:devtty=yes; else echo R:devtty=no; fi
@@ -302,9 +302,9 @@ func TestProcNoTerminal(t *testing.T) {
 	sameListing(t, e.Project, before)
 }
 
-// TIOCSTI containment: see e2e/testdata/ttyprobe. The helper is built with
-// CGO_ENABLED=0 into a temporary folder below the system temp folder and
-// mounted read-only.
+// TIOCSTI containment: see e2e/testdata/ttyprobe. The test builds the helper with
+// CGO_ENABLED=0 in a temporary folder below the system temp folder. It
+// mounts the folder read-only.
 func TestProcTIOCSTIContainment(t *testing.T) {
 	bin := t.TempDir()
 	build := exec.Command("go", "build", "-trimpath", "-o", filepath.Join(bin, "ttyprobe"), "./testdata/ttyprobe")
@@ -315,7 +315,7 @@ func TestProcTIOCSTIContainment(t *testing.T) {
 	e := newEnv(t)
 	before := listing(t, e.Project)
 
-	// The terminal the test owns; the number of its /dev/pts entry is the argument.
+	// The test owns the terminal. The number of its /dev/pts entry is the argument.
 	var r result
 	var hostPts string
 	out := withPTY(t, func(slave *os.File) {
@@ -357,7 +357,7 @@ func TestProcTIOCSTIContainment(t *testing.T) {
 	sameListing(t, e.Project, before)
 }
 
-// procLiveSleeps lists host processes whose command line is exactly `sleep arg`.
+// procLiveSleeps lists the host processes with the exact command line `sleep arg`.
 func procLiveSleeps(arg string) []string {
 	want := "sleep\x00" + arg + "\x00"
 	paths, _ := filepath.Glob("/proc/[0-9]*/cmdline")

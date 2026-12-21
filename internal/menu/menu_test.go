@@ -39,7 +39,7 @@ const (
 )
 
 // runKeys runs the menu on pipes. It writes each chunk to stdin, waits gap
-// between chunks, then ends the input as end says.
+// between the chunks, then ends the input as end says.
 func runKeys(t *testing.T, items []Item, width int, gap time.Duration, end inputEnd, chunks ...string) (int, string, error) {
 	t.Helper()
 	inR, inW, err := os.Pipe()
@@ -269,7 +269,8 @@ func openPty(t *testing.T, rows, cols uint16) (master, slave *os.File) {
 }
 
 func TestHeightBoundary(t *testing.T) {
-	// Three rows and the footer are four lines, which need a screen of five.
+	// Three rows and the footer make four lines, and they need a screen of five
+	// lines.
 	for _, tc := range []struct {
 		height uint16
 		fits   bool
@@ -279,7 +280,7 @@ func TestHeightBoundary(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		master.WriteString(enter) // lets a menu that was wrongly shown return
+		master.WriteString(enter) // lets a menu that is shown in error return
 		_, err = Choose(slave, slave, items)
 		if got := errors.Is(err, ErrDoesNotFit); got == tc.fits {
 			t.Errorf("height %d: err = %v, fits = %v", tc.height, err, tc.fits)
@@ -291,9 +292,9 @@ func TestHeightBoundary(t *testing.T) {
 	}
 }
 
-// TestHelperChoose is the program the terminal tests start. It shows the menu
-// on its stdin and stderr, prints how it ended, then reads one byte of stdin
-// to show that the menu left none behind.
+// TestHelperChoose is the program that the terminal tests start. It shows the
+// menu on its stdin and stderr, prints how the menu ended, then reads one byte
+// of stdin to show that the menu left no byte.
 func TestHelperChoose(t *testing.T) {
 	if os.Getenv("MENU_HELPER") == "" {
 		t.Skip("only runs as a subprocess of the terminal tests")
@@ -315,7 +316,7 @@ func TestHelperChoose(t *testing.T) {
 	fmt.Printf("next byte %q\n", b)
 }
 
-// lines sends the lines a process prints on a pipe to a channel.
+// lines sends the lines that a process prints on a pipe to a channel.
 func lines(r io.Reader) <-chan string {
 	ch := make(chan string, 16)
 	go func() {
@@ -343,8 +344,8 @@ func nextLine(t *testing.T, ch <-chan string) string {
 }
 
 // TestTerminalIsGivenBack starts the menu in a subprocess on a pseudo-terminal
-// and ends it in each way. The terminal settings must be the same afterwards,
-// the way of ending must be reported, and the menu must not have read the byte
+// and ends it in each way. Afterwards the terminal settings must be the same,
+// the test must report the way of ending, and the menu must not read the byte
 // typed after it.
 func TestTerminalIsGivenBack(t *testing.T) {
 	for _, tc := range []struct {
@@ -379,8 +380,8 @@ func TestTerminalIsGivenBack(t *testing.T) {
 			}
 			t.Cleanup(func() { cmd.Process.Kill(); cmd.Wait() })
 			results := lines(stdout)
-			// The footer is drawn after the signals are subscribed and the
-			// terminal is raw, so the ending is sent to a ready menu.
+			// The menu draws the footer after it subscribes to the signals and the
+			// terminal is raw, so the test sends the ending to a ready menu.
 			seen := make(chan struct{})
 			go func() {
 				defer close(seen)

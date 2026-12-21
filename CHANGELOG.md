@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- The comments in the starter and minimal templates now use simpler English.
+  The templates grant the same access as before.
 - Profiles keep their `${masen.*}` variables. masen expands them each time it
   loads the profile, only in mount paths and entrypoint commands. A profile
   copied to a different folder gets the paths of that folder. A folder path

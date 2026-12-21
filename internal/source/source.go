@@ -1,6 +1,6 @@
 // Package source reads the template that --import names: a local file or an
-// https:// URL, once, on the host. It knows nothing about profiles, YAML or
-// variables.
+// https:// URL. It reads the template once, on the host. It knows nothing about
+// profiles, YAML or variables.
 package source
 
 import (
@@ -17,7 +17,8 @@ import (
 	"golang.org/x/sys/unix"
 )
 
-// maxSize is the profile size limit: a bigger template could never be saved.
+// maxSize is the size limit of a profile. A bigger template could never be
+// saved.
 const maxSize = 1 << 20
 
 const (
@@ -26,9 +27,9 @@ const (
 	suffix         = ".yaml.tmpl"
 )
 
-// Check validates the name of an import source without any I/O. A source
-// containing "://" must be an https URL with a host; any other source is a
-// local path taken as given. The name must end in .yaml.tmpl.
+// Check validates the name of an import source without any I/O. A source that
+// contains "://" must be an https URL with a host. Any other source is a local
+// path, used as given. The name must end in .yaml.tmpl.
 func Check(src string) error {
 	name := filepath.Base(src)
 	if strings.Contains(src, "://") {
@@ -46,9 +47,9 @@ func Check(src string) error {
 
 // Reader reads import sources. The zero Reader is the production setting.
 type Reader struct {
-	// Transport is used for URLs; nil means http.DefaultTransport.
+	// Transport is used for URLs. nil means http.DefaultTransport.
 	Transport http.RoundTripper
-	// Timeout covers a whole fetch; zero means 30 seconds.
+	// Timeout covers a whole fetch. Zero means 30 seconds.
 	Timeout time.Duration
 }
 
