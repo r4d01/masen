@@ -93,7 +93,7 @@ func TestEditNewDefaultProject(t *testing.T) {
 	ed := editScript(t, sd, "printf 'mounts:\\n  ~/data: ro\\n' > \"$last\"")
 	env := []string{"EDITOR=" + ed, "TMPDIR=" + tmp}
 	r := editRun(t, e, e.WorkDir, env, "--edit")
-	if r.Code != 125 || r.Stdout != "" || r.Stderr != "masen: no project file for "+e.WorkDir+"; create one with masen --import <file or URL>\n" {
+	if r.Code != 125 || r.Stdout != "" || r.Stderr != "masen: no project file for "+e.WorkDir+"; create one with masen --import SOURCE\n" {
 		t.Fatalf("edit without a project file: exit %d, stdout %q, stderr %q", r.Code, r.Stdout, r.Stderr)
 	}
 	if _, err := os.Stat(filepath.Join(e.Home, ".config")); !os.IsNotExist(err) {
@@ -244,7 +244,7 @@ func TestEditInSandboxNoMount(t *testing.T) {
 	if !strings.Contains(r.Stdout, "inner=125") || strings.Contains(r.Stdout, editYAML) {
 		t.Errorf("stdout %q", r.Stdout)
 	}
-	if !strings.Contains(r.Stderr, "no project file for "+e.WorkDir+"; create one with masen --import <file or URL>") || strings.Contains(r.Stderr, "saved ") {
+	if !strings.Contains(r.Stderr, "no project file for "+e.WorkDir+"; create one with masen --import SOURCE") || strings.Contains(r.Stderr, "saved ") {
 		t.Errorf("stderr %q", r.Stderr)
 	}
 	editHostUnchanged(t, e, before, ob)

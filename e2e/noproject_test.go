@@ -19,7 +19,7 @@ func TestNoProject(t *testing.T) {
 			if r.Code != 0 {
 				t.Fatalf("exit code %d\nstderr: %s", r.Code, r.Stderr)
 			}
-			for _, want := range []string{"none for this directory", "masen --import <file or URL> creates " + e.ConfigDir} {
+			for _, want := range []string{"none for this directory", "masen --import SOURCE creates " + e.ConfigDir} {
 				if !strings.Contains(r.Stderr, want) {
 					t.Errorf("stderr lacks %q:\n%s", want, r.Stderr)
 				}

@@ -47,7 +47,7 @@ func Print(w io.Writer, info Info, color bool) {
 	if info.ProjectFound {
 		p("%s %s", st.bold("Project file:"), Escape(info.ProjectPath))
 	} else {
-		p("%s none for this directory, using the defaults; masen --import <file or URL> creates %s", st.bold("Project file:"), Escape(info.ProjectPath))
+		p("%s none for this directory, using the defaults; masen --import SOURCE creates %s", st.bold("Project file:"), Escape(info.ProjectPath))
 	}
 
 	if info.Entrypoint != "" {

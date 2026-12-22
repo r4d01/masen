@@ -523,7 +523,7 @@ func TestImportUnreadableCopyIsKept(t *testing.T) {
 
 // A source that is not a directory and not a template gets the template
 // message of the source check. A path that os.Stat cannot read is not a missing
-// path, so it gets the same message and not the missing-directory message.
+// path, so it gets the cause of the os.Stat error.
 func TestImportSourceRefusals(t *testing.T) {
 	dir := t.TempDir()
 	plain := filepath.Join(dir, "notes.txt")
@@ -543,7 +543,7 @@ func TestImportSourceRefusals(t *testing.T) {
 		{"local file", plain, plain + " is not a project file template: --import takes a .yaml.tmpl file"},
 		{"http URL", "http://example.com/a.yaml.tmpl", "--import takes a local file or an https:// URL, not http://example.com/a.yaml.tmpl"},
 		{"https URL, not a template", "https://example.com/a.txt", "https://example.com/a.txt is not a project file template: --import takes a .yaml.tmpl file"},
-		{"unreadable path", hidden, hidden + " is not a project file template: --import takes a .yaml.tmpl file"},
+		{"unreadable path", hidden, "stat " + hidden + ": permission denied"},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -559,6 +559,9 @@ func TestImportSourceRefusals(t *testing.T) {
 			wantCode(t, code, 125, msg)
 			if want := "masen: " + tt.want + "\n"; msg != want {
 				t.Errorf("stderr = %q, want %q", msg, want)
+			}
+			if len(f.calls()) != 0 {
+				t.Error("the editor started")
 			}
 			f.wantNoProject()
 		})

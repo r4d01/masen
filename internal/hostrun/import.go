@@ -30,8 +30,9 @@ func importWith(cfg editConfig, src string, env editEnv) int {
 		// The name can be a directory that the user mistyped.
 		return failf(env.stderr, "%s does not exist; --import needs a .yaml.tmpl template file, an https:// URL or a directory that has a project file", summary.Escape(src))
 	}
-	// Another stat error (for example, permission denied) is not handled here:
-	// the source is then not a directory, and source.Check reports it.
+	if err != nil {
+		return failf(env.stderr, "%s", summary.Escape(err.Error()))
+	}
 	if !directory {
 		if err := source.Check(src); err != nil {
 			return failf(env.stderr, "%s", summary.Escape(err.Error()))

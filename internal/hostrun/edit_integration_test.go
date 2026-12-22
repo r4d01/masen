@@ -676,7 +676,7 @@ func TestEditWithoutProject(t *testing.T) {
 	f.use(f.editor(`:`))
 	code, msg := f.simple("y\n")
 	wantCode(t, code, 125, msg)
-	if msg != "masen: no project file for "+f.proj+"; create one with masen --import <file or URL>\n" {
+	if msg != "masen: no project file for "+f.proj+"; create one with masen --import SOURCE\n" {
 		t.Errorf("stderr = %q", msg)
 	}
 	if len(f.calls()) != 0 || f.stopCalls != 0 {
