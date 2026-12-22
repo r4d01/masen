@@ -46,7 +46,7 @@ A second review found that an import can lose or copy the wrong settings. It als
   - The package comment and "Terminal sessions" in the manual give the rule. The manual also gives the costs and the alternative: put the data in a file and use terminal stdin.
 
 ### 03-menu-and-exit-code
-- **Status:** to do
+- **Status:** done
 - **Goal:** Give input after Enter to the program, and return 126 for a missing interpreter.
 - **Touches:** internal/menu/, internal/sandboxinit/ (sandboxinit.go, integration_test.go)
 - **Depends on:** 02-piped-stdin
