@@ -4,6 +4,21 @@ Reviewed `main` at `2ea2fe5` on 2026-12-22. The [previous review and responses](
 
 **Fix the terminal prompt and both import bugs first.** With piped input, the host terminal can [display a hidden answer](#5-protect-terminal-prompts-when-stdin-is-a-pipe). A successful import can [discard settings](#1-preserve-the-project-file-when-replacing-the-import-header) or [copy another project](#6-resolve-directory-links-before-processing-parent-directories). Both imports changed the working directory from read-only to writable in my tests.
 
+## Actions taken
+
+This section and each paragraph that starts with **Action taken** are answers to the review. The other text is the original review, and its links and line numbers refer to `2ea2fe5`. All changes are in the feature `review-fixes-2` (merge `5464858`).
+
+| Section | Result |
+| --- | --- |
+| 1. Import header | Done, with one more check of the directory name |
+| 2. Mounted files | Done |
+| 3. Write limit in the test | Done |
+| 4. Cleanup | Done |
+| 5. Terminal prompts | Done in a different way: `/dev/tty` fails immediately |
+| 6. Directory links | Done |
+| 7. Input after Enter | Done |
+| 8. Missing interpreter | Done |
+
 ## Previous feedback
 
 All five items are closed. I checked the following behavior.
@@ -15,6 +30,8 @@ All five items are closed. I checked the following behavior.
 - The starter lists `claude` and `vscode`. Each uses its own profile and `git`. A direct `masen true` succeeded in a clean home.
 
 ## 1. Preserve the project file when replacing the import header
+
+**Action taken:** done as suggested. `--import` now also refuses a working directory with U+2028 or U+2029 in its path. These characters end a YAML comment, so the name of a directory could add grants to the project file.
 
 **High priority because the command can succeed with different access.** [ImportText](../internal/project/import.go#L19) cuts at the first line feed. A carriage return alone also ends a YAML line. If the file contains no line feed, `strings.Cut` leaves the entire body empty.
 
@@ -55,6 +72,8 @@ Extend [TestImportFromDir](../e2e/import_test.go#L223) with the CR-only case. Ch
 
 ## 2. Explain how programs can save a mounted file
 
+**Action taken:** done. The manual has the new section "How programs save a mounted file", with the explanation and the table. The recipe has a link to it, and the starter has the suggested comment.
+
 **Medium priority for usability.** The [starter](../templates/starter.yaml.tmpl#L29) and [Claude Code recipe](../manual/recipes.md#L80) say that `rw` keeps token refreshes. The result depends on how the application writes the file.
 
 I tested an ordinary settings file with bubblewrap 0.12.0. I wrote directly to the file, then used `os.replace` to rename a temporary file over it.
@@ -73,6 +92,8 @@ This confirms the [known limitation](IDEAS.md#L20). I did not test a live token 
 Use `# rw keeps in-place writes. A refresh that replaces the file can fail.` in the starter.
 
 ## 3. Restore the write limit before Go writes coverage data
+
+**Action taken:** done. The child process changes only the soft limit and restores it with `defer`. The coverage run passes.
 
 **Medium priority for maintainability.** The regular suite passes. This command fails on Go 1.27.5.
 
@@ -105,6 +126,8 @@ I verified this change in a temporary Go test overlay. The isolated test and the
 
 ## 4. Small cleanup opportunities
 
+**Action taken:** done. The starter tests compare `m.Dest`, not `m.Path`, because the prepared mounts hold resolved paths. The tests keep a check for a missing entrypoint, because `forEntrypoint` returns empty grants for an unknown name.
+
 I found no clearly unused production function. Keep the current package boundaries. These changes can stay local.
 
 ### YAML checks
@@ -121,6 +144,10 @@ The pinned YAML decoder handles null values before calling `UnmarshalYAML`. Ther
 
 ## 5. Protect terminal prompts when stdin is a pipe
 
+**Action taken:** the secret can no longer show, but the solution is not the suggested one. The program gets a controlling terminal only if stdin is a terminal. If stdin is a pipe, a file or `/dev/null`, `/dev/tty` fails immediately and the host terminal stays in its normal mode.
+
+A prototype with raw mode from the start made the prompt work, but it broke pipelines. Ctrl-C did not stop the producer, and the terminal could stay in raw mode after `masen A | masen B`. The manual gives the costs of the solution and an alternative: `masen sh -c 'PROGRAM < data.txt'`.
+
 **High priority.** Avoid typing secrets at terminal prompts when piping data into masen. Use terminal input for these sessions until this works.
 
 I connected stdout and stderr to a controlling terminal and sent one line through a pipe to stdin. The program read that line, opened `/dev/tty`, disabled echo there and printed a prompt. I sent `demo-input` through the terminal. The host displayed the text. The program timed out without receiving it.
@@ -136,6 +163,8 @@ Keep the pipe in `r.stdin`. Use a separate input for `r.in` only if the output t
 Extend [TestProcTerminalLayout](../e2e/process_test.go#L247) with this setup. Send the dummy answer only after the prompt appears. Check that the program receives both lines separately and that the terminal shows no answer. Check the terminal settings after exit.
 
 ## 6. Resolve directory links before processing parent directories
+
+**Action taken:** done as suggested. The tests cover the relative form, the absolute form and a working directory reached through a link.
 
 **High priority.** `--import` can copy the wrong project even with ordinary LF line endings.
 
@@ -162,6 +191,8 @@ I checked this example against `os.Stat` with relative and absolute paths and a 
 
 ## 7. Leave input after Enter for the selected program
 
+**Action taken:** done as suggested. The tests cover lines of 11 and 101 bytes on a pipe, and a line on a pseudo-terminal.
+
 **Medium priority.** I selected a program that reads one line. I sent `"\rfirst line\r"` to the menu in one terminal write. The program waited until I sent another line. It received only the second line in all three runs.
 
 [The menu](../internal/menu/menu.go#L141) reads up to 64 bytes. It returns at Enter and loses the rest of that read. A longer line can lose only its first part.
@@ -172,6 +203,8 @@ The current menu left 0 of 11 bytes and 41 of 101 bytes. With the one-byte buffe
 
 ## 8. Distinguish a missing interpreter from a missing command
 
+**Action taken:** done as suggested. Only a failed lookup can give 127. The error text is the same as before.
+
 **Medium priority for scripts.** I ran `masen ./script` with an executable file that started with `#!/not-installed/my-python`. It returned 127, the same as `masen ./absent`. The [manual](../manual/exit-codes.md#codes) specifies 126 when masen finds a program but cannot run it.
 
 [runProgram](../internal/sandboxinit/sandboxinit.go#L157) found the script. `cmd.Start()` returned `ENOENT` because the interpreter was missing. [startFailure](../internal/sandboxinit/sandboxinit.go#L213) treats that error as a failed lookup.
@@ -179,6 +212,8 @@ The current menu left 0 of 11 bytes and 41 of 101 bytes. With the one-byte buffe
 Return 127 for a missing program during lookup. Return 126 if `cmd.Start()` fails after a successful lookup. Keep the original error text. Add the executable script to [TestExitCodes](../internal/sandboxinit/integration_test.go#L154) with mode `0755` and expected code 126. Keep the missing path case at 127.
 
 ## Verification
+
+**Action taken:** formatting, vet, unit tests, integration tests, end-to-end tests and the Linux builds for amd64 and arm64 passed on `main` after the merge. The coverage run of `internal/project` passed on the feature branch. The race detector and `govulncheck` were not run.
 
 Formatting, vet, unit and integration tests passed. Static Linux builds passed for amd64 and arm64. All 74 top-level end-to-end tests passed on Linux arm64. Two ownership subtests skipped because this account cannot change file ownership.
 
