@@ -54,3 +54,24 @@ func TestMountsRefusedForWorkDir(t *testing.T) {
 		}
 	}
 }
+
+func TestNullValues(t *testing.T) {
+	vars := Variables{WorkingDir: "/w", UserID: 1000}
+	for _, text := range []string{"mounts: null\n", "mounts: ~\n", "profiles: null\n", "entrypoints: null\n"} {
+		f, err := Parse([]byte(text), vars)
+		if err != nil {
+			t.Errorf("%q: %v", text, err)
+			continue
+		}
+		if len(f.Mounts)+len(f.Profiles)+len(f.Entrypoints) != 0 {
+			t.Errorf("%q: got %+v, want nothing", text, f)
+		}
+	}
+	f, err := Parse([]byte("mounts:\n  \".\": null\n"), vars)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(f.Mounts) != 1 || f.Mounts[0].Mode != spec.ModeRO {
+		t.Errorf("mounts = %+v, want one ro mount", f.Mounts)
+	}
+}

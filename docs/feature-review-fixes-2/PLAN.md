@@ -56,7 +56,7 @@ A second review found that an import can lose or copy the wrong settings. It als
   - An executable script with a missing interpreter exits 126 with the original error text. A missing name and a missing path exit 127.
 
 ### 04-mount-text-and-cleanup
-- **Status:** to do
+- **Status:** done
 - **Goal:** Explain how programs save a mounted file, repair the coverage run and remove repeated code.
 - **Touches:** templates/starter.yaml.tmpl, manual/mounts.md, manual/recipes.md, internal/project/ (project.go, profiles.go, entrypoints.go, tests), internal/hostrun/ (hostrun.go, starter_template_test.go)
 - **Depends on:** 01-import-source

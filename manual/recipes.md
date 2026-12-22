@@ -57,7 +57,7 @@ Not verified. Built from Claude Code's documentation as of 2026-12-09.
 mounts:
   ~/.local/share/claude: ro          # the installed program; adapt
   ~/.local/bin/claude: ro            # its launcher; adapt
-  ~/.claude/.credentials.json: rw    # credentials; rw keeps refreshes, overlay loses them
+  ~/.claude/.credentials.json: rw    # credentials; rw keeps in-place writes, overlay loses all writes
   ~/.claude.json: overlay            # stops the theme and trust prompts; overlay: holds mcpServers
   ~/.claude/settings.json: overlay   # e.g. permissions.defaultMode; overlay: holds hooks
   ~/.claude/projects/${masen.ClaudeCodeEscapedWorkingDirectoryPath}: rw   # this directory's sessions and auto-memory; must exist: mkdir -p it
@@ -77,7 +77,7 @@ entrypoints:
 
 Risks:
 
-- The credentials file is rewritten when the agent refreshes its token. Mounted `rw`, refreshes are kept, but the file is readable and writable by the agent and by any program it runs, which can send it to every allowed host. Mounted `overlay`, the agent can read it but refreshes are lost after the run, so you may have to log in again on the host.
+- The credentials file is rewritten when the agent refreshes its token. Mounted `rw`, an in-place write is kept, but a refresh that replaces the file can fail (see [how programs save a file](mounts.md#how-programs-save-a-mounted-file)). The file is readable and writable by the agent and by any program it runs, which can send it to every allowed host. Mounted `overlay`, the agent can read it but refreshes are lost after the run, so you may have to log in again on the host.
 - With a token in `env` instead of the credentials file, the agent can read the token just the same.
 - The session directory also holds Claude's auto-memory, which later Claude sessions on the host load. What the agent writes there reaches the host.
 - `~/.claude/settings.json` can hold hooks. Mounted `overlay`, the agent can read them but its changes are gone after the run.
