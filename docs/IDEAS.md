@@ -1,5 +1,6 @@
 # Ideas
 
+- Next feature, `edit-lock`: `--edit` locks the project file itself (non-blocking `flock`, held until the session ends) and refuses a second `--edit` with exit code 125. No separate lock file. Parallel imports and the directory source of `--import` take no lock. The conflict check stays for other programs.
 - Credential injection by the proxy: secrets stored on the host, bound to hosts by one rule list shared with the allowlist.
 - Claude Code with a long-lived `claude setup-token` token swapped in by the proxy, so no credentials are mounted.
 - `~/.claude` support through nested modes and `hide` (e.g. settings and hooks `ro`, `.credentials.json` hidden, `projects` `rw`).
@@ -14,7 +15,6 @@
 - Open: pip, npm, go, Node `fetch`, `gh`, Claude Code and Codex are unverified through the proxy (curl, git over HTTPS and ssh are tested).
 - Open: the Claude Code and Codex recipes in `manual/recipes.md` stay marked unverified until the author has run each by hand.
 - Share one `within` path helper between `hostrun` and `project` (identical copies); `project` could export it, but a path helper doesn't fit its API.
-- Close the conflict window in `--edit`/`--import` save: a change made between the comparison and the rename is overwritten.
 - Open: checks and mounts are not atomic; a second sandbox in the same project could swap a symlink in between.
 - Open: Claude Code's session directory name can exceed the file-name limit for long paths (`ENAMETOOLONG`); `${masen.ClaudeCodeEscapedWorkingDirectoryPath}` doesn't shorten it.
 - Open: `~/.claude.json`, `settings.json` and `.credentials.json` are single-file mounts, which break programs that save by renaming a temporary file over them.
