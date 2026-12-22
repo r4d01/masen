@@ -24,9 +24,6 @@ var entrypointNameRE = regexp.MustCompile(`^[A-Za-z0-9._-]+$`)
 // UnmarshalYAML decodes the list through its nodes, so that each error names the
 // line of the entry or field with the fault.
 func (e *Entrypoints) UnmarshalYAML(n *yaml.Node) error {
-	if n.Kind == yaml.ScalarNode && n.Tag == "!!null" {
-		return nil
-	}
 	if n.Kind != yaml.SequenceNode {
 		return fmt.Errorf("line %d: entrypoints must be a list", n.Line)
 	}

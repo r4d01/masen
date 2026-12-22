@@ -186,12 +186,13 @@ func main(args []string, d deps) int {
 	if err := checkExecutable("masen", masen, cwd, rw); err != nil {
 		return fail(err)
 	}
+	color := summary.UseColor(d.stderrIsTerminal, d.getenv("NO_COLOR"))
+	info := summary.Info{ProjectPath: res.Path, ProjectFound: res.Found, Entrypoint: entrypoint, WorkDir: cwd, Spec: sp}
 	if opts.inspect {
-		color := summary.UseColor(d.stderrIsTerminal, d.getenv("NO_COLOR"))
 		if entrypoint == "" && len(res.File.Entrypoints) > 0 {
 			summary.PrintPreviewLabel(d.stderr)
 		}
-		summary.Print(d.stderr, summary.Info{ProjectPath: res.Path, ProjectFound: res.Found, Entrypoint: entrypoint, WorkDir: cwd, Spec: sp}, color)
+		summary.Print(d.stderr, info, color)
 		if entrypoint == "" {
 			summary.PrintPlan(d.stderr, planEntries(res.File.Entrypoints), len(opts.mounts)+len(opts.ports) > 0, color)
 		} else {
@@ -216,8 +217,7 @@ func main(args []string, d deps) int {
 		return fail(err)
 	}
 
-	color := summary.UseColor(d.stderrIsTerminal, d.getenv("NO_COLOR"))
-	summary.Print(d.stderr, summary.Info{ProjectPath: res.Path, ProjectFound: res.Found, Entrypoint: entrypoint, WorkDir: cwd, Spec: sp}, color)
+	summary.Print(d.stderr, info, color)
 
 	return d.run(runConfig{Bwrap: bwrapPath, Argv: argv, Files: files, Forward: fwd, Spec: sp, Color: color})
 }

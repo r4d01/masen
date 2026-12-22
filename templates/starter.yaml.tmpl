@@ -26,7 +26,7 @@ profiles:
     mounts:
       ~/.local/share/claude: ro                                           # the installed program; adapt
       ~/.local/bin/claude: ro                                             # the launcher; adapt
-      ~/.claude/.credentials.json: rw                                     # the credentials; with rw, token refreshes stay; with overlay, they are lost
+      ~/.claude/.credentials.json: rw                                     # the credentials; rw keeps in-place writes. A refresh that replaces the file can fail.
       ~/.claude.json: overlay                                             # stops the theme and trust prompts; use overlay because the file holds mcpServers
       ~/.claude/settings.json: overlay                                    # for example permissions.defaultMode; use overlay because the file holds hooks
       ~/.claude/projects/${masen.ClaudeCodeEscapedWorkingDirectoryPath}: rw   # the sessions and auto-memory of this directory; the directory must exist (use mkdir -p)
