@@ -206,7 +206,9 @@ func (r *Relay) copyIn() {
 }
 
 // Stop ends the relay: it stops the copy, waits about 100 ms, discards pending
-// host input and restores the terminal. It is safe to call more than once. Call
+// host input and restores the terminal. It discards input only if the relay
+// reads a host terminal, so an output-only run leaves queued input, also late
+// replies of the terminal, for the next reader. It is safe to call more than once. Call
 // it after the sandboxed program exited.
 func (r *Relay) Stop() {
 	r.stopOnce.Do(r.stop)
@@ -239,7 +241,12 @@ func (r *Relay) stop() {
 	if d := settleTime - time.Since(start); d > 0 {
 		time.Sleep(d)
 	}
-	_ = unix.IoctlSetInt(int(r.host.Fd()), unix.TCFLSH, unix.TCIFLUSH)
+	// Flush only a terminal that the relay reads. A background process group
+	// that calls TCFLSH on a terminal that it does not own gets SIGTTOU and
+	// stops. Without terminal input the relay left the host input alone.
+	if r.in != nil {
+		_ = unix.IoctlSetInt(int(r.in.Fd()), unix.TCFLSH, unix.TCIFLUSH)
+	}
 	signal.Stop(r.winch)
 	close(r.winch)
 	<-r.winchDone // bounded: the loop runs one ioctl for each signal and then sees the closed channel

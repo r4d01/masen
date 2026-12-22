@@ -14,10 +14,16 @@
   secret that you typed. In such a run, a program also cannot write to
   `/dev/tty` or use job control. To keep prompts, put the data in a file and
   use `masen sh -c 'PROGRAM < data.txt'`.
+- Breaking: masen now mounts the file that you name, or it refuses the path.
+  Before, a path such as `../left/link/../notes` could give the program a
+  different file, because masen removed `link/..` before it followed the link.
+  masen now refuses such a path if its target changes. It also refuses a
+  missing directory before `..`, a slash after a file, and a link in a
+  writable directory before `..`. Use the direct path.
 - `--import` now keeps the full text of a file whose first line ends with a
   carriage return only. Before, it could save only the first line and report
   success, so the working directory could become writable. A file that starts
-  with a byte order mark now also imports correctly.
+  with a UTF-8 byte order mark now also imports correctly.
 - `--import` of a directory now follows a link before the `..` that comes
   after it. Before, it could copy the project file of a different directory.
 - `--import` now refuses a working directory with U+2028 or U+2029 in its
@@ -27,6 +33,18 @@
   the program. Before, a part of it could be lost.
 - The exit code is now 126, not 127, if masen finds the program but cannot
   start it, for example a script with a missing interpreter.
+- The manual now explains the difference between 126 and 127 for a file
+  without execute permission. A search on `PATH` skips the file (127), but an
+  explicit path to the file gives 126.
+- masen can now finish as a background job if stdin is not a terminal, for
+  example `masen true </dev/null &`. Before, it stopped at the end of the run.
+  Such a run also no longer discards text that you typed for the next command.
+- An executable file that you mount alone with `overlay` now stays executable.
+  Before, a start of that file failed with exit code 126.
+- `--import` now refuses text with a UTF-16 byte order mark and a working
+  directory path that is not UTF-8. Before, it could save a project file with
+  mixed encodings, which no run could read. Convert a UTF-16 source to UTF-8
+  first.
 - The manual, the starter template and the Claude Code recipe now tell that a
   program cannot always replace a file that is mounted alone, also with `rw`.
   So a token refresh can fail.

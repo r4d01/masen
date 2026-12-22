@@ -626,3 +626,71 @@ func TestProcPipelineTerminalAndInterrupt(t *testing.T) {
 	procAwait(t, "the sandboxed program to end", 10*time.Second, func() bool { return len(procLiveSleeps(arg)) == 0 })
 	checkSettings("after the run")
 }
+
+// backgroundHelperEnv makes the test binary run TestProcBackgroundHelper as a
+// session leader, with the terminal as its controlling terminal.
+const backgroundHelperEnv = "MASEN_E2E_BACKGROUND_HELPER"
+
+// TestProcBackgroundHelper is not a test. The parent test runs it in a new
+// session. It starts masen in a background process group with stdin from
+// /dev/null, and it waits for masen with WUNTRACED. It prints how masen ended.
+func TestProcBackgroundHelper(t *testing.T) {
+	bin := os.Getenv(backgroundHelperEnv)
+	if bin == "" {
+		t.Skip("runs only as the helper of TestProcBackgroundJobFinishes")
+	}
+	cmd := exec.Command(bin, "echo", "from-background")
+	cmd.Stdout, cmd.Stderr = os.Stdout, os.Stderr
+	cmd.Env = os.Environ()
+	cmd.SysProcAttr = &syscall.SysProcAttr{Setpgid: true, Pdeathsig: syscall.SIGKILL}
+	if err := cmd.Start(); err != nil {
+		t.Fatal(err)
+	}
+	pid := cmd.Process.Pid
+	timer := time.AfterFunc(15*time.Second, func() { syscall.Kill(-pid, syscall.SIGKILL) })
+	defer timer.Stop()
+	var ws syscall.WaitStatus
+	if _, err := syscall.Wait4(pid, &ws, syscall.WUNTRACED, nil); err != nil {
+		t.Fatal(err)
+	}
+	switch {
+	case ws.Stopped():
+		stopSignal := ws.StopSignal()
+		// Kill the stopped process, so that it does not stay behind.
+		syscall.Kill(-pid, syscall.SIGKILL)
+		syscall.Kill(-pid, syscall.SIGCONT)
+		syscall.Wait4(pid, &ws, 0, nil)
+		os.Stdout.WriteString("R:stopped=" + stopSignal.String() + "\n")
+	case ws.Exited():
+		os.Stdout.WriteString("R:exited=" + strconv.Itoa(ws.ExitStatus()) + "\n")
+	default:
+		os.Stdout.WriteString("R:other=" + ws.Signal().String() + "\n")
+	}
+}
+
+// With stdin from /dev/null and output on the terminal, masen is not the
+// foreground process group when it is a background job. It must not stop on a
+// terminal call, and it must exit with the code of the program.
+func TestProcBackgroundJobFinishes(t *testing.T) {
+	self, err := os.Executable()
+	if err != nil {
+		t.Fatal(err)
+	}
+	cmd := exec.Command(self, "-test.run=^TestProcBackgroundHelper$")
+	cmd.Env = append(os.Environ(), backgroundHelperEnv+"="+masenBin)
+	_, out, done := startOnTerminal(t, cmd)
+	select {
+	case <-done:
+	case <-time.After(30 * time.Second):
+		syscall.Kill(-cmd.Process.Pid, syscall.SIGKILL)
+		t.Fatalf("helper did not end\nterminal output: %q", out.String())
+	}
+	kv := procKV(out.String())
+	if kv["exited"] != "0" {
+		t.Errorf("masen did not exit with 0 (exited=%q stopped=%q other=%q)\nterminal output: %q",
+			kv["exited"], kv["stopped"], kv["other"], out.String())
+	}
+	if !strings.Contains(out.String(), "from-background") {
+		t.Errorf("program output missing: %q", out.String())
+	}
+}

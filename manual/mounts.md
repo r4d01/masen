@@ -89,6 +89,24 @@ An entry at a default path replaces the default, and the summary marks it "repla
 
 masen refuses an entry at `/` itself, `/proc` and everything below it, `/dev` itself, `/tmp` and `/run` themselves, `/run/masen` and everything below it, and `/etc/ssh/ssh_config`, because it builds the sandbox on them. Paths below `/dev`, `/run` and `/tmp` are fine (for example `/dev/kvm`, or an agent socket under `/run/user/1000/`).
 
+## Paths with `..`
+
+masen mounts the file that you name, or it refuses the path. The system follows a symlink before it reads `..`. So `link/..` is the parent of the target of `link`, not the directory that holds `link`. masen checks each path as the system reads it. It also checks the clean path, which is the path that the sandbox gets. If the two paths lead to different files, or the clean path does not exist, masen refuses the entry. With `left/link` pointing to `../right/sub`:
+
+```
+masen: mount "../left/link/../notes" changes target after cleaning. Use the direct path
+```
+
+Write `../right/notes` instead. A path with `..` after a real directory works, for example `../right/sub/../notes`.
+
+A component that is not a directory is also an error. A trailing slash, `/.` or `/..` after a file gives this error:
+
+```
+masen: mount "../left/notes/": /home/you/left/notes is not a directory
+```
+
+A missing component before `..` gives the message of a missing path (see above). If two entries have the same clean path and the same mode, masen checks the spelling of each entry. The error names the entry that is wrong.
+
 ## Same path twice
 
 Two entries that resolve to the same path merge when their modes are the same. This applies to the project file and `--mount` together. The first entry stays. If the modes are different, masen refuses the entries and names the source of each (`top level`, `profile NAME` or `command line`):
@@ -105,7 +123,7 @@ masen refuses a mount entry whose path, or a directory on the way to it, is a sy
 masen: mount "/home/you/trusted-alias": /home/you/src/myproject/planted (reached through /home/you/trusted-alias) is a symlink to /home/you/private inside the writable directory /home/you/src/myproject; remove the symlink or mount the target path directly
 ```
 
-A link that is part of the configured path itself is named without the "reached through" part. More than 40 links in a row are refused ("too many levels of symbolic links"). Symlinks elsewhere work: a `~/.gitconfig` pointing into a dotfiles repository mounts fine, and exposes its target.
+A link that is part of the configured path itself is named without the "reached through" part. A link before `..` counts too, also when the clean path has no link. More than 40 links in a row are refused ("too many levels of symbolic links"). Symlinks elsewhere work: a `~/.gitconfig` pointing into a dotfiles repository mounts fine, and exposes its target.
 
 ## Devices
 

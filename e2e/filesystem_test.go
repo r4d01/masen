@@ -238,9 +238,6 @@ func TestFSMountModesFile(t *testing.T) {
 	for _, via := range fsVia {
 		for _, mode := range []string{"ro", "rw", "overlay", "hide"} {
 			t.Run(via+"/"+mode, func(t *testing.T) {
-				if mode == "overlay" {
-					needOverlay(t)
-				}
 				e := newEnv(t)
 				_, file := fsOutside(t, e)
 				opts := fsArgs(t, e, via, fsEntry{file, mode})
@@ -656,6 +653,38 @@ func TestFSSymlinkChain(t *testing.T) {
 			r := fsRunSh(t, e, opts, "cat "+filepath.Join(private, "secret")+"; echo ran")
 			fsWantRefused(t, r, planted, private, "reached through")
 			check()
+		})
+	}
+}
+
+func TestFSOverlayFileExecutable(t *testing.T) {
+	for _, tc := range []struct {
+		name string
+		mode os.FileMode
+		want string
+	}{
+		{"executable", 0o755, "ran\n"},
+		{"plain", 0o644, "refused\n"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			e := newEnv(t)
+			_, file := fsOutside(t, e)
+			script := "#!/bin/sh\necho ran\n"
+			fsWrite(t, file, script)
+			if err := os.Chmod(file, tc.mode); err != nil {
+				t.Fatal(err)
+			}
+			opts := fsArgs(t, e, "option", fsEntry{file, "overlay"})
+			check := fsWatch(t, e.Home)
+			r := fsRunSh(t, e, opts, file+" 2>/dev/null || echo refused")
+			fsWantOK(t, r, tc.want)
+			check()
+			if got := fsRead(t, file); got != script {
+				t.Errorf("host contents changed: %q", got)
+			}
+			if st, err := os.Stat(file); err != nil || st.Mode().Perm() != tc.mode {
+				t.Errorf("host mode = %v, %v; want %v", st.Mode().Perm(), err, tc.mode)
+			}
 		})
 	}
 }
