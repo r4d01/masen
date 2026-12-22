@@ -25,6 +25,12 @@
   example `NULL`, `~` or a bare `-`. Before, it ignored the item without a
   message. The error gives the line. Remove the item, or quote a literal name
   such as `"NULL"`.
+- Ctrl-Z now stops a run and returns control to the shell, and `fg` resumes
+  it. Before, the terminal did not react, also not to Ctrl-C. After `bg`, the
+  run stops again, because masen needs the terminal.
+- If stdout and stderr are different terminals, each terminal now gets only its
+  own output. Before, all output went to the stdout terminal. If stdin is a
+  different terminal, text for `/dev/tty` now goes to the stdin terminal.
 - `--import` now keeps the full text of a file whose first line ends with a
   carriage return only. Before, it could save only the first line and report
   success, so the working directory could become writable. A file that starts

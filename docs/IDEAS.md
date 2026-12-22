@@ -18,3 +18,4 @@
 - Open: checks and mounts are not atomic; a second sandbox in the same project could swap a symlink in between.
 - Open: Claude Code's session directory name can exceed the file-name limit for long paths (`ENAMETOOLONG`); `${masen.ClaudeCodeEscapedWorkingDirectoryPath}` doesn't shorten it.
 - Open: `~/.claude.json`, `settings.json` and `.credentials.json` are single-file mounts, which break programs that save by renaming a temporary file over them.
+- Copy all output of a stopped program before the shell prompt shows; on a busy computer, the last part can show only after `fg`.
