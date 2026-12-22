@@ -50,7 +50,7 @@ Each task also passes the lint, unit, integration and end-to-end commands.
 - **Done when:** the summary shows `PWD` one time, and the program gets the working directory, with and without a host value. `env: [PWD]` gives exit code 125 at the top level and in an unused profile. Both manual lists of the variables that masen sets contain `PWD`.
 
 ### 03-escape-package
-- **Status:** to do
+- **Status:** done
 - **Goal:** One package escapes text for the terminal, and all callers use it.
 - **Touches:** internal/escape/, internal/summary/, internal/hostrun/, internal/menu/, internal/connect/
 - **Depends on:** none in this plan. The architect first permits `internal/escape` in the dependency rule.

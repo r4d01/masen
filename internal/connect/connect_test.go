@@ -2,15 +2,10 @@ package connect
 
 import (
 	"bytes"
+	"net"
 	"strings"
 	"testing"
 )
-
-func TestEscape(t *testing.T) {
-	if got := escape("ok \x1b[31m\r\xff"); got != `ok \x1b[31m\x0d\xff` {
-		t.Fatalf("got %q", got)
-	}
-}
 
 func TestCheckTarget(t *testing.T) {
 	good := [][2]string{{"example.com", "22"}, {"::1", "65535"}, {"10.0.0.1", "1"}}
@@ -43,5 +38,31 @@ func TestRunProxyUnreachable(t *testing.T) {
 	var out, errb bytes.Buffer
 	if code := run([]string{"masen", "__connect", "h", "22"}, strings.NewReader(""), &out, &errb, "127.0.0.1:1"); code != 1 {
 		t.Fatalf("code %d", code)
+	}
+}
+
+func TestRunEscapesProxyReply(t *testing.T) {
+	ln, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer ln.Close()
+	go func() {
+		c, err := ln.Accept()
+		if err != nil {
+			return
+		}
+		defer c.Close()
+		buf := make([]byte, 1024)
+		_, _ = c.Read(buf)
+		_, _ = c.Write([]byte("HTTP/1.1 403 No\u202e\x1b]52;c;x\x07\r\nContent-Length: 12\r\n\r\nbad\u2028host\\\xff\n"))
+	}()
+	var out, errb bytes.Buffer
+	if code := run([]string{"masen", "__connect", "h", "22"}, strings.NewReader(""), &out, &errb, ln.Addr().String()); code != 1 {
+		t.Fatalf("code %d", code)
+	}
+	const want = "masen: 403 No\\u{202e}\\x1b]52;c;x\\x07: bad\\u{2028}host\\\\\\xff\n"
+	if errb.String() != want {
+		t.Fatalf("got %q, want %q", errb.String(), want)
 	}
 }

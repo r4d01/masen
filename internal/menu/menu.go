@@ -13,7 +13,7 @@ import (
 	"golang.org/x/sys/unix"
 	"golang.org/x/term"
 
-	"github.com/r4d01/masen/internal/summary"
+	"github.com/r4d01/masen/internal/escape"
 )
 
 // ErrCancelled is returned when the user presses Esc or Ctrl-C, or when the
@@ -60,9 +60,9 @@ func footerFor(width int) string {
 // row returns the text of a row before it is cut. The description follows the
 // name, so cutting the row cuts the description first.
 func row(mark string, it Item) string {
-	line := mark + " " + summary.Escape(it.Name)
+	line := mark + " " + escape.String(it.Name)
 	if d := firstLine(it.Description); d != "" {
-		line += "  " + summary.Escape(d)
+		line += "  " + escape.String(d)
 	}
 	return line
 }
@@ -82,7 +82,7 @@ func Choose(in, out *os.File, items []Item) (int, error) {
 			return 0, ErrDoesNotFit
 		}
 		for _, it := range items {
-			label := "[x] " + summary.Escape(it.Name)
+			label := "[x] " + escape.String(it.Name)
 			if cut(label, w) != label {
 				return 0, ErrDoesNotFit
 			}

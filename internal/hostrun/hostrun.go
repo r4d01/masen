@@ -17,6 +17,7 @@ import (
 	"golang.org/x/term"
 
 	"github.com/r4d01/masen/internal/bwrap"
+	"github.com/r4d01/masen/internal/escape"
 	"github.com/r4d01/masen/internal/forward"
 	"github.com/r4d01/masen/internal/menu"
 	"github.com/r4d01/masen/internal/project"
@@ -107,7 +108,7 @@ func main(args []string, d deps) int {
 		args = []string{"masen"}
 	}
 	fail := func(err error) int {
-		return failf(d.stderr, "%s", summary.Escape(err.Error()))
+		return failf(d.stderr, "%s", escape.String(err.Error()))
 	}
 
 	opts, err := parseFlags(args[1:])
@@ -126,7 +127,7 @@ func main(args []string, d deps) int {
 	}
 	if err := checkCwd(cwd, home); err != nil {
 		if opts.edit || opts.importSrc != "" {
-			return failf(d.stderr, "does not run in %s; work in a directory below it", summary.Escape(cwd))
+			return failf(d.stderr, "does not run in %s; work in a directory below it", escape.String(cwd))
 		}
 		return fail(err)
 	}
@@ -234,7 +235,7 @@ func entrypointNames(eps []project.Entrypoint) string {
 			names = append(names, fmt.Sprintf("and %d more", len(eps)-maxListedNames))
 			break
 		}
-		names = append(names, summary.Escape(ep.Name))
+		names = append(names, escape.String(ep.Name))
 	}
 	list := strings.Join(names, ", ")
 	if len(eps) > maxListedNames {
@@ -272,9 +273,9 @@ func chooseProgram(opts options, res project.Result, d deps) ([]string, string, 
 		}
 		switch {
 		case !res.Found:
-			return nil, "", failf(d.stderr, "--entrypoint %s needs a project file, and there is none for this directory; create one with masen --import SOURCE", summary.Escape(opts.entrypoint))
+			return nil, "", failf(d.stderr, "--entrypoint %s needs a project file, and there is none for this directory; create one with masen --import SOURCE", escape.String(opts.entrypoint))
 		case len(eps) == 0:
-			return nil, "", failf(d.stderr, "--entrypoint %s: the project file has no entrypoints; add them with masen --edit", summary.Escape(opts.entrypoint))
+			return nil, "", failf(d.stderr, "--entrypoint %s: the project file has no entrypoints; add them with masen --edit", escape.String(opts.entrypoint))
 		}
 		return nil, "", failf(d.stderr, "no entrypoint %q in the project file; entrypoints: %s", opts.entrypoint, entrypointNames(eps))
 	}
@@ -307,7 +308,7 @@ func chooseProgram(opts options, res project.Result, d deps) ([]string, string, 
 		return nil, "", failf(d.stderr, "%s\nEntrypoints: %s", err, entrypointNames(eps))
 	}
 	if err != nil {
-		return nil, "", failf(d.stderr, "%s", summary.Escape(err.Error()))
+		return nil, "", failf(d.stderr, "%s", escape.String(err.Error()))
 	}
 	return eps[i].Command, eps[i].Name, 0
 }
