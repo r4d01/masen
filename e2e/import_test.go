@@ -5,6 +5,7 @@ package e2e
 import (
 	"bytes"
 	"context"
+	"fmt"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -243,6 +244,100 @@ func TestImportFromDir(t *testing.T) {
 	saved, _ := os.ReadFile(e.projectPath())
 	if want := "# masen project file for " + e.WorkDir + "\nmounts:\n  ${masen.WorkingDirectory}: rw\n"; string(saved) != want {
 		t.Errorf("saved %q, want %q", saved, want)
+	}
+}
+
+// writeProjectOf writes the project file of the directory dir with mode 0600.
+func (e *testEnv) writeProjectOf(t *testing.T, dir, text string) {
+	t.Helper()
+	if err := os.WriteFile(filepath.Join(e.ConfigDir, project.FileName(dir)), []byte(text), 0o600); err != nil {
+		t.Fatal(err)
+	}
+}
+
+// importAccepted imports src into dir, accepts the text as it is and returns the
+// result of masen.
+func importAccepted(t *testing.T, e *testEnv, dir, src string) result {
+	t.Helper()
+	sd, tmp := t.TempDir(), t.TempDir()
+	env := []string{"EDITOR=" + editScript(t, sd, "exit 0"), "TMPDIR=" + tmp}
+	return importRun(t, e, dir, env, "y\n", "--import", src)
+}
+
+func TestImportFromDirCROnly(t *testing.T) {
+	e := newEnv(t)
+	other := filepath.Join(e.Home, "other")
+	if err := os.Mkdir(other, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	e.writeProjectOf(t, other, "# masen project file for "+other+"\rmounts: {\".\": ro}\rentrypoints:\r  - name: hello\r    command: [echo, hi]\r")
+	if err := os.RemoveAll(e.projectPath()); err != nil {
+		t.Fatal(err)
+	}
+	if r := importAccepted(t, e, e.WorkDir, other); r.Code != 0 {
+		t.Fatalf("import: exit %d, stderr %q", r.Code, r.Stderr)
+	}
+	r := run(t, e, "--inspect")
+	if r.Code != 0 || !strings.Contains(r.Stderr, "Working directory ro ") || !strings.Contains(r.Stderr, "  hello  top level only") {
+		t.Errorf("exit %d, stderr %q", r.Code, r.Stderr)
+	}
+}
+
+func TestImportFromDirThroughLink(t *testing.T) {
+	e := newEnv(t)
+	mk := func(name string) string {
+		d := filepath.Join(e.Home, name)
+		if err := os.MkdirAll(d, 0o700); err != nil {
+			t.Fatal(err)
+		}
+		return d
+	}
+	left, right, dest := mk("left"), mk("right"), mk("dest")
+	mk("right/sub")
+	if err := os.Symlink("../right/sub", filepath.Join(left, "link")); err != nil {
+		t.Fatal(err)
+	}
+	e.writeProjectOf(t, left, "mounts: {\".\": rw}\nentrypoints:\n  - name: left\n    command: [echo]\n")
+	e.writeProjectOf(t, right, "mounts: {\".\": ro}\nentrypoints:\n  - name: right\n    command: [echo]\n")
+	if err := os.Symlink(dest, filepath.Join(e.Home, "destlink")); err != nil {
+		t.Fatal(err)
+	}
+	// The second case starts in a working directory that a link reaches.
+	for _, c := range []struct{ name, dir, src string }{
+		{"relative", dest, "../left/link/.."},
+		{"absolute", dest, filepath.Join(left, "link") + "/.."},
+		{"relative through a link", filepath.Join(e.Home, "destlink"), "../left/link/.."},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			e.ConfigDir = filepath.Join(e.Home, ".config", "masen")
+			_ = os.Remove(filepath.Join(e.ConfigDir, project.FileName(dest)))
+			if r := importAccepted(t, e, c.dir, c.src); r.Code != 0 {
+				t.Fatalf("import: exit %d, stderr %q", r.Code, r.Stderr)
+			}
+			e.WorkDir = dest
+			r := run(t, e, "--inspect")
+			if r.Code != 0 || !strings.Contains(r.Stderr, "Working directory ro ") || !strings.Contains(r.Stderr, "  right  top level only") || strings.Contains(r.Stderr, "left") {
+				t.Errorf("exit %d, stderr %q", r.Code, r.Stderr)
+			}
+		})
+	}
+}
+
+func TestImportLineSeparatorInDirectory(t *testing.T) {
+	for _, sep := range []string{"\u2028", "\u2029"} {
+		e := newEnv(t)
+		dir := filepath.Join(e.Home, "a"+sep+"b")
+		if err := os.Mkdir(dir, 0o700); err != nil {
+			t.Fatal(err)
+		}
+		before := listing(t, e.ConfigDir)
+		r := importAccepted(t, e, dir, importStarter(t))
+		escaped := strings.ReplaceAll(dir, sep, fmt.Sprintf("\\u{%X}", []rune(sep)[0]))
+		want := "masen: --import does not work in " + escaped + ": its path contains a control character or a line separator; rename the directory\n"
+		if r.Code != 125 || r.Stderr != want {
+			t.Errorf("%q: exit %d, stderr %q", sep, r.Code, r.Stderr)
+		}
+		sameListing(t, e.ConfigDir, before)
 	}
 }
 

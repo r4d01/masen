@@ -1,6 +1,8 @@
 package project
 
 import (
+	"fmt"
+	"strings"
 	"testing"
 )
 
@@ -34,11 +36,58 @@ func TestImportText(t *testing.T) {
 	}
 }
 
+func TestImportTextLineEndings(t *testing.T) {
+	const cwd = "/home/you/src/myproject"
+	const bom = "\uFEFF"
+	header := "# masen project file for " + cwd
+	for _, end := range []string{"\n", "\r", "\r\n", "\u0085", "\u2028", "\u2029"} {
+		for _, mark := range []string{"", bom} {
+			body := "mounts: {\".\": ro}" + end + "x: 1\r\ny: 2\n"
+			cases := map[string]struct{ in, want string }{
+				"header and body": {mark + "# masen project file for /old" + end + body, mark + header + end + body},
+				"header only":     {mark + "# masen project file for /old" + end, mark + header + end},
+			}
+			for name, c := range cases {
+				t.Run(fmt.Sprintf("%q %q %s", end, mark, name), func(t *testing.T) {
+					checkImport(t, c.in, c.want)
+				})
+			}
+		}
+	}
+	t.Run("marked template without a header", func(t *testing.T) {
+		checkImport(t, bom+"a: 1\r", bom+header+"\n"+"a: 1\r")
+	})
+	t.Run("header without a line ending", func(t *testing.T) {
+		checkImport(t, bom+"# masen project file for /old", bom+header+"\n")
+	})
+}
+
+// checkImport imports in, compares the result with want and imports the result
+// again, which must change nothing.
+func checkImport(t *testing.T, in, want string) {
+	t.Helper()
+	const cwd = "/home/you/src/myproject"
+	got, err := ImportText([]byte(in), cwd)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if string(got) != want {
+		t.Fatalf("got %q, want %q", got, want)
+	}
+	again, err := ImportText(got, cwd)
+	if err != nil || string(again) != string(got) {
+		t.Errorf("a second import gives %q, %v", again, err)
+	}
+	if n := strings.Count(string(got), "# masen project file for "); n != 1 {
+		t.Errorf("%d headers in %q", n, got)
+	}
+}
+
 func TestImportTextControlCharacters(t *testing.T) {
-	for _, c := range []string{"\n", "\r", "\t"} {
+	for _, c := range []string{"\n", "\r", "\t", "\u0085", "\u2028", "\u2029"} {
 		cwd := "/a" + c + "b"
 		_, err := ImportText([]byte("x: 1\n"), cwd)
-		want := "--import does not work in " + cwd + ": its path contains a control character; rename the directory"
+		want := "--import does not work in " + cwd + ": its path contains a control character or a line separator; rename the directory"
 		if err == nil || err.Error() != want {
 			t.Errorf("%q: got %v", c, err)
 		}
