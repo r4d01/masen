@@ -29,6 +29,12 @@
   the working directory. Before, the entry had no effect, and the summary could
   show `PWD` as unset. Remove the name with `masen --edit`. The summary now
   always shows `PWD`.
+- Breaking: `masen --edit` now refuses to start if it cannot lock the project
+  file, because it cannot protect your text. This can be the case on NFS. Change
+  the project file directly with your editor. The next run checks it as before.
+- `masen --edit` now refuses to start if another `masen --edit` has the project
+  file of the directory open. Before, two sessions that saved at the same moment
+  could both report success, and one text was lost.
 - Ctrl-Z now stops a run and returns control to the shell, and `fg` resumes
   it. Before, the terminal did not react, also not to Ctrl-C. After `bg`, the
   run stops again, because masen needs the terminal.
