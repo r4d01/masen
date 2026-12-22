@@ -91,3 +91,16 @@ func TestRunRefusesEntrypointConflict(t *testing.T) {
 		t.Errorf("exit %d\nstderr: %q\nwant:   %q", r.Code, r.Stderr, want)
 	}
 }
+
+func TestMissingMountNamesSecondProfile(t *testing.T) {
+	e := profilesEnv(t)
+	missing := filepath.Join(e.Home, "missing")
+	e.writeProject(t, "profiles:\n  - name: first\n    mounts:\n      "+e.Home+"/shared: ro\n  - name: second\n    mounts:\n      "+missing+": ro\nentrypoints:\n  - name: both\n    command: ['true']\n    use: [first, second]\n")
+	want := "masen: profile second: mount \"" + missing + "\": " + missing + " does not exist. Check the path or update the profile with masen --edit\n"
+	for _, args := range [][]string{{"--inspect", "--entrypoint", "both"}, {"--entrypoint", "both"}} {
+		r := run(t, e, args...)
+		if r.Code != 125 || r.Stderr != want {
+			t.Errorf("%v: exit %d\nstderr: %q\nwant:   %q", args, r.Code, r.Stderr, want)
+		}
+	}
+}
