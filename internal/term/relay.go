@@ -22,7 +22,8 @@ import (
 )
 
 // settleTime is how long Stop waits for late terminal replies before it
-// discards the pending host input.
+// discards the pending host input. Without terminal input, it is only the
+// maximum wait for the output to drain.
 const settleTime = 100 * time.Millisecond
 
 // Relay copies bytes between the host terminal and a pseudo-terminal.
@@ -31,7 +32,7 @@ type Relay struct {
 
 	master *os.File
 	slave  *os.File
-	host   *os.File // terminal for window size and flush
+	host   *os.File // terminal for window size
 	out    *os.File // terminal that receives the output
 	in     *os.File // host stdin if it is a terminal, otherwise nil
 
@@ -79,6 +80,14 @@ func Start(stdin, stdout, stderr *os.File) (*Relay, error) {
 	if err := copyWinsize(r.host, master); err != nil {
 		r.closePTY()
 		return nil, err
+	}
+	if !inTTY {
+		// The host terminal converts the newline. Clear ONLCR on the new
+		// slave only, so that the output has no extra carriage return.
+		if err := clearOnlcr(slave); err != nil {
+			r.closePTY()
+			return nil, err
+		}
 	}
 	if inTTY {
 		r.in = stdin
@@ -134,6 +143,15 @@ func (r *Relay) winchLoop() {
 	for range r.winch {
 		_ = copyWinsize(r.host, r.master)
 	}
+}
+
+func clearOnlcr(slave *os.File) error {
+	tio, err := unix.IoctlGetTermios(int(slave.Fd()), unix.TCGETS)
+	if err != nil {
+		return err
+	}
+	tio.Oflag &^= unix.ONLCR
+	return unix.IoctlSetTermios(int(slave.Fd()), unix.TCSETS, tio)
 }
 
 func copyWinsize(from, to *os.File) error {
@@ -205,11 +223,13 @@ func (r *Relay) copyIn() {
 	}
 }
 
-// Stop ends the relay: it stops the copy, waits about 100 ms, discards pending
-// host input and restores the terminal. It discards input only if the relay
-// reads a host terminal, so an output-only run leaves queued input, also late
-// replies of the terminal, for the next reader. It is safe to call more than once. Call
-// it after the sandboxed program exited.
+// Stop ends the relay and restores the terminal. It stops the copy and waits
+// for the output to drain, for a maximum of 100 ms. With terminal input, it
+// then waits until 100 ms have passed, discards the pending host input and
+// restores the terminal. Without terminal input, it does not wait more and
+// leaves the queued input, also late replies of the terminal, for the next
+// reader. It is safe to call more than once. Call it after the sandboxed
+// program exited.
 func (r *Relay) Stop() {
 	r.stopOnce.Do(r.stop)
 }
@@ -238,13 +258,14 @@ func (r *Relay) stop() {
 	_ = r.slave.Close()
 	_ = r.master.SetReadDeadline(start.Add(settleTime))
 	<-r.outDone
-	if d := settleTime - time.Since(start); d > 0 {
-		time.Sleep(d)
-	}
 	// Flush only a terminal that the relay reads. A background process group
 	// that calls TCFLSH on a terminal that it does not own gets SIGTTOU and
-	// stops. Without terminal input the relay left the host input alone.
+	// stops. Without terminal input the relay left the host input alone, so
+	// it does not wait for late replies either.
 	if r.in != nil {
+		if d := settleTime - time.Since(start); d > 0 {
+			time.Sleep(d)
+		}
 		_ = unix.IoctlSetInt(int(r.in.Fd()), unix.TCFLSH, unix.TCIFLUSH)
 	}
 	signal.Stop(r.winch)

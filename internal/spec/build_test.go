@@ -173,20 +173,24 @@ func TestParseMode(t *testing.T) {
 	wantErr(t, err, "bogus")
 }
 
-func TestExpand(t *testing.T) {
+func TestResolveMountsPaths(t *testing.T) {
 	for in, want := range map[string]string{
 		"~": "/home/u", "~/": "/home/u", "~/x/../y": "/home/u/y", "~/.ssh": "/home/u/.ssh",
 		"x": "/w/x", "./x/": "/w/x", "../x": "/x", ".": "/w", "/a//b/../c/": "/a/c",
 	} {
-		got, err := expand(in, "/home/u", "/w")
-		if err != nil || got != want {
-			t.Errorf("%q: got %q, %v; want %q", in, got, err, want)
+		got, err := resolveMounts(nil, []MountEntry{me(in, ModeRO)}, OriginProject, "/home/u", "/w")
+		if err != nil || got[0].Dest != want {
+			t.Errorf("%q: got %+v, %v; want %q", in, got, err, want)
 		}
 	}
 	for _, in := range []string{"", "~root", "~root/x"} {
-		if _, err := expand(in, "/home/u", "/w"); err == nil {
+		if _, err := resolveMounts(nil, []MountEntry{me(in, ModeRO)}, OriginProject, "/home/u", "/w"); err == nil {
 			t.Errorf("%q accepted", in)
 		}
+	}
+	got, err := resolveMounts(nil, []MountEntry{me("~/x/../y", ModeRO)}, OriginProject, "/home/u", "/w")
+	if err != nil || got[0].Spellings[0].Abs != "/home/u/x/../y" || got[0].Dest != "/home/u/y" {
+		t.Errorf("got %+v, %v", got, err)
 	}
 }
 
@@ -248,6 +252,42 @@ func TestMissingPath(t *testing.T) {
 	_, err = f.build([]MountEntry{me("~/dangling", ModeRO)}, nil)
 	if err == nil {
 		t.Error("dangling symlink accepted")
+	}
+}
+
+func TestMissingPathInProfile(t *testing.T) {
+	f := newFixture(t)
+	build := func(path string) error {
+		first := Source{Origin: ProfileOrigin("one")}
+		second := Source{Origin: ProfileOrigin("two"), Mounts: []MountEntry{me(path, ModeRO)}}
+		p, err := PrepareSources([]Source{first, second}, "/home/u", "/home/u/proj")
+		if err != nil {
+			t.Fatal(err)
+		}
+		in := f.input()
+		in.Prepared = p
+		_, err = Build(in)
+		return err
+	}
+	err := build("~/nope")
+	if err == nil || err.Error() != `profile two: mount "~/nope": /home/u/nope does not exist. Check the path or update the profile with masen --edit` {
+		t.Errorf("file: %v", err)
+	}
+	err = build("~/nope/")
+	if err == nil || err.Error() != `profile two: mount "~/nope/": /home/u/nope does not exist. Create the directory or update the profile with masen --edit` {
+		t.Errorf("directory: %v", err)
+	}
+	// Two sources write the same path: the first one is named.
+	a := Source{Origin: ProfileOrigin("one"), Mounts: []MountEntry{me("~/nope", ModeRO)}}
+	b := Source{Origin: ProfileOrigin("two"), Mounts: []MountEntry{me("~/nope", ModeRO)}}
+	p, err := PrepareSources([]Source{a, b}, "/home/u", "/home/u/proj")
+	if err != nil {
+		t.Fatal(err)
+	}
+	in := f.input()
+	in.Prepared = p
+	if _, err = Build(in); err == nil || !strings.HasPrefix(err.Error(), "profile one: ") {
+		t.Errorf("same path: %v", err)
 	}
 }
 
@@ -464,22 +504,20 @@ func TestReplacedDefaults(t *testing.T) {
 	f.files("/etc/machine-id")
 	cases := []struct {
 		path string
+		dest string
 		mode Mode
 		hid  bool
 	}{
-		{"~", ModeRO, false},
-		{"$CWD", ModeRO, false},
-		{".", ModeOverlay, false},
-		{"/etc/machine-id", ModeRO, true},
-		{"/usr", ModeRW, false},
-		{"/etc", ModeOverlay, false},
+		{"~", "/home/u", ModeRO, false},
+		{"/home/u/proj", "/home/u/proj", ModeRO, false},
+		{".", "/home/u/proj", ModeOverlay, false},
+		{"/etc/machine-id", "/etc/machine-id", ModeRO, true},
+		{"/usr", "/usr", ModeRW, false},
+		{"/etc", "/etc", ModeOverlay, false},
 	}
 	for _, c := range cases {
 		for _, cli := range []bool{false, true} {
-			p := c.path
-			if p == "$CWD" {
-				p = "/home/u/proj"
-			}
+			p, dest := c.path, c.dest
 			var prof, cl []MountEntry
 			if cli {
 				cl = []MountEntry{me(p, c.mode)}
@@ -490,7 +528,6 @@ func TestReplacedDefaults(t *testing.T) {
 			if err != nil {
 				t.Fatalf("%s: %v", p, err)
 			}
-			dest, _ := expand(p, "/home/u", "/home/u/proj")
 			m := mustFind(t, s, dest)
 			if !m.Replaced || m.Mode != c.mode || m.Hidden != c.hid || m.Origin == OriginDefault {
 				t.Errorf("%s: %+v", p, m)
@@ -756,6 +793,20 @@ func TestMissingPathMessagesAreQuoted(t *testing.T) {
 	_, err = f.build([]MountEntry{me("~/x/", ModeRO)}, nil)
 	if err == nil || !strings.Contains(err.Error(), "create the directory, or fix") {
 		t.Errorf("directory error = %v", err)
+	}
+	for _, name := range []string{"mounts.md", "exit-codes.md"} {
+		page, err := os.ReadFile("../../manual/" + name)
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, want := range []string{
+			"masen: profile vscode: mount \"~/x\": /home/you/x does not exist. Check the path or update the profile with masen --edit",
+			"Create the directory or update the profile with masen --edit",
+		} {
+			if !strings.Contains(string(page), want) {
+				t.Errorf("manual/%s does not quote %q", name, want)
+			}
+		}
 	}
 	page, rerr := os.ReadFile("../../manual/exit-codes.md")
 	if rerr != nil {

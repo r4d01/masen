@@ -60,7 +60,7 @@ mounts:
   ~/.claude/.credentials.json: rw    # credentials; rw keeps in-place writes, overlay loses all writes
   ~/.claude.json: overlay            # stops the theme and trust prompts; overlay: holds mcpServers
   ~/.claude/settings.json: overlay   # e.g. permissions.defaultMode; overlay: holds hooks
-  ~/.claude/projects/${masen.ClaudeCodeEscapedWorkingDirectoryPath}: rw   # this directory's sessions and auto-memory; must exist: mkdir -p it
+  ~/.claude/projects/${masen.ClaudeCodeEscapedWorkingDirectoryPath}/: rw  # this directory's sessions and auto-memory; must exist: mkdir -p it
 allow:
   - api.anthropic.com                # model requests
   - platform.claude.com              # token exchange and refresh

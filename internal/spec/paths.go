@@ -26,15 +26,6 @@ func absolute(p, home, cwd string) (string, error) {
 	return cwd + "/" + p, nil
 }
 
-// expand makes a configured path absolute and clean.
-func expand(p, home, cwd string) (string, error) {
-	abs, err := absolute(p, home, cwd)
-	if err != nil {
-		return "", err
-	}
-	return path.Clean(abs), nil
-}
-
 // hasDotDot reports whether an absolute path has a ".." component.
 func hasDotDot(abs string) bool {
 	return slices.Contains(strings.Split(abs, "/"), "..")

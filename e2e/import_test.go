@@ -109,7 +109,7 @@ func TestImportStarter(t *testing.T) {
 	}
 	session := filepath.Join(".claude", "projects", claudeName(e.WorkDir))
 	// The saved project file keeps its variables. Each run expands them again.
-	if !strings.Contains(string(saved), "      ~/.claude/projects/${masen.ClaudeCodeEscapedWorkingDirectoryPath}: rw") {
+	if !strings.Contains(string(saved), "      ~/.claude/projects/${masen.ClaudeCodeEscapedWorkingDirectoryPath}/: rw") {
 		t.Errorf("no session line with its variable in:\n%s", saved)
 	}
 
@@ -157,7 +157,7 @@ func TestImportStarter(t *testing.T) {
 		}
 	}
 	d := run(t, e, "--inspect", "--entrypoint", "claude")
-	if d.Code != 125 || !strings.Contains(d.Stderr, claudeName(e.WorkDir)) || !strings.Contains(d.Stderr, "masen --edit") {
+	if d.Code != 125 || !strings.Contains(d.Stderr, claudeName(e.WorkDir)) || !strings.Contains(d.Stderr, "profile claude") || !strings.Contains(d.Stderr, "Create the directory") {
 		t.Errorf("run without the session directory: exit %d, stderr %q", d.Code, d.Stderr)
 	}
 

@@ -47,7 +47,8 @@ func parts(p string, orig bool) []part {
 
 // resolve walks the absolute path p component by component, as the system
 // does: "..", "." and empty components (a double or trailing slash) all need a
-// directory before them. p can have ".." and need not be clean. It uses only
+// directory before them. "." and ".." also need the search permission for that
+// directory. p can have ".." and need not be clean. It uses only
 // Lstat and Readlink on paths that are already resolved. It returns the final
 // resolved path, its Lstat result and each symlink that it met, also those
 // inside targets and in chains.
@@ -67,10 +68,17 @@ func resolve(f fsys, p string) (string, fs.FileInfo, []link, error) {
 			return "", nil, nil, notDirError(resolved)
 		}
 		switch c.name {
-		case "", ".":
+		case "":
 			continue
-		case "..":
-			resolved = path.Dir(resolved)
+		case ".", "..":
+			// Lstat of "dir/." makes Linux check the search permission of
+			// dir, as it does before "." or "..". A clean path would hide it.
+			if _, err := f.Lstat(strings.TrimSuffix(resolved, "/") + "/."); err != nil {
+				return "", nil, nil, err
+			}
+			if c.name == ".." {
+				resolved = path.Dir(resolved)
+			}
 			continue
 		}
 		next := path.Join(resolved, c.name)
