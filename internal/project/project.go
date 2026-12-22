@@ -37,9 +37,6 @@ type File struct {
 // UnmarshalYAML decodes the mounts mapping through its node. This keeps the
 // order of the file and rejects duplicate keys.
 func (m *Mounts) UnmarshalYAML(n *yaml.Node) error {
-	if n.Kind == yaml.ScalarNode && n.Tag == "!!null" {
-		return nil
-	}
 	if n.Kind != yaml.MappingNode {
 		return fmt.Errorf("line %d: mounts must be a mapping of path to mode", n.Line)
 	}
