@@ -32,7 +32,7 @@ A fifth review found four small problems. An import error can print a password o
   - The manual tells what masen omits from the source URL in an error. It quotes the malformed redirect message, and a test checks the quote.
 
 ### 02-null-items
-- **Status:** to do
+- **Status:** done
 - **Goal:** Refuse null items in `env`, `allow` and `ports`, and name the line.
 - **Touches:** internal/project/ (project.go, project_test.go), internal/hostrun/ (hostrun_test.go, edit_integration_test.go), manual/profiles.md
 - **Depends on:** none

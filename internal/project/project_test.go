@@ -545,6 +545,51 @@ func TestPortsDecode(t *testing.T) {
 	}
 }
 
+func TestGrantListRefusesNullItems(t *testing.T) {
+	items := map[string]string{
+		"NULL": "[NULL, a]",
+		"~":    "[a, ~]",
+		"bare": "\n  - a\n  -\n",
+	}
+	for _, field := range []string{"env", "allow", "ports"} {
+		for name, list := range items {
+			top := field + ": " + list
+			prof := "profiles:\n  - name: p\n    " + field + ": " + strings.ReplaceAll(strings.TrimRight(list, "\n"), "\n", "\n    ") + "\n"
+			for level, text := range map[string]string{"top": top, "profile": prof} {
+				_, err := Parse([]byte(text), Variables{})
+				if err == nil || !strings.Contains(err.Error(), "null item in a grant list. Remove the item or quote the name") {
+					t.Errorf("%s %s %s: error = %v", field, name, level, err)
+				}
+			}
+		}
+	}
+	// The anchor is outside the list, so the alias is the only null item.
+	for _, field := range []string{"env", "allow", "ports"} {
+		top := "mounts:\n  x: &n\n" + field + ": [a, *n]\n"
+		prof := "mounts:\n  x: &n\nprofiles:\n  - name: p\n    " + field + ": [*n]\n"
+		for _, text := range []string{top, prof} {
+			if _, err := Parse([]byte(text), Variables{}); err == nil || !strings.Contains(err.Error(), "null item in a grant list") {
+				t.Errorf("%q: error = %v", text, err)
+			}
+		}
+	}
+	_, err := Parse([]byte("env: [a, ~]\n"), Variables{})
+	if err == nil || !strings.HasPrefix(err.Error(), "line 1: null item") {
+		t.Errorf("error = %v", err)
+	}
+}
+
+func TestGrantListKeepsValidLists(t *testing.T) {
+	text := "env: [\"NULL\", \"~\"]\nallow: []\nports: [3000, \"null\"]\nmounts:\n  x:\nprofiles:\n  - name: p\n    env:\n    allow: []\n"
+	p, err := Parse([]byte(text), Variables{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(p.Env) != 2 || p.Env[0] != "NULL" || p.Env[1] != "~" || len(p.Ports) != 2 || p.Ports[0] != "3000" {
+		t.Errorf("env %q ports %q", p.Env, p.Ports)
+	}
+}
+
 // Of several unknown fields, Parse reports only the first, on one line.
 func TestDecodeFirstIssue(t *testing.T) {
 	home, dir := setup(t)
