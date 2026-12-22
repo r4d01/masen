@@ -42,7 +42,7 @@ Each task also passes the lint, unit, integration and end-to-end commands.
 - **Done when:** tests check the exact message for a profile, the top level and `--mount`, and the cause stays available to `errors.Is`. The manual shows the profile message.
 
 ### 02-pwd-set-by-masen
-- **Status:** to do
+- **Status:** done
 - **Goal:** The summary shows `PWD`, and masen refuses it in `env`.
 - **Touches:** internal/spec/, e2e/inspect_test.go, manual/mounts.md, manual/profiles.md
 - **Depends on:** 01-overlay-profile-name

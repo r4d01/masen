@@ -63,7 +63,7 @@ func PrepareSources(sources []Source, home, cwd string) (Prepared, error) {
 			return Prepared{}, err
 		}
 	}
-	if err := checkReservedEnv(envKeys, home); err != nil {
+	if err := checkReservedEnv(envKeys, home, cwd); err != nil {
 		return Prepared{}, err
 	}
 	var mounts []ResolvedMount
