@@ -493,6 +493,8 @@ func TestClosedStdoutTerminalWithPipedStdin(t *testing.T) {
 	e := newEnv(t)
 	cmd := masenOnTerminalCmd(e, "sh", "-c", `touch ready; while echo xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx; do :; done; echo ended >ended`)
 	cmd.Stdin = openIdlePipe(t)
+	// The terminal is not the controlling terminal, so no SIGHUP reaches masen.
+	cmd.SysProcAttr = &syscall.SysProcAttr{Setsid: true}
 	master, done := startReady(t, e, cmd)
 	master.Close()
 	waitEnd(t, done, "the terminal closed")
@@ -510,7 +512,7 @@ func TestClosedStdinTerminalWithOutputFiles(t *testing.T) {
 	t.Cleanup(func() { log.Close() })
 	cmd := masenOnTerminalCmd(e, "sh", "-c", `touch ready; read l`)
 	cmd.Stdin, cmd.Stdout, cmd.Stderr = slave, log, log
-	cmd.SysProcAttr = &syscall.SysProcAttr{Setsid: true, Setctty: true, Ctty: 0}
+	cmd.SysProcAttr = &syscall.SysProcAttr{Setsid: true} // no SIGHUP reaches masen
 	if err := cmd.Start(); err != nil {
 		t.Fatal(err)
 	}
