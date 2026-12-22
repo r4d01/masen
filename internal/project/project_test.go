@@ -550,7 +550,6 @@ func TestGrantListRefusesNullItems(t *testing.T) {
 		"NULL":  "[NULL, a]",
 		"~":     "[a, ~]",
 		"bare":  "\n  - a\n  -\n",
-		"alias": "\n  - &n null\n  - *n\n",
 	}
 	for _, field := range []string{"env", "allow", "ports"} {
 		for name, list := range items {
@@ -561,6 +560,16 @@ func TestGrantListRefusesNullItems(t *testing.T) {
 				if err == nil || !strings.Contains(err.Error(), "null item in a grant list. Remove the item or quote the name") {
 					t.Errorf("%s %s %s: error = %v", field, name, level, err)
 				}
+			}
+		}
+	}
+	// The anchor is outside the list, so the alias is the only null item.
+	for _, field := range []string{"env", "allow", "ports"} {
+		top := "mounts:\n  x: &n\n" + field + ": [a, *n]\n"
+		prof := "mounts:\n  x: &n\nprofiles:\n  - name: p\n    " + field + ": [*n]\n"
+		for _, text := range []string{top, prof} {
+			if _, err := Parse([]byte(text), Variables{}); err == nil || !strings.Contains(err.Error(), "null item in a grant list") {
+				t.Errorf("%q: error = %v", text, err)
 			}
 		}
 	}

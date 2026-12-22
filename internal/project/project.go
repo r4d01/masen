@@ -32,14 +32,14 @@ type Grants struct {
 type grantList []string
 
 // UnmarshalYAML decodes the list and refuses a null item, also through an alias.
-// A quoted "NULL" is a string and stays valid.
+// ShortTag follows an alias to its target. A quoted "NULL" is a string and stays valid.
 func (g *grantList) UnmarshalYAML(n *yaml.Node) error {
 	var values []string
 	if err := n.Decode(&values); err != nil {
 		return err
 	}
 	for _, item := range followAlias(n).Content {
-		if followAlias(item).ShortTag() == "!!null" {
+		if item.ShortTag() == "!!null" {
 			return fmt.Errorf("line %d: null item in a grant list. Remove the item or quote the name", item.Line)
 		}
 	}
