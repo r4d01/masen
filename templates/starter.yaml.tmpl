@@ -1,4 +1,4 @@
-# masen starter template: Claude Code, VS Code, git and GitHub CLI.
+# masen starter template: Claude Code, VS Code and git.
 # VS Code needs these items on the host:
 #   - a Wayland desktop
 #   - the .deb or .rpm package (in /usr)
@@ -60,30 +60,15 @@ profiles:
       ~/.gitconfig: ro                                                    # your identity and settings; some setups use ~/.config/git/config; adapt
     allow:
       - github.com            # git over HTTPS
-  # GitHub CLI (gh)
-  # The file hosts.yml in ~/.config/gh/ can hold your GitHub token in plain text.
-  # This mount lets the sandbox read the token (see GH_TOKEN below).
-  - name: gh
-    mounts:
-      ~/.config/gh/: ro                                                   # the settings and login of gh; it can hold the token
-    allow:
-      - github.com            # the same entry as in the git profile; masen merges them
-      - api.github.com        # the GitHub API
-    # env:
-    #   - GH_TOKEN            # use it instead of the mount of ~/.config/gh/
 entrypoints:
   - name: claude                                                       # for masen --entrypoint claude
     command: [env, DISABLE_AUTOUPDATER=1, claude]                      # no shell; the updater cannot replace the read-only program
     description: Claude Code without its updater                       # the menu shows the first line
-    use: [claude, git]                                                 # no GitHub CLI login
+    use: [claude, git]
   - name: vscode                                                       # for masen --entrypoint vscode
     command: [env, VSCODE_CLI=1, DISABLE_AUTOUPDATER=1, /usr/share/code/code, --ozone-platform=wayland, --password-store=basic, .]   # the Electron binary, not the launcher that detaches
     description: VS Code on Wayland                                    # the menu shows the first line
-    use: [vscode, git]                                                 # no Claude Code credentials, no GitHub CLI login
-  - name: gh-status                                                    # for masen --entrypoint gh-status
-    command: [gh, auth, status]                                        # an entrypoint runs this fixed command; masen does not add arguments
-    description: GitHub CLI login status                               # the menu shows the first line
-    use: [git, gh]
+    use: [vscode, git]                                                 # no Claude Code credentials
 # Claude Code in the terminal of VS Code connects to the extension through the
 # loopback of the sandbox. You do not need to set anything here.
 # Ports: expose a port that a program in the sandbox listens on. Then the host

@@ -50,6 +50,12 @@ This message is for a source that does not exist and is not a `.yaml.tmpl` name,
 masen: ~/src/no-such-directory does not exist; --import needs a .yaml.tmpl template file, an https:// URL or a directory that has a project file
 ```
 
+If masen cannot read the path of the source, for example because a directory above it has no search permission, it prints the cause. It ends the command with exit code 125 and creates nothing:
+
+```
+masen: stat /home/you/locked/other: permission denied
+```
+
 These messages are for a directory source. They end the command with exit code 125 and create nothing:
 
 ```
@@ -87,7 +93,7 @@ VISUAL="code --wait" masen --edit
 `--edit` works on the working directory's project file and never creates one. Without one it exits 125:
 
 ```
-masen: no project file for /home/you/src/myproject; create one with masen --import <file or URL>
+masen: no project file for /home/you/src/myproject; create one with masen --import SOURCE
 ```
 
 An existing project file is opened even when its content is invalid, so you can fix it. The refusals of a run apply here too (same message, exit 125, no editor).

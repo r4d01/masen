@@ -67,7 +67,7 @@ Masen never shows a cut name, because two cut names can look the same. When a co
 ```
 masen: the entrypoint menu does not fit the terminal; use --entrypoint NAME or give a program
 Entrypoints: run01, run02, run03, run04, run05, run06, run07, run08, run09, run10, and 14 more
-To see all names, run masen --inspect
+To see all names, run masen --inspect or masen --edit
 ```
 
 Run one of the names with `masen --entrypoint NAME`, or make the terminal larger.
@@ -86,7 +86,7 @@ All of these exit with 125. Lists of names show at most 10, then `and N more`.
 
 | Situation | Message |
 |---|---|
-| `--entrypoint NAME`, no project file | `masen: --entrypoint NAME needs a project file, and there is none for this directory; create one with masen --import <file or URL>` |
+| `--entrypoint NAME`, no project file | `masen: --entrypoint NAME needs a project file, and there is none for this directory; create one with masen --import SOURCE` |
 | `--entrypoint NAME`, no entrypoints | `masen: --entrypoint NAME: the project file has no entrypoints; add them with masen --edit` |
 | unknown name | `masen: no entrypoint "NAME" in the project file; entrypoints: a, b, c` |
 | `--entrypoint` and a program | `masen: --entrypoint takes no program` |
@@ -94,6 +94,6 @@ All of these exit with 125. Lists of names show at most 10, then `and N more`.
 | `--entrypoint` twice | `masen: --entrypoint can be given only once` |
 | no name | `masen: --entrypoint needs a name` |
 | plain `masen`, project file without entrypoints | `masen: no program and no entrypoint in the project file. Try masen --edit to add entrypoints, or masen --help` |
-| plain `masen`, no project file | `masen: no program or project file here. Try masen --mount .:ro ls, masen --import TEMPLATE, or masen --help` |
+| plain `masen`, no project file | `masen: no program or project file here. Try masen --mount .:ro ls, masen --import SOURCE, or masen --help` |
 
 Usage errors print one line with a correction and no help text. See [usage.md](usage.md).

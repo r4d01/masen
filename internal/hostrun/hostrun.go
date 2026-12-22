@@ -193,7 +193,7 @@ func main(args []string, d deps) int {
 		}
 		summary.Print(d.stderr, summary.Info{ProjectPath: res.Path, ProjectFound: res.Found, Entrypoint: entrypoint, WorkDir: cwd, Spec: sp}, color)
 		if entrypoint == "" {
-			summary.PrintPlan(d.stderr, planEntries(res.File.Entrypoints), color)
+			summary.PrintPlan(d.stderr, planEntries(res.File.Entrypoints), len(opts.mounts)+len(opts.ports) > 0, color)
 		} else {
 			summary.PrintNothingRan(d.stderr)
 		}
@@ -238,7 +238,7 @@ func entrypointNames(eps []project.Entrypoint) string {
 	}
 	list := strings.Join(names, ", ")
 	if len(eps) > maxListedNames {
-		list += "\nTo see all names, run masen --inspect"
+		list += "\nTo see all names, run masen --inspect or masen --edit"
 	}
 	return list
 }
@@ -272,7 +272,7 @@ func chooseProgram(opts options, res project.Result, d deps) ([]string, string, 
 		}
 		switch {
 		case !res.Found:
-			return nil, "", failf(d.stderr, "--entrypoint %s needs a project file, and there is none for this directory; create one with masen --import <file or URL>", summary.Escape(opts.entrypoint))
+			return nil, "", failf(d.stderr, "--entrypoint %s needs a project file, and there is none for this directory; create one with masen --import SOURCE", summary.Escape(opts.entrypoint))
 		case len(eps) == 0:
 			return nil, "", failf(d.stderr, "--entrypoint %s: the project file has no entrypoints; add them with masen --edit", summary.Escape(opts.entrypoint))
 		}

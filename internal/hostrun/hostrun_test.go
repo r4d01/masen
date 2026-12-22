@@ -129,7 +129,7 @@ func TestUsageErrors(t *testing.T) {
 		{[]string{"--bogus", "x"}, "masen: unknown option --bogus. Try masen --help\n"},
 		{[]string{"--mount", ".:ro", "--bogus", "x"}, "masen: unknown option --bogus. Try masen --help\n"},
 		{[]string{"--mount", "bogus", "--bogus", "x"}, "masen: unknown option --bogus. Try masen --help\n"},
-		{[]string{}, "masen: no program or project file here. Try masen --mount .:ro ls, masen --import TEMPLATE, or masen --help\n"},
+		{[]string{}, "masen: no program or project file here. Try masen --mount .:ro ls, masen --import SOURCE, or masen --help\n"},
 		{[]string{"--mount", "", "x"}, "masen: --mount needs a path. Try masen --mount .:ro ls\n"},
 		{[]string{"--mount"}, "masen: --mount needs a path. Try masen --mount .:ro ls\n"},
 		{[]string{"--port", "", "x"}, "masen: --port needs a mapping such as --port 8080:3000. Try masen --help\n"},
@@ -160,7 +160,7 @@ func TestUsageMessagesAreInTheManual(t *testing.T) {
 	}
 	for _, want := range []string{
 		"masen: unknown option --bogus. Try masen --help",
-		"masen: no program or project file here. Try masen --mount .:ro ls, masen --import TEMPLATE, or masen --help",
+		"masen: no program or project file here. Try masen --mount .:ro ls, masen --import SOURCE, or masen --help",
 		"masen: --mount needs a path. Try masen --mount .:ro ls",
 		"masen: --port needs a mapping such as --port 8080:3000",
 		"masen: no program and no entrypoint in the project file. Try masen --edit to add entrypoints, or masen --help",
@@ -567,7 +567,7 @@ func TestEntrypointUnknown(t *testing.T) {
 
 func TestEntrypointNoProject(t *testing.T) {
 	e := newEnv(t)
-	e.wantErr(t, e.main("--entrypoint", "x"), "masen: --entrypoint x needs a project file, and there is none for this directory; create one with masen --import <file or URL>")
+	e.wantErr(t, e.main("--entrypoint", "x"), "masen: --entrypoint x needs a project file, and there is none for this directory; create one with masen --import SOURCE")
 }
 
 func TestEntrypointNoEntrypoints(t *testing.T) {
@@ -634,7 +634,7 @@ func TestEntrypointSingleRunsDirectly(t *testing.T) {
 
 func TestEntrypointNone(t *testing.T) {
 	e := newEnv(t)
-	e.wantErr(t, e.main(), "masen: no program or project file here. Try masen --mount .:ro ls, masen --import TEMPLATE, or masen --help\n")
+	e.wantErr(t, e.main(), "masen: no program or project file here. Try masen --mount .:ro ls, masen --import SOURCE, or masen --help\n")
 	e = newEnv(t)
 	e.project(t, "allow: [a.example]\n")
 	e.wantErr(t, e.main("--mount", "x"), "masen: no program and no entrypoint in the project file. Try masen --edit to add entrypoints, or masen --help\n")
@@ -733,7 +733,7 @@ func TestEntrypointMenuRefusalListsTenNames(t *testing.T) {
 	if got := e.main(); got != 125 {
 		t.Errorf("exit code %d", got)
 	}
-	want := "Entrypoints: run01, run02, run03, run04, run05, run06, run07, run08, run09, run10, and 14 more\nTo see all names, run masen --inspect\n"
+	want := "Entrypoints: run01, run02, run03, run04, run05, run06, run07, run08, run09, run10, and 14 more\nTo see all names, run masen --inspect or masen --edit\n"
 	if !strings.Contains(e.errb.String(), want) {
 		t.Errorf("stderr lacks %q:\n%s", want, e.errb.String())
 	}
@@ -1249,7 +1249,7 @@ func entrypointsFile(n int) string {
 }
 
 func TestTruncatedListHintShownOnce(t *testing.T) {
-	const hint = "To see all names, run masen --inspect"
+	const hint = "To see all names, run masen --inspect or masen --edit"
 	for _, tc := range []struct {
 		name string
 		n    int
@@ -1343,9 +1343,48 @@ func TestInspectHelpAndManualQuoteTheLines(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	for _, want := range []string{strings.TrimSuffix(previewLabel, "\n"), "To preview an entrypoint, run masen --inspect --entrypoint NAME"} {
+	for _, want := range []string{strings.TrimSuffix(previewLabel, "\n"), "To preview an entrypoint, run masen --inspect --entrypoint NAME", "To preview an entrypoint with the same options, add --entrypoint NAME to your command"} {
 		if !strings.Contains(string(page), want) {
 			t.Errorf("manual/usage.md does not quote %q", want)
+		}
+	}
+}
+
+// The preview hint keeps the options of the user: with --mount or --port it
+// tells to add --entrypoint to the same command.
+func TestInspectHintKeepsTemporaryGrants(t *testing.T) {
+	spaced := filepath.Join(t.TempDir(), "a dir")
+	if err := os.Mkdir(spaced, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	const (
+		plain   = "To preview an entrypoint, run masen --inspect --entrypoint %s\n"
+		options = "To preview an entrypoint with the same options, add --entrypoint %s to your command\n"
+	)
+	for _, tc := range []struct {
+		name string
+		args []string
+		hint string
+	}{
+		{"no option", nil, plain},
+		{"mount", []string{"--mount", "..:ro"}, options},
+		{"mount with spaces", []string{"--mount", spaced + ":ro"}, options},
+		{"port", []string{"--port", "18123:3000"}, options},
+	} {
+		for _, names := range []struct{ yaml, name string }{
+			{"  - name: only\n    command: [echo, hi]\n", "only"},
+			{"  - name: one\n    command: [echo, hi]\n  - name: two\n    command: [echo, hi]\n", "NAME"},
+		} {
+			t.Run(tc.name+" "+names.name, func(t *testing.T) {
+				e := newEnv(t)
+				e.project(t, "entrypoints:\n"+names.yaml)
+				if c := e.main(append([]string{"--inspect"}, tc.args...)...); c != 0 {
+					t.Fatalf("exit = %d; stderr:\n%s", c, e.errb)
+				}
+				if want := fmt.Sprintf(tc.hint, names.name); !strings.Contains(e.errb.String(), want) {
+					t.Errorf("stderr lacks %q:\n%s", want, e.errb)
+				}
+			})
 		}
 	}
 }

@@ -17,15 +17,25 @@
   path of the draft.
 - If the project file has entrypoints, `masen --inspect` now starts with
   `Preview for masen PROGRAM (top level only).` After the list of the
-  entrypoints, it shows the command that previews an entrypoint.
+  entrypoints, it shows the command that previews an entrypoint. If you gave
+  `--mount` or `--port`, it tells you to add `--entrypoint` to the same
+  command, so that the preview keeps these options.
 - An error that lists only the first ten entrypoint names now tells you to
-  use `masen --inspect` to see all names.
-- The entrypoint `gh` of the starter template is now `gh-status`. It runs
-  `gh auth status`.
+  use `masen --inspect` or `masen --edit` to see all names.
+- If masen cannot read the path of an `--import` source, the error now gives
+  the cause, for example `permission denied`. Before, it could say that the
+  source is not a template.
+- Messages now say `masen --import SOURCE`. `SOURCE` is a template file, an
+  HTTPS URL or a directory with a project file.
+- An error in a project file no longer shows `line 0`. If masen does not know
+  the line, for example after a YAML merge, the error has no line number.
+- The starter template no longer has the GitHub CLI profile and entrypoint.
+  The GitHub CLI recipe stays in `manual/recipes.md`.
 - Manual fixes: the pages now say that two mounts with the same path and the
-  same mode merge, and that `masen true` checks only the top level. The
-  README says to keep the `masen` and `bwrap` executables outside the
-  working directory and all writable mounts.
+  same mode merge, and that `masen true` checks only the top level. They also
+  give the full order of the project file checks. The README says to keep the
+  `masen` and `bwrap` executables outside the working directory and all
+  writable mounts.
 - Profiles: a project file can hold a `profiles` list. Each profile has a
   name, and its own mounts, env names, allowed hosts and ports. An entrypoint
   gets the top-level grants and the profiles in its `use` list.

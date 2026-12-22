@@ -146,7 +146,7 @@ masen --entrypoint vscode
 
 ## The starter template (advanced)
 
-`templates/starter.yaml.tmpl` in the masen repository combines the Claude Code, VS Code, Git and GitHub CLI recipes in one project file, with `claude`, `vscode` and `gh-status` entrypoints. Import it from your checkout or from its raw URL:
+`templates/starter.yaml.tmpl` in the masen repository combines the Claude Code, VS Code, and Git recipes in one project file, with `claude` and `vscode` entrypoints. Import it from your checkout or from its raw URL:
 
 ```sh
 cd ~/src/myproject
@@ -155,13 +155,12 @@ masen --import ~/opt/masen-src/templates/starter.yaml.tmpl
 # masen --import https://raw.githubusercontent.com/r4d01/masen/main/templates/starter.yaml.tmpl
 ```
 
-The template has an empty top level and four profiles: `claude`, `vscode`, `git` and `gh`. Each entrypoint runs a fixed command and gets only the profiles in its `use` list. For example, `gh-status` always runs `gh auth status`: masen does not accept extra arguments for an entrypoint.
+The template has an empty top level and three profiles: `claude`, `vscode` and `git`. Each entrypoint runs a fixed command and gets only the profiles in its `use` list. For example, `claude` always runs `env DISABLE_AUTOUPDATER=1 claude`: masen does not accept extra arguments for an entrypoint.
 
 | Entrypoint | Profiles | Does not get |
 |---|---|---|
-| `claude` | `claude`, `git` | the GitHub CLI login, the Wayland socket |
-| `vscode` | `vscode`, `git` | the Claude Code credentials, the GitHub CLI login |
-| `gh-status` | `git`, `gh` | the Claude Code credentials, the Wayland socket |
+| `claude` | `claude`, `git` | the Wayland socket |
+| `vscode` | `vscode`, `git` | the Claude Code credentials |
 
 A program that you start with plain `masen PROGRAM` gets none of these grants. To use the Claude Code extension in VS Code, add `claude` to the `use` list of `vscode`. Then `vscode` can read the Claude Code credentials. Delete the profiles and entrypoints that you do not need, change the lines marked `adapt`, then run `masen --inspect --entrypoint NAME` and read the summary.
 
@@ -173,5 +172,3 @@ A project file can use four variables. The recipes and the starter template use 
 - `${masen.ClaudeCodeEscapedWorkingDirectoryPath}`: the name Claude Code gives that directory under `~/.claude/projects/`. In a new directory, that directory may not exist yet: make it with `mkdir -p` on the host.
 - `${masen.UserID}`: your numeric user id.
 - `${masen.WaylandDisplay}`: `$WAYLAND_DISPLAY`, or `wayland-0` when that is unset or empty.
-
-Risk: its GitHub CLI part mounts `~/.config/gh/`, whose `hosts.yml` may hold your GitHub token in plain text. The program can read it and send it to every allowed host.

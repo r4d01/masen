@@ -1,4 +1,4 @@
-package project
+package hostrun
 
 import (
 	"os"
@@ -7,6 +7,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/r4d01/masen/internal/project"
 	"github.com/r4d01/masen/internal/spec"
 )
 
@@ -53,11 +54,11 @@ func TestManualYAMLExamplesParse(t *testing.T) {
 		}
 		for i, example := range yamlExamples(string(data)) {
 			t.Run(filepath.Base(page)+"/"+strconv.Itoa(i+1), func(t *testing.T) {
-				text, err := ImportText([]byte(example), "/home/you/src/myproject")
+				text, err := project.ImportText([]byte(example), "/home/you/src/myproject")
 				if err != nil {
 					t.Fatalf("import: %v\n%s", err, example)
 				}
-				parseAndCheck(t, string(text), "/home/you/src/myproject")
+				parseChecked(t, string(text), "/home/you/src/myproject")
 			})
 		}
 	}
@@ -87,7 +88,7 @@ func TestManualPortsExampleWithPortFlag(t *testing.T) {
 	if len(examples) == 0 {
 		t.Fatal("no yaml example in ports.md")
 	}
-	p, err := Parse([]byte(examples[0]), Variables{})
+	p, err := project.Parse([]byte(examples[0]), project.Variables{})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -122,12 +123,12 @@ func TestManualRecipeVariables(t *testing.T) {
 	if !strings.Contains(joined, "${masen.UserID}") || !strings.Contains(joined, "${masen.ClaudeCodeEscapedWorkingDirectoryPath}") {
 		t.Fatal("the recipes do not use the variables")
 	}
-	vars := Variables{WorkingDir: "/home/me/work/app", UserID: 1234, WaylandDisplay: "wayland-1"}
+	vars := project.Variables{WorkingDir: "/home/me/work/app", UserID: 1234, WaylandDisplay: "wayland-1"}
 	for _, example := range yamlExamples(text) {
 		if !strings.Contains(example, "${masen.WaylandDisplay}") {
 			continue
 		}
-		p, err := Parse([]byte(example), vars)
+		p, err := project.Parse([]byte(example), vars)
 		if err != nil {
 			t.Fatal(err)
 		}

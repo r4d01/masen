@@ -108,7 +108,7 @@ func expandProject(p *File, root *yaml.Node, v Variables) error {
 		for j, w := range p.Entrypoints[i].Command {
 			w, err := v.expand(w)
 			if err != nil {
-				return fmt.Errorf("line %d: %w", child(words, j).Line, err)
+				return withLine(child(words, j).Line, err)
 			}
 			p.Entrypoints[i].Command[j] = w
 		}
@@ -122,11 +122,20 @@ func (v Variables) expandMounts(mounts Mounts, node *yaml.Node) error {
 	for i := range mounts {
 		path, err := v.expand(mounts[i].Path)
 		if err != nil {
-			return fmt.Errorf("line %d: %w", child(node, 2*i).Line, err)
+			return withLine(child(node, 2*i).Line, err)
 		}
 		mounts[i].Path = path
 	}
 	return nil
+}
+
+// withLine adds the line to err. A line of 0 means that the line is unknown, for
+// example when the value came from a YAML merge. Then err stays as it is.
+func withLine(line int, err error) error {
+	if line == 0 {
+		return err
+	}
+	return fmt.Errorf("line %d: %w", line, err)
 }
 
 // followAlias follows alias nodes to the node that holds the content. A nil

@@ -107,9 +107,10 @@ If two sources give the same entry, the entries merge and the first source keeps
 
 masen checks the project file when you run it, and when `--edit` or `--import` saves. The checks run in this order. The first error stops masen.
 
-1. The top level.
-2. Each profile, alone. An invalid value in a profile is an error also when no entrypoint uses the profile. The error starts with the name of the profile.
-3. Each entrypoint, with the top level and the profiles of its `use` list.
+1. masen reads the YAML. It checks the `use` names, expands the variables and checks the mount modes.
+2. The top level.
+3. Each profile, alone. An invalid value in a profile is an error also when no entrypoint uses the profile. The error starts with the name of the profile.
+4. Each entrypoint, with the top level and the profiles of its `use` list.
 
 A profile has the same value rules as the top level. For example, `env: [HOME]`, a wrong port, an `allow` entry that is not a host name, a mount that masen refuses, and an `rw` mount of `~/.config` are errors:
 

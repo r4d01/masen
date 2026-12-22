@@ -5,13 +5,34 @@ package e2e
 import (
 	"bytes"
 	"context"
-	"github.com/r4d01/masen/internal/project"
 	"os"
 	"os/exec"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
+
+	"github.com/r4d01/masen/internal/project"
 )
+
+// networkHosts returns the host of each row in the Network section of a summary.
+func networkHosts(summary string) []string {
+	var hosts []string
+	inSection := false
+	for _, line := range strings.Split(summary, "\n") {
+		switch {
+		case line == "Network:":
+			inSection = true
+		case inSection && !strings.HasPrefix(line, " "):
+			return hosts
+		case inSection:
+			if fields := strings.Fields(line); len(fields) > 0 {
+				hosts = append(hosts, fields[0])
+			}
+		}
+	}
+	return hosts
+}
 
 // importRun is editRun with stdin. Stdin has the answers that masen reads.
 func importRun(t *testing.T, e *testEnv, dir string, env []string, stdin string, args ...string) result {
@@ -129,7 +150,7 @@ func TestImportStarter(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	for _, d := range []string{".local/share/claude", ".config/Code", ".vscode/extensions", ".config/gh"} {
+	for _, d := range []string{".local/share/claude", ".config/Code", ".vscode/extensions"} {
 		if err := os.MkdirAll(filepath.Join(e.Home, d), 0o700); err != nil {
 			t.Fatal(err)
 		}
@@ -139,30 +160,31 @@ func TestImportStarter(t *testing.T) {
 		t.Errorf("run without the session directory: exit %d, stderr %q", d.Code, d.Stderr)
 	}
 
-	needOverlay(t)
 	if err := os.MkdirAll(filepath.Join(e.Home, session), 0o700); err != nil {
 		t.Fatal(err)
 	}
-	// Each entrypoint shows its own hosts, and its own login or socket and not those of the other two.
+	// Each entrypoint shows its own hosts, and its own login or socket and not that of the other.
 	hosts := map[string][]string{
-		"claude":    {"api.anthropic.com", "github.com"},
-		"vscode":    {"marketplace.visualstudio.com", "github.com"},
-		"gh-status": {"api.github.com", "github.com"},
+		"claude": {"api.anthropic.com", "github.com"},
+		"vscode": {"marketplace.visualstudio.com", "github.com"},
 	}
 	own := map[string]string{
-		"claude":    ".claude/.credentials.json",
-		"vscode":    fakeSocket,
-		"gh-status": ".config/gh",
+		"claude": ".claude/.credentials.json",
+		"vscode": fakeSocket,
 	}
 	for name, want := range hosts {
 		d = run(t, e, "--inspect", "--entrypoint", name)
 		if d.Code != 0 {
 			t.Fatalf("inspect %s: exit %d, stderr %q", name, d.Code, d.Stderr)
 		}
+		got := networkHosts(d.Stderr)
 		for _, h := range want {
-			if !strings.Contains(d.Stderr, h) {
-				t.Errorf("summary of %s lacks %s: %s", name, h, d.Stderr)
+			if !slices.Contains(got, h) {
+				t.Errorf("summary of %s lacks the host %s: %s", name, h, d.Stderr)
 			}
+		}
+		if has := slices.Contains(got, "api.anthropic.com"); has != (name == "claude") {
+			t.Errorf("summary of %s: shows api.anthropic.com = %v, want %v:\n%s", name, has, name == "claude", d.Stderr)
 		}
 		for owner, text := range own {
 			if has := strings.Contains(d.Stderr, text); has != (owner == name) {

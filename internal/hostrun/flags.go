@@ -143,7 +143,7 @@ func (e *usageErr) Error() string { return e.msg }
 var (
 	errMountNeedsPath     = &usageErr{"--mount needs a path", "Try masen --mount .:ro ls"}
 	errPortNeedsMapping   = &usageErr{"--port needs a mapping such as --port 8080:3000", defaultHint}
-	errNoProgramNoProject = &usageErr{"no program or project file here", "Try masen --mount .:ro ls, masen --import TEMPLATE, or masen --help"}
+	errNoProgramNoProject = &usageErr{"no program or project file here", "Try masen --mount .:ro ls, masen --import SOURCE, or masen --help"}
 	errNoProgramNoEntry   = &usageErr{"no program and no entrypoint in the project file", "Try masen --edit to add entrypoints, or masen --help"}
 )
 

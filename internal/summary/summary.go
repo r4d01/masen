@@ -47,7 +47,7 @@ func Print(w io.Writer, info Info, color bool) {
 	if info.ProjectFound {
 		p("%s %s", st.bold("Project file:"), Escape(info.ProjectPath))
 	} else {
-		p("%s none for this directory, using the defaults; masen --import <file or URL> creates %s", st.bold("Project file:"), Escape(info.ProjectPath))
+		p("%s none for this directory, using the defaults; masen --import SOURCE creates %s", st.bold("Project file:"), Escape(info.ProjectPath))
 	}
 
 	if info.Entrypoint != "" {
@@ -201,7 +201,9 @@ func PrintPreviewLabel(w io.Writer) {
 // PrintPlan writes what --inspect adds to the summary: each entrypoint with
 // its profiles, and the command that previews an entrypoint. The summary
 // already lists the ports. It says that masen opened and started nothing.
-func PrintPlan(w io.Writer, entrypoints []PlanEntry, color bool) {
+// When withOptions is true, the user gave --mount or --port, and the hint
+// tells to add --entrypoint to the same command so that the options stay.
+func PrintPlan(w io.Writer, entrypoints []PlanEntry, withOptions, color bool) {
 	st := style{color}
 	p := func(format string, a ...any) { fmt.Fprintf(w, format+"\n", a...) }
 	if len(entrypoints) == 0 {
@@ -225,7 +227,11 @@ func PrintPlan(w io.Writer, entrypoints []PlanEntry, color bool) {
 		if len(entrypoints) == 1 {
 			name = Escape(entrypoints[0].Name)
 		}
-		p("To preview an entrypoint, run masen --inspect --entrypoint %s", name)
+		if withOptions {
+			p("To preview an entrypoint with the same options, add --entrypoint %s to your command", name)
+		} else {
+			p("To preview an entrypoint, run masen --inspect --entrypoint %s", name)
+		}
 	}
 	PrintNothingRan(w)
 }

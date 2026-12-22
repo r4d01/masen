@@ -1,13 +1,14 @@
-package project
+package hostrun
 
 import (
-	"fmt"
 	"os"
 	"path/filepath"
+	"regexp"
 	"slices"
 	"strings"
 	"testing"
 
+	"github.com/r4d01/masen/internal/project"
 	"github.com/r4d01/masen/internal/spec"
 )
 
@@ -37,50 +38,40 @@ func readStarter(t *testing.T) []byte {
 // importStarter imports the starter template for directory and returns the text.
 func importStarter(t *testing.T, directory string) string {
 	t.Helper()
-	text, err := ImportText(readStarter(t), directory)
+	text, err := project.ImportText(readStarter(t), directory)
 	if err != nil {
 		t.Fatalf("import for %s: %v", directory, err)
 	}
 	return string(text)
 }
 
-// prepareEntrypoint prepares the top level and the profiles of one entrypoint, as a run does.
-func prepareEntrypoint(f File, e Entrypoint, directory string) (spec.Prepared, error) {
-	sources := []spec.Source{{Origin: spec.OriginProject, Mounts: f.Mounts, Ports: f.Ports, Allow: f.Allow, Env: f.Env}}
-	for _, name := range e.Use {
-		i := slices.IndexFunc(f.Profiles, func(p Profile) bool { return p.Name == name })
-		if i < 0 {
-			return spec.Prepared{}, fmt.Errorf("no profile %q", name)
-		}
-		g := f.Profiles[i].Grants
-		sources = append(sources, spec.Source{Origin: spec.ProfileOrigin(name), Mounts: g.Mounts, Ports: g.Ports, Allow: g.Allow, Env: g.Env})
-	}
-	return spec.PrepareSources(sources, testHome, directory)
-}
-
-// parseAndCheck decodes text with Parse. It prepares the top level and every entrypoint
-// for the working directory.
-func parseAndCheck(t *testing.T, text, directory string) File {
+// parseChecked decodes text with project.Parse and checks the result as a run
+// does, with prepareProject. It is the one shared check of the template and
+// documentation tests.
+func parseChecked(t *testing.T, text, directory string) project.File {
 	t.Helper()
-	p, err := Parse([]byte(text), Variables{WorkingDir: directory, UserID: 1000})
+	p, err := project.Parse([]byte(text), project.Variables{WorkingDir: directory, UserID: 1000})
 	if err != nil {
 		t.Fatalf("Parse: %v\n%s", err, text)
 	}
-	if _, err := prepareTop(p.Grants, testHome, directory); err != nil {
-		t.Fatalf("spec.PrepareSources: %v", err)
-	}
-	for _, e := range p.Entrypoints {
-		if _, err := prepareEntrypoint(p, e, directory); err != nil {
-			t.Fatalf("entrypoint %s: %v", e.Name, err)
-		}
+	if _, err := prepareProject(p, testHome, directory); err != nil {
+		t.Fatalf("prepareProject: %v\n%s", err, text)
 	}
 	return p
 }
 
+var nonAlphanumeric = regexp.MustCompile(`[^A-Za-z0-9]`)
+
+// claudeName returns the name of the Claude Code session directory of a path:
+// each character that is not an ASCII letter or digit becomes "-".
+func claudeName(path string) string {
+	return nonAlphanumeric.ReplaceAllString(path, "-")
+}
+
 // grantedPaths returns the mount paths that the entrypoint gets.
-func grantedPaths(t *testing.T, f File, name string) []string {
+func grantedPaths(t *testing.T, f project.File, name string) []string {
 	t.Helper()
-	i := slices.IndexFunc(f.Entrypoints, func(e Entrypoint) bool { return e.Name == name })
+	i := slices.IndexFunc(f.Entrypoints, func(e project.Entrypoint) bool { return e.Name == name })
 	if i < 0 {
 		t.Fatalf("no entrypoint %s", name)
 	}
@@ -107,9 +98,9 @@ func TestStarterTemplateImports(t *testing.T) {
 			if !strings.HasPrefix(text, "# masen project file for "+directory+"\n") {
 				t.Errorf("first line is not the directory line:\n%s", text)
 			}
-			p := parseAndCheck(t, text, directory)
+			p := parseChecked(t, text, directory)
 			want := "~/.claude/projects/" + claudeName(directory)
-			claude := p.Profiles[slices.IndexFunc(p.Profiles, func(q Profile) bool { return q.Name == "claude" })]
+			claude := p.Profiles[slices.IndexFunc(p.Profiles, func(q project.Profile) bool { return q.Name == "claude" })]
 			if !slices.ContainsFunc(claude.Mounts, func(m spec.MountEntry) bool { return m.Path == want && m.Mode == spec.ModeRW }) {
 				t.Errorf("no rw mount %s in %v", want, claude.Mounts)
 			}
@@ -138,11 +129,11 @@ func TestStarterTemplateRules(t *testing.T) {
 		}
 	}
 
-	p := parseAndCheck(t, importStarter(t, starterDirs[0]), starterDirs[0])
+	p := parseChecked(t, importStarter(t, starterDirs[0]), starterDirs[0])
 	if len(p.Mounts)+len(p.Allow)+len(p.Env)+len(p.Ports) != 0 {
 		t.Errorf("the top level grants something: %+v", p.Grants)
 	}
-	var mounts Mounts
+	var mounts project.Mounts
 	for _, profile := range p.Profiles {
 		mounts = append(mounts, profile.Mounts...)
 	}
@@ -162,26 +153,24 @@ func TestStarterTemplateRules(t *testing.T) {
 	for _, e := range p.Entrypoints {
 		names = append(names, e.Name)
 	}
-	if want := []string{"claude", "vscode", "gh-status"}; !slices.Equal(names, want) {
+	if want := []string{"claude", "vscode"}; !slices.Equal(names, want) {
 		t.Errorf("entrypoints = %v, want %v", names, want)
 	}
 }
 
 // Each entrypoint gets only its own credentials.
 func TestStarterTemplateSeparatesCredentials(t *testing.T) {
-	p := parseAndCheck(t, importStarter(t, starterDirs[0]), starterDirs[0])
+	p := parseChecked(t, importStarter(t, starterDirs[0]), starterDirs[0])
 	const (
 		claudeLogin = "~/.claude/.credentials.json"
-		ghLogin     = "~/.config/gh/"
 		wayland     = "/run/user/1000/wayland-0"
 	)
 	cases := []struct {
 		entrypoint string
 		has, lacks []string
 	}{
-		{"claude", []string{claudeLogin, "~/.gitconfig"}, []string{ghLogin, wayland}},
-		{"vscode", []string{wayland, "~/.gitconfig"}, []string{claudeLogin, ghLogin}},
-		{"gh-status", []string{ghLogin, "~/.gitconfig"}, []string{claudeLogin, wayland}},
+		{"claude", []string{claudeLogin, "~/.gitconfig"}, []string{wayland}},
+		{"vscode", []string{wayland, "~/.gitconfig"}, []string{claudeLogin}},
 	}
 	for _, c := range cases {
 		paths := grantedPaths(t, p, c.entrypoint)
@@ -195,39 +184,6 @@ func TestStarterTemplateSeparatesCredentials(t *testing.T) {
 				t.Errorf("%s gets %s", c.entrypoint, bad)
 			}
 		}
-	}
-}
-
-func TestWorkingDirectoryExpandsInMountPaths(t *testing.T) {
-	const tmpl = "mounts:\n" +
-		"  ${masen.WorkingDirectory}: rw   # ${masen.WorkingDirectory}\n" +
-		"  \"${masen.WorkingDirectory}/d\": ro\n" +
-		"  '${masen.WorkingDirectory}/s': ro\n" +
-		"# ${masen.WorkingDirectory}\n"
-	directories := []string{
-		"/home/you/src/myproject", "/home/you/my project", "/home/you/a_b", "/home/you/a.b",
-		"/home/you/a-b", "/home/you/a+b", "/home/you/ünï-プロジェクト",
-		"/home/you/a#b", "/home/you/a:b", `/home/you/a"b`, "/home/you/a'b", `/home/you/a\b`,
-		"/home/you/a,b", "/home/you/[a]{b}",
-	}
-	for _, directory := range directories {
-		t.Run(directory, func(t *testing.T) {
-			text, err := ImportText([]byte(tmpl), directory)
-			if err != nil {
-				t.Fatal(err)
-			}
-			p, err := Parse(text, Variables{WorkingDir: directory})
-			if err != nil {
-				t.Fatalf("Parse: %v\n%s", err, text)
-			}
-			want := Mounts{{Path: directory, Mode: spec.ModeRW}, {Path: directory + "/d", Mode: spec.ModeRO}, {Path: directory + "/s", Mode: spec.ModeRO}}
-			if !slices.Equal(p.Mounts, want) {
-				t.Errorf("mounts = %v, want %v", p.Mounts, want)
-			}
-			if !strings.Contains(string(text), "${masen.WorkingDirectory}") {
-				t.Errorf("the text lost its variables:\n%s", text)
-			}
-		})
 	}
 }
 
@@ -248,23 +204,24 @@ func TestStarterTemplatePorts(t *testing.T) {
 		}
 		block = append(block, strings.TrimPrefix(l, "# "))
 	}
-	p := parseAndCheck(t, strings.Join(block, "\n"), starterDirs[0])
+	p := parseChecked(t, strings.Join(block, "\n"), starterDirs[0])
 	if len(p.Ports) == 0 {
 		t.Error("uncommented block has no ports")
 	}
-	if got := parseAndCheck(t, importStarter(t, starterDirs[0]), starterDirs[0]); len(got.Ports) != 0 {
+	if got := parseChecked(t, importStarter(t, starterDirs[0]), starterDirs[0]); len(got.Ports) != 0 {
 		t.Errorf("imported template has ports %v", got.Ports)
 	}
 }
 
-func TestMountsRefusedForWorkDir(t *testing.T) {
-	for _, text := range []string{"mounts: {x: ro, ./x: rw}\n", "mounts: {/proc: ro}\n"} {
-		p, err := Parse([]byte(text), Variables{})
-		if err != nil {
-			t.Fatalf("Parse %q: %v", text, err)
-		}
-		if _, err := prepareTop(Grants{Mounts: p.Mounts}, testHome, "/home/you/src/myproject"); err == nil {
-			t.Errorf("%q was accepted", text)
-		}
+// The shared check also covers a profile that no entrypoint uses.
+func TestParseCheckedChecksUnusedProfiles(t *testing.T) {
+	const directory = "/home/you/src/myproject"
+	p, err := project.Parse([]byte("profiles: [{name: spare, env: [HOME]}]\n"), project.Variables{WorkingDir: directory})
+	if err != nil {
+		t.Fatal(err)
 	}
+	if _, err := prepareProject(p, testHome, directory); err == nil || !strings.Contains(err.Error(), "profile spare") {
+		t.Errorf("an unused profile with env HOME: error = %v", err)
+	}
+	parseChecked(t, "profiles: [{name: spare, mounts: {~/missing: ro}}]\n", directory)
 }

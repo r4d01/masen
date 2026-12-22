@@ -15,7 +15,7 @@ masen --import FILE.yaml.tmpl|https://URL.yaml.tmpl|DIRECTORY
 | `--entrypoint NAME` | Run the entrypoint `NAME` of the project file. See [entrypoints.md](entrypoints.md). |
 | `--inspect` | Show what a run gets, without a run. Takes no program. See "Inspect" below. |
 | `--edit` | Edit the working directory's project file. Takes no other option. See [import-edit.md](import-edit.md). |
-| `--import SOURCE` | Create the working directory's project file from a template or from the project file of another directory. Takes no other option. See [import-edit.md](import-edit.md). |
+| `--import SOURCE` | Create the working directory's project file. `SOURCE` is a template file, an HTTPS URL or a directory with a project file. Takes no other option. See [import-edit.md](import-edit.md). |
 | `-h`, `--help` | Show the examples and all options on stdout, exit 0. |
 
 Parsing stops at the first argument that is not an option, so everything after `PROGRAM` goes to it unchanged: `masen ls --import x` runs `ls`. Only mounts and ports have a command-line form. The allowlist and environment variables are set only in the project file, so network and environment access is always written down. 
@@ -27,7 +27,7 @@ A usage error prints one line with a correction on stderr and exits 125. It does
 | Mistake | Message |
 |---|---|
 | unknown option | `masen: unknown option --bogus. Try masen --help` |
-| no program and no project file | `masen: no program or project file here. Try masen --mount .:ro ls, masen --import TEMPLATE, or masen --help` |
+| no program and no project file | `masen: no program or project file here. Try masen --mount .:ro ls, masen --import SOURCE, or masen --help` |
 | project file without entrypoints | `masen: no program and no entrypoint in the project file. Try masen --edit to add entrypoints, or masen --help` |
 | `--mount` without a path | `masen: --mount needs a path. Try masen --mount .:ro ls` |
 | `--port` without a mapping | `masen: --port needs a mapping such as --port 8080:3000. Try masen --help` |
@@ -70,7 +70,7 @@ Environment (names only):
 ```
 
 - Each mount, port and allowed host ends with its source, and each `env` name has its source in brackets: `top level`, `profile NAME` or `command line`.
-- `Project file:` is the project file's path. Without a project file it reads `Project file: none for this directory, using the defaults; masen --import <file or URL> creates <path>`.
+- `Project file:` is the project file's path. Without a project file it reads `Project file: none for this directory, using the defaults; masen --import SOURCE creates <path>`.
 - `Entrypoint: NAME` appears when the program is an entrypoint (named, the only one or chosen from the menu). It shows the name only, never the arguments. A program given on the command line has no such line.
 - `rw` mounts and sockets are highlighted. So are host addresses that are not loopback for exposed ports (marked `open to the network`), and environment names that look secret (`*TOKEN*`, `*SECRET*`, `*PASSWORD*`, `*KEY*`, `*CREDENTIAL*`).
 
@@ -102,6 +102,14 @@ No ports opened. No program started.
 ```
 
 The line `...` stands for the summary. If there is only one entrypoint, the line `To preview an entrypoint` has its name in place of `NAME`. Without entrypoints, there is no label and no such line.
+
+If the command has `--mount` or `--port`, the line is different, so that the options stay in the next preview:
+
+```
+To preview an entrypoint with the same options, add --entrypoint NAME to your command
+```
+
+Add `--entrypoint NAME` to the same command. With one entrypoint, the line has its name in place of `NAME`.
 
 `masen --inspect --entrypoint NAME` prints the same summary as a run of that entrypoint, with the line `Entrypoint: NAME`. It does not list the entrypoints. It ends with the line `No ports opened. No program started.`
 

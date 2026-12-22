@@ -1,9 +1,11 @@
-package project
+package hostrun
 
 import (
 	"os"
 	"path/filepath"
 	"testing"
+
+	"github.com/r4d01/masen/internal/project"
 )
 
 const (
@@ -16,11 +18,11 @@ func TestMinimalTemplateImports(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	text, err := ImportText(data, "/home/you/src/myproject")
+	text, err := project.ImportText(data, "/home/you/src/myproject")
 	if err != nil {
 		t.Fatalf("import: %v", err)
 	}
-	p := parseAndCheck(t, string(text), "/home/you/src/myproject")
+	p := parseChecked(t, string(text), "/home/you/src/myproject")
 	if len(p.Entrypoints) != 1 || p.Entrypoints[0].Name != "hello" {
 		t.Errorf("entrypoints = %v, want only hello", p.Entrypoints)
 	}
