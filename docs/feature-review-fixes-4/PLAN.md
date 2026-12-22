@@ -54,7 +54,7 @@ A fourth review found six small problems. The entrypoint menu fails on a termina
   - The comment about test names in `mount_paths_test.go` is gone.
 
 ### 04-profile-in-mount-error
-- **Status:** to do
+- **Status:** done
 - **Goal:** Name the profile of a missing mount, and remove the unused `expand` helper.
 - **Touches:** internal/spec/ (build.go, paths.go, build_test.go), e2e/profiles_test.go, e2e/import_test.go, internal/hostrun/starter_template_test.go, templates/starter.yaml.tmpl, manual/mounts.md, manual/exit-codes.md, manual/recipes.md
 - **Depends on:** 03-search-permission
