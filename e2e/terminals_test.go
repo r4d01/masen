@@ -468,7 +468,7 @@ func startReady(t *testing.T, e *testEnv, cmd *exec.Cmd) (master *os.File, done 
 // wait for ever, although masen has no controlling terminal.
 func TestClosedTerminalWithoutControllingTerminal(t *testing.T) {
 	e := newEnv(t)
-	cmd := masenOnTerminalCmd(e, "sh", "-c", `touch ready; read l; echo ended >ended`)
+	cmd := masenOnTerminalCmd(e, "sh", "-c", `touch ready; read l`)
 	cmd.SysProcAttr = &syscall.SysProcAttr{Setsid: true}
 	master, done := startReady(t, e, cmd)
 	master.Close()
@@ -491,7 +491,7 @@ func TestClosedTerminalProgramIgnoresSIGHUP(t *testing.T) {
 // without end, so it ends only if a write fails.
 func TestClosedStdoutTerminalWithPipedStdin(t *testing.T) {
 	e := newEnv(t)
-	cmd := masenOnTerminalCmd(e, "sh", "-c", `touch ready; while echo xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx; do :; done; echo ended >ended`)
+	cmd := masenOnTerminalCmd(e, "sh", "-c", `touch ready; while echo xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx; do :; done`)
 	cmd.Stdin = openIdlePipe(t)
 	// The terminal is not the controlling terminal, so no SIGHUP reaches masen.
 	cmd.SysProcAttr = &syscall.SysProcAttr{Setsid: true}

@@ -82,10 +82,11 @@ func resumeRaw(relay *term.Relay, l *control.Listener) {
 
 // runInBackground resumes the program, leaves the terminal in its normal mode
 // and waits until the program ends or masen is in the foreground. Then it sets
-// raw mode. It also ends if the terminal on stdin closes, because the
-// foreground never returns then. It forwards signals meanwhile. It never stops masen, so a program
-// with a slow shutdown can end the run. It polls for the foreground, because a
-// shell sends no SIGCONT for fg if it believes that the job runs.
+// raw mode. It also returns if the terminal on stdin closes, because masen
+// cannot get the foreground then. It forwards signals meanwhile. It never stops
+// masen, so a program with a slow shutdown can end the run. It polls for the
+// foreground, because a shell sends no SIGCONT for fg if it believes that the
+// job runs.
 func runInBackground(relay *term.Relay, l *control.Listener, sigs <-chan os.Signal, waited <-chan struct{}) {
 	resumeProgram(l)
 	ticker := time.NewTicker(foregroundPoll)
