@@ -305,7 +305,7 @@ func TestRelayStartFailureClosesEverythingAndKeepsTerminal(t *testing.T) {
 }
 
 // checkStartFailures calls Start with 0, 1, 2 and more free descriptors, so that
-// each step of Start that opens a descriptor fails once.
+// each step of Start that opens a descriptor fails.
 func checkStartFailures(t *testing.T) {
 	// Three pseudo-terminal pairs and the two ends of the wake pipe.
 	const needed = 3*2 + 2
@@ -326,8 +326,8 @@ func checkStartFailures(t *testing.T) {
 	if err := unix.Getrlimit(unix.RLIMIT_NOFILE, &old); err != nil {
 		t.Fatal(err)
 	}
-	low := unix.Rlimit{Cur: 128, Max: old.Max}
 	fds := openFDs(t)
+	low := unix.Rlimit{Cur: uint64(fds + needed), Max: old.Max}
 
 	for free := 0; free <= needed; free++ {
 		setFDLimit(t, low)
