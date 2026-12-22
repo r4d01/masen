@@ -895,7 +895,8 @@ func wantKeptDraft(t *testing.T, f *editFixture, msg, want string) {
 const lockedProject = ": the project file is locked, probably by another masen --edit. Fix: finish that session; if it is stopped, resume it with fg"
 
 // startBlockedEdit starts an edit whose editor waits for the file "go" in the
-// directory of the record. It returns the file to create, and a function that
+// directory of the record. The editor gives up after 10 seconds, so that a
+// second editor that starts by mistake cannot block the test. It returns the file to create, and a function that
 // waits for the end of the edit and returns its exit code.
 func (f *editFixture) startBlockedEdit() (release string, wait func() int) {
 	f.t.Helper()
@@ -905,7 +906,8 @@ func (f *editFixture) startBlockedEdit() (release string, wait func() int) {
   - first.example
 ' > "$f"
 touch '` + started + `'
-while [ ! -e '` + release + `' ]; do sleep 0.02; done`))
+n=0
+while [ ! -e '` + release + `' ] && [ $n -lt 500 ]; do sleep 0.02; n=$((n+1)); done`))
 	errf, err := os.Create(filepath.Join(f.t.TempDir(), "err"))
 	if err != nil {
 		f.t.Fatal(err)
