@@ -733,7 +733,7 @@ func TestEntrypointMenuRefusalListsTenNames(t *testing.T) {
 	if got := e.main(); got != 125 {
 		t.Errorf("exit code %d", got)
 	}
-	want := "Entrypoints: run01, run02, run03, run04, run05, run06, run07, run08, run09, run10, and 14 more\nTo see all names, run masen --inspect\n"
+	want := "Entrypoints: run01, run02, run03, run04, run05, run06, run07, run08, run09, run10, and 14 more\nTo see all names, run masen --inspect or masen --edit\n"
 	if !strings.Contains(e.errb.String(), want) {
 		t.Errorf("stderr lacks %q:\n%s", want, e.errb.String())
 	}
@@ -1249,7 +1249,7 @@ func entrypointsFile(n int) string {
 }
 
 func TestTruncatedListHintShownOnce(t *testing.T) {
-	const hint = "To see all names, run masen --inspect"
+	const hint = "To see all names, run masen --inspect or masen --edit"
 	for _, tc := range []struct {
 		name string
 		n    int
@@ -1343,9 +1343,48 @@ func TestInspectHelpAndManualQuoteTheLines(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	for _, want := range []string{strings.TrimSuffix(previewLabel, "\n"), "To preview an entrypoint, run masen --inspect --entrypoint NAME"} {
+	for _, want := range []string{strings.TrimSuffix(previewLabel, "\n"), "To preview an entrypoint, run masen --inspect --entrypoint NAME", "To preview an entrypoint with the same options, add --entrypoint NAME to your command"} {
 		if !strings.Contains(string(page), want) {
 			t.Errorf("manual/usage.md does not quote %q", want)
+		}
+	}
+}
+
+// The preview hint keeps the options of the user: with --mount or --port it
+// tells to add --entrypoint to the same command.
+func TestInspectHintKeepsTemporaryGrants(t *testing.T) {
+	spaced := filepath.Join(t.TempDir(), "a dir")
+	if err := os.Mkdir(spaced, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	const (
+		plain   = "To preview an entrypoint, run masen --inspect --entrypoint %s\n"
+		options = "To preview an entrypoint with the same options, add --entrypoint %s to your command\n"
+	)
+	for _, tc := range []struct {
+		name string
+		args []string
+		hint string
+	}{
+		{"no option", nil, plain},
+		{"mount", []string{"--mount", "..:ro"}, options},
+		{"mount with spaces", []string{"--mount", spaced + ":ro"}, options},
+		{"port", []string{"--port", "18123:3000"}, options},
+	} {
+		for _, names := range []struct{ yaml, name string }{
+			{"  - name: only\n    command: [echo, hi]\n", "only"},
+			{"  - name: one\n    command: [echo, hi]\n  - name: two\n    command: [echo, hi]\n", "NAME"},
+		} {
+			t.Run(tc.name+" "+names.name, func(t *testing.T) {
+				e := newEnv(t)
+				e.project(t, "entrypoints:\n"+names.yaml)
+				if c := e.main(append([]string{"--inspect"}, tc.args...)...); c != 0 {
+					t.Fatalf("exit = %d; stderr:\n%s", c, e.errb)
+				}
+				if want := fmt.Sprintf(tc.hint, names.name); !strings.Contains(e.errb.String(), want) {
+					t.Errorf("stderr lacks %q:\n%s", want, e.errb)
+				}
+			})
 		}
 	}
 }

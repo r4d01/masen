@@ -20,7 +20,7 @@ A review found hints and errors that send the user to the wrong next step. It al
 ## Tasks
 
 ### 01-preview-hints
-- **Status:** to do
+- **Status:** done
 - **Goal:** Keep the temporary grants in the preview hint, and give a second way to see all names.
 - **Touches:** internal/summary/, internal/hostrun/hostrun.go, internal/hostrun/hostrun_test.go, e2e/inspect_test.go, manual/usage.md, manual/entrypoints.md
 - **Depends on:** none
