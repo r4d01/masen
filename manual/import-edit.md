@@ -70,7 +70,7 @@ If the working directory has a control character, U+2028 or U+2029 in its path, 
 masen: --import does not work in /home/you/src/a\u{2028}b: its path contains a control character or a line separator; rename the directory
 ```
 
-A directory source is resolved as the operating system resolves it: each link is followed before the `..` that comes after it. So `--import ../left/link/..` imports the project of the directory that `link` points to, not the project of `left`.
+A directory source is resolved as the operating system resolves it: each link is followed before the `..` that comes after it. If `link` points to `right/sub`, `--import ../left/link/..` imports the project of `right`, not the project of `left`.
 
 A variable that is not known is not an import error. The text is saved as written, and the check after the save names the project file and the line (see [Variables](profiles.md#variables)).
 
