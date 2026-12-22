@@ -24,7 +24,7 @@ If the host terminal closes, some programs continue to run without a terminal.
 ## Tasks
 
 ### 01-ctrl-z-without-control
-- **Status:** to do
+- **Status:** done
 - **Goal:** After Ctrl-Z, the program continues at once if stdin is not the controlling terminal of masen.
 - **Touches:** `internal/term/relay.go`, `internal/hostrun/run.go`, `e2e/suspend_test.go`, `manual/exit-codes.md` (*Ctrl-Z, `fg` and `bg`*)
 - **Depends on:** none

@@ -137,10 +137,10 @@ forward:
 				sendSignal(l, s)
 			}
 		case <-l.Stopped():
-			if relay.Suspendable() {
+			if relay.Suspendable() && relay.IsControlling() {
 				suspend(relay, l, sigs, waited)
 			} else {
-				resumeProgram(l) // nobody can resume it: the terminal is not in raw mode
+				resumeProgram(l) // nobody can resume masen: no raw mode, or no job control on stdin
 			}
 		case <-waited:
 			break forward
