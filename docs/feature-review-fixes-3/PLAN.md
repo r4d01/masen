@@ -48,7 +48,7 @@ A third review found that a mount can give the program a different file from the
   - The manual tells that a search on `PATH` skips files without execute permission (127), and that an explicit path to such a file gives 126.
 
 ### 03-overlay-executables
-- **Status:** to do
+- **Status:** done
 - **Goal:** Keep an executable file executable when it is mounted alone with `overlay`.
 - **Touches:** internal/bwrap/ (bwrap.go, args_test.go), e2e/filesystem_test.go
 - **Depends on:** none
@@ -59,7 +59,7 @@ A third review found that a mount can give the program a different file from the
   - The mode and the contents of the host file do not change. The file cases of `TestFSMountModesFile` do not need directory overlay support.
 
 ### 04-import-and-test-port
-- **Status:** to do
+- **Status:** done
 - **Goal:** Refuse an import that would mix encodings, and remove the fixed port from a test.
 - **Touches:** internal/project/ (import.go, import_test.go), internal/hostrun/hostrun_test.go, e2e/import_test.go, manual/import-edit.md
 - **Depends on:** none

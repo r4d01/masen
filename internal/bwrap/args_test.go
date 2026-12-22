@@ -410,3 +410,44 @@ func TestOverlayFileIsBlocking(t *testing.T) {
 		t.Errorf("flags = %#x, errno %v", fl, errno)
 	}
 }
+
+func TestOverlayFilePerms(t *testing.T) {
+	dir := t.TempDir()
+	write := func(name string, mode os.FileMode) string {
+		p := filepath.Join(dir, name)
+		if err := os.WriteFile(p, []byte("x"), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.Chmod(p, mode); err != nil {
+			t.Fatal(err)
+		}
+		return p
+	}
+	exe, plain := write("exe", 0o755), write("plain", 0o644)
+	s := spec.Spec{Mounts: []spec.Mount{
+		{Dest: "/exe", Source: exe, Mode: spec.ModeOverlay},
+		{Dest: "/plain", Source: plain, Mode: spec.ModeOverlay},
+		{Dest: "/hide", Source: exe, Mode: spec.ModeHide},
+	}}
+	argv, _ := args(t, s)
+	if !has(argv, "--perms", "0700", "--bind-data", "4", "/exe") {
+		t.Errorf("no --perms 0700 before the executable file: %q", argv)
+	}
+	if has(argv, "--perms", "0700", "--bind-data", "5", "/plain") || !has(argv, "--bind-data", "5", "/plain") {
+		t.Errorf("wrong arguments for the plain file: %q", argv)
+	}
+	n := 0
+	for _, a := range argv {
+		if a == "--perms" {
+			n++
+		}
+	}
+	if n != 1 {
+		t.Errorf("--perms appears %d times, want 1: %q", n, argv)
+	}
+	for p, want := range map[string]os.FileMode{exe: 0o755, plain: 0o644} {
+		if st, _ := os.Stat(p); st.Mode().Perm() != want {
+			t.Errorf("host mode of %s = %v, want %v", p, st.Mode().Perm(), want)
+		}
+	}
+}

@@ -968,7 +968,7 @@ profiles:
   - name: build
     mounts:
       build: rw
-    ports: ["18081:3000"]
+    ports: ["%s:3000"]
 entrypoints:
   - name: web
     command: [echo, web]
@@ -988,7 +988,7 @@ func (e *env) profileProject(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	e.project(t, profileFile)
+	e.project(t, fmt.Sprintf(profileFile, freeTCPPort(t)))
 }
 
 // mountDests lists the mounts that a project file gave, as "/dir/origin".
