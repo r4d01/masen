@@ -228,7 +228,7 @@ func TestNoProjectRunsWithDefaults(t *testing.T) {
 	if code != 0 || !started {
 		t.Fatalf("exit = %d, started = %v; stderr:\n%s", code, started, stderr)
 	}
-	for _, want := range []string{"Project file: none for this directory, using the defaults; masen --import <file or URL> creates ", "extra"} {
+	for _, want := range []string{"Project file: none for this directory, using the defaults; masen --import SOURCE creates ", "extra"} {
 		if !strings.Contains(stderr, want) {
 			t.Errorf("stderr lacks %q:\n%s", want, stderr)
 		}

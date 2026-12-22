@@ -22,7 +22,7 @@ func editWith(cfg editConfig, env editEnv) int {
 		return failf(env.stderr, "%s", summary.Escape(err.Error()))
 	}
 	if !orig.Exists {
-		return failf(env.stderr, "no project file for %s; create one with masen --import <file or URL>", summary.Escape(cfg.Cwd))
+		return failf(env.stderr, "no project file for %s; create one with masen --import SOURCE", summary.Escape(cfg.Cwd))
 	}
 	s, stop := newSession(cfg, env, orig)
 	defer stop()

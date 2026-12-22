@@ -74,7 +74,7 @@ func TestPrintDefaults(t *testing.T) {
 	got := render(Info{ProjectPath: "/home/u/.config/masen/x.yaml", WorkDir: "/work", Spec: defaults()}, false)
 	want := Warning + `
 
-Project file: none for this directory, using the defaults; masen --import <file or URL> creates /home/u/.config/masen/x.yaml
+Project file: none for this directory, using the defaults; masen --import SOURCE creates /home/u/.config/masen/x.yaml
 Mounts:
   /home/u  empty writable in-memory home, discarded after the run
   /work  rw  working directory
