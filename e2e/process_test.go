@@ -434,7 +434,8 @@ func openIdlePipe(t *testing.T) *os.File {
 
 // startOnTerminal starts a command that leads a session whose controlling
 // terminal is the slave, with the slave as stdout and stderr. The slave is also
-// stdin if cmd.Stdin is nil. It returns the master side. A goroutine collects
+// stdin if cmd.Stdin is nil. A command with its own SysProcAttr keeps it, for
+// example a session without a controlling terminal. It returns the master side. A goroutine collects
 // the output of the terminal.
 func startOnTerminal(t *testing.T, cmd *exec.Cmd) (master *os.File, out *procBuf, done chan error) {
 	t.Helper()
@@ -450,7 +451,9 @@ func startOnTerminal(t *testing.T, cmd *exec.Cmd) (master *os.File, out *procBuf
 	if cmd.Stdin == nil {
 		cmd.Stdin = slave
 	}
-	cmd.SysProcAttr = &syscall.SysProcAttr{Setsid: true, Setctty: true, Ctty: 1}
+	if cmd.SysProcAttr == nil {
+		cmd.SysProcAttr = &syscall.SysProcAttr{Setsid: true, Setctty: true, Ctty: 1}
+	}
 	if err := cmd.Start(); err != nil {
 		slave.Close()
 		t.Fatalf("starting %v: %v", cmd.Args, err)
