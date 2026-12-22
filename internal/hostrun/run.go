@@ -86,7 +86,7 @@ func runWith(cfg runConfig, env runEnv) int {
 	// the terminal is still raw. Subscribe also before bwrap starts, so that a
 	// signal cannot kill masen between the start and the forwarding.
 	sigs := make(chan os.Signal, 8)
-	env.notify(sigs, syscall.SIGINT, syscall.SIGTERM, syscall.SIGHUP, syscall.SIGQUIT)
+	env.notify(sigs, syscall.SIGINT, syscall.SIGTERM, syscall.SIGHUP, syscall.SIGQUIT, syscall.SIGCONT)
 	defer env.stopNotify(sigs)
 
 	relay, err := term.Start(env.stdin, env.stdout, env.stderr)
@@ -132,8 +132,14 @@ forward:
 	for {
 		select {
 		case s := <-sigs:
-			if sig, ok := s.(syscall.Signal); ok {
-				_ = l.SendSignal(sig)
+			if s != syscall.SIGCONT { // SIGCONT is for suspend only
+				sendSignal(l, s)
+			}
+		case <-l.Stopped():
+			if relay.Suspendable() {
+				suspend(relay, l, sigs, waited)
+			} else {
+				resumeProgram(l) // nobody can resume it: the terminal is not in raw mode
 			}
 		case <-waited:
 			break forward

@@ -399,3 +399,66 @@ func readExactly(t *testing.T, f *os.File, want string) {
 		t.Fatalf("got %q, want %q", got, want)
 	}
 }
+
+func TestRelaySuspendAndResume(t *testing.T) {
+	hm, hs := fakeHost(t)
+	before := termios(t, hs)
+	r, err := Start(hs, hs, hs)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer r.Stop()
+	if !r.Suspendable() {
+		t.Fatal("a relay with raw mode must be suspendable")
+	}
+
+	r.Suspend()
+	if r.Suspendable() {
+		t.Error("a suspended relay must not be suspendable")
+	}
+	if got := termios(t, hs); got != before {
+		t.Fatalf("termios not restored by Suspend:\nbefore %+v\nafter  %+v", before, got)
+	}
+	r.Suspend() // does nothing the second time
+
+	// The shell can change the modes while masen is stopped.
+	changed := before
+	changed.Lflag &^= unix.ECHO
+	if err := unix.IoctlSetTermios(int(hs.Fd()), unix.TCSETS, &changed); err != nil {
+		t.Fatal(err)
+	}
+	if err := r.Resume(); err != nil {
+		t.Fatal(err)
+	}
+	if got := termios(t, hs); got.Lflag&(unix.ICANON|unix.ECHO) != 0 {
+		t.Fatalf("host terminal not in raw mode after Resume: lflag %#x", got.Lflag)
+	}
+	if _, err := hm.Write([]byte("typed\n")); err != nil {
+		t.Fatal(err)
+	}
+	readUntil(t, r.Stdin(), "typed")
+
+	r.Stop()
+	if got := termios(t, hs); got != changed {
+		t.Fatalf("Stop must restore the state that Resume saved:\nwant %+v\ngot  %+v", changed, got)
+	}
+}
+
+func TestRelayInputDuringSuspendWaitsForResume(t *testing.T) {
+	hm, hs := fakeHost(t)
+	r, err := Start(hs, hs, hs)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer r.Stop()
+	r.Suspend()
+	if _, err := hm.Write([]byte("late\n")); err != nil {
+		t.Fatal(err)
+	}
+	if err := r.Resume(); err != nil {
+		t.Fatal(err)
+	}
+	// The relay does not copy input while it is suspended. The text stays in
+	// the host terminal and reaches the program after Resume.
+	readUntil(t, r.Stdin(), "late")
+}
