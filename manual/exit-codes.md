@@ -7,7 +7,7 @@
 | the program's own | The program ran and exited. |
 | 128+N | The program was killed by signal N. |
 | 126 | The program was found but cannot be started. For example, it has no execute permission, it is a directory, or it is a script whose interpreter is missing. |
-| 127 | The program was not found on the sandbox's `PATH`. |
+| 127 | The program was not found on the sandbox's `PATH`. The search skips a file without execute permission, so such a file gives 127. An explicit path to that file, for example `./tool`, gives 126. |
 | 125 | masen's own error: usage error, no entrypoint chosen, bad or unsafe project file, missing path, refused mount, unsafe working directory, replaceable executable, missing `bwrap`, or the sandbox could not be set up (bubblewrap's error output is shown). Also every `--edit` and `--import` failure, including a refusal and a save that fails a check. |
 
 `masen --help` prints the examples and the usage to stdout and exits 0.
@@ -29,7 +29,7 @@ In a run, `SIGINT`, `SIGTERM`, `SIGHUP` and `SIGQUIT` sent to masen are forwarde
 The terminal on stdin decides what the program gets.
 
 - **Stdin is a terminal:** masen allocates a new pseudo-terminal and gives the program its slave side as its controlling terminal. The program runs as its foreground process group. So `/dev/tty`, password prompts and job control work. Window size changes are copied, and the program gets the signal `SIGWINCH`. When the program exits, masen waits briefly, discards pending input (answers to escape-sequence queries and anything typed ahead, so none reaches your shell) and restores the terminal.
-- **Stdin is a pipe, a file or `/dev/null`:** the program gets no controlling terminal. An open of `/dev/tty` fails at once, so a prompt cannot wait for a secret. A stdout or stderr that is a terminal stays a terminal, and masen copies its size. The host terminal stays in its normal mode, so Ctrl-C ends the whole pipeline as usual.
+- **Stdin is a pipe, a file or `/dev/null`:** the program gets no controlling terminal. An open of `/dev/tty` fails at once, so a prompt cannot wait for a secret. A stdout or stderr that is a terminal stays a terminal, and masen copies its size. The host terminal stays in its normal mode, so Ctrl-C ends the whole pipeline as usual. masen does not discard the pending input of the terminal, because it did not read it. The next reader gets that input, also late replies of the terminal. So masen can also finish as a background job.
 
 The host terminal never enters the sandbox, so `TIOCSTI` input injection reaches only the sandbox's own terminal.
 

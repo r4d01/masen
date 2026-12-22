@@ -327,3 +327,44 @@ func fdIdentity(t *testing.T, fd int) fileID {
 	}
 	return fileID{uint64(st.Dev), uint64(st.Ino)}
 }
+
+// An output-only relay does not own the input of the host terminal, so Stop
+// leaves a queued line for the next reader.
+func TestRelayOutputOnlyStopKeepsQueuedInput(t *testing.T) {
+	hm, hs := fakeHost(t)
+	null, err := os.Open(os.DevNull)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer null.Close()
+	r, err := Start(null, hs, hs)
+	if err != nil {
+		t.Fatal(err)
+	}
+	const line = "queued line\n"
+	if _, err := hm.Write([]byte(line)); err != nil {
+		t.Fatal(err)
+	}
+	deadline := time.Now().Add(3 * time.Second)
+	for {
+		n, err := unix.IoctlGetInt(int(hs.Fd()), unix.TIOCINQ)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if n == len(line) {
+			break
+		}
+		if time.Now().After(deadline) {
+			t.Fatalf("%d bytes queued before Stop, want %d", n, len(line))
+		}
+		time.Sleep(5 * time.Millisecond)
+	}
+	r.Stop()
+	n, err := unix.IoctlGetInt(int(hs.Fd()), unix.TIOCINQ)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if n != len(line) {
+		t.Fatalf("%d bytes of host input left after Stop, want %d", n, len(line))
+	}
+}
