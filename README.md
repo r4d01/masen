@@ -12,7 +12,7 @@ The working directory is read-write, `.git` included. The program can read, chan
 
 ## What works today
 
-- Run any program in the sandbox with a terminal, signals and its exit code.
+- Run any program in the sandbox. masen forwards signals and returns the program's exit code. For interactive prompts, keep stdin connected to a terminal.
 - Entrypoints: named commands in the project file, run by name, directly or from a menu.
 - Mounts (`hide`, `ro`, `overlay`, `rw`, `dev`) from the project file or `--mount`.
 - Profiles: named sets of mounts, env names, allowed hosts and ports. Each entrypoint gets only the top level and the profiles in its `use` list.
