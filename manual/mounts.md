@@ -105,7 +105,7 @@ A component that is not a directory is also an error. A trailing slash, `/.` or 
 masen: mount "../left/notes/": /home/you/left/notes is not a directory
 ```
 
-A missing component before `..` gives the message of a missing path (see above). If two entries have the same clean path and the same mode, masen checks the spelling of each entry. The error names the entry that is wrong.
+A `.` or `..` after a directory that you cannot search is refused too, as the system refuses it. The directory needs the search permission (the `x` mode). A trailing slash and a path without `.` or `..` need no such permission. A missing component before `..` gives the message of a missing path (see above). If two entries have the same clean path and the same mode, masen checks the spelling of each entry. The error names the entry that is wrong.
 
 ## Same path twice
 
