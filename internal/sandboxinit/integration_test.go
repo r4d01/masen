@@ -557,11 +557,8 @@ kill -STOP 0
 touch `+gate+`
 wait
 exit 42`)
-	for i := 1; i <= 2; i++ {
-		p.waitStop()
-		if got := p.l.Stops(); got != i {
-			t.Fatalf("Stops = %d, want %d", got, i)
-		}
+	for i := 0; i < 2; i++ {
+		p.waitStop() // a second report cannot come before the resume
 		if err := p.l.SendSignal(unix.SIGCONT); err != nil {
 			t.Fatal(err)
 		}
@@ -598,7 +595,9 @@ func TestNoStopReportWithoutTerminal(t *testing.T) {
 	case <-time.After(5 * time.Second):
 		t.Fatal("channel did not close")
 	}
-	if got := p.l.Stops(); got != 0 {
-		t.Fatalf("Stops = %d, want 0", got)
+	select {
+	case <-p.l.Stopped():
+		t.Fatal("init sent a stop report without a terminal")
+	default:
 	}
 }

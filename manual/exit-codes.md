@@ -35,6 +35,18 @@ The host terminal never enters the sandbox, so `TIOCSTI` input injection reaches
 
 With piped stdin, prompts and other text through `/dev/tty` do not work. There is also no key input, no job control and no `SIGWINCH` signal. A program can still write a prompt to stderr and read the answer from stdin, but the answer is then the piped data. To keep these functions, put the data in a file and keep terminal stdin. Do not use `masen PROGRAM < data.txt`, because stdin is then a file. Use `masen sh -c 'PROGRAM < data.txt'` instead.
 
+## Ctrl-Z, `fg` and `bg`
+
+If stdin is a terminal, Ctrl-Z works as without masen.
+
+- **Ctrl-Z:** the program stops. masen restores the terminal modes, discards the pending input and stops itself. The shell shows the prompt.
+- **`fg`:** masen sets raw mode again, copies the window size and resumes the program and its child processes. The program keeps its own terminal modes.
+- **`bg`:** masen needs the terminal, so it stops again. The program stays stopped until `fg`.
+- **`kill %1`:** the signal ends the stopped run. masen forwards the signal and resumes the program at once, so no process of the run stays. If the program survives the signal, masen waits for the foreground and then sets raw mode again.
+- **No shell can resume masen:** this is the case if masen leads an orphaned process group. masen waits briefly and then resumes the program.
+
+The proxy and the exposed ports do not answer while masen is stopped. If stdin is not a terminal, masen does no job control for the program.
+
 ## Reserved names
 
 `__init` and `__connect` are masen's internal roles inside the sandbox, so a program literally named `__init` or `__connect` cannot be started directly.

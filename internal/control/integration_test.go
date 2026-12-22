@@ -466,14 +466,11 @@ func TestHostRefusesInbound(t *testing.T) {
 
 func TestStoppedReports(t *testing.T) {
 	r := newRig(t)
-	for i := 1; i <= 3; i++ {
+	for i := 0; i < 3; i++ {
 		if err := r.s.SendStopped(); err != nil {
 			t.Fatal(err)
 		}
 		waitClosed(t, r.l.Stopped(), "stopped")
-		if r.l.Stops() != i {
-			t.Fatalf("Stops = %d, want %d", r.l.Stops(), i)
-		}
 	}
 }
 
@@ -484,10 +481,14 @@ func TestStoppedReportsMergeInChannel(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	// A malformed packet ends the channel after the host read the five reports.
+	// The reports must not block the read loop. A malformed packet after them
+	// ends the channel, so the loop read all five, and one token is waiting.
 	r.sendRaw(t, []byte{99})
 	waitClosed(t, r.l.Done(), "done")
-	if r.l.Stops() != 5 {
-		t.Fatalf("Stops = %d, want 5", r.l.Stops())
+	waitClosed(t, r.l.Stopped(), "stopped")
+	select {
+	case <-r.l.Stopped():
+		t.Fatal("five reports must merge into one token")
+	default:
 	}
 }

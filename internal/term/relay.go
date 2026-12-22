@@ -36,8 +36,9 @@ type Relay struct {
 	out    *os.File // terminal that receives the output
 	in     *os.File // host stdin if it is a terminal, otherwise nil
 
-	state       *xterm.State
-	restoreOnce sync.Once
+	mu    sync.Mutex   // guards state and raw
+	state *xterm.State // the terminal state to restore; nil before raw mode
+	raw   bool         // the host terminal is in raw mode and the input copier runs
 
 	wake            *wakePipe // stops the input copier; nil if there is no terminal input
 	winch           chan os.Signal
@@ -103,7 +104,7 @@ func Start(stdin, stdout, stderr *os.File) (*Relay, error) {
 			r.closePTY()
 			return nil, err
 		}
-		r.state = st
+		r.state, r.raw = st, true
 	}
 	if inTTY {
 		r.stdin = slave
@@ -223,6 +224,78 @@ func (r *Relay) copyIn() {
 	}
 }
 
+// Suspendable reports whether Suspend can act: the host terminal is in raw
+// mode and the relay copies its input.
+func (r *Relay) Suspendable() bool {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	return r.raw
+}
+
+// Foreground reports whether the process group of masen is the foreground
+// group of the terminal on stdin.
+func (r *Relay) Foreground() bool {
+	if r.in == nil {
+		return false
+	}
+	pgrp, err := unix.IoctlGetInt(int(r.in.Fd()), unix.TIOCGPGRP)
+	return err == nil && pgrp == unix.Getpgrp()
+}
+
+// Suspend stops the copy of the input, discards the pending host input and puts
+// the host terminal back in the state that it had before raw mode. The output
+// keeps its copy. Call it only if Suspendable is true, from the foreground
+// process group. After a Suspend, call Resume or Stop.
+func (r *Relay) Suspend() {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	if !r.raw {
+		return
+	}
+	r.stopInput()
+	_ = unix.IoctlSetInt(int(r.in.Fd()), unix.TCFLSH, unix.TCIFLUSH)
+	_ = xterm.Restore(int(r.in.Fd()), r.state)
+	r.raw = false
+}
+
+// Resume saves the state of the host terminal again, sets raw mode, copies the
+// window size and starts the copy of the input. Call it after Suspend, from
+// the foreground process group: from a background group the call stops the
+// process.
+func (r *Relay) Resume() error {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	if r.raw || r.in == nil {
+		return nil
+	}
+	st, err := xterm.MakeRaw(int(r.in.Fd()))
+	if err != nil {
+		return err
+	}
+	r.state, r.raw = st, true
+	_ = copyWinsize(r.host, r.master)
+	r.startInput()
+	return nil
+}
+
+// stopInput ends the input copier and waits for it. A pending write to the
+// master gets a deadline in the past: the program can have stopped reading, and
+// the copier must not block. The input that it did not deliver is dropped.
+func (r *Relay) stopInput() {
+	r.wake.Wake()
+	_ = r.master.SetWriteDeadline(time.Now())
+	<-r.inDone
+}
+
+// startInput starts a new input copier, after stopInput.
+func (r *Relay) startInput() {
+	var b [1]byte
+	_, _ = unix.Read(r.wake.Fd(), b[:]) // empty the wake pipe; it is non-blocking
+	_ = r.master.SetWriteDeadline(time.Time{})
+	r.inDone = make(chan struct{})
+	go r.copyIn()
+}
+
 // Stop ends the relay and restores the terminal. It stops the copy and waits
 // for the output to drain, for a maximum of 100 ms. With terminal input, it
 // then waits until 100 ms have passed, discards the pending host input and
@@ -241,16 +314,11 @@ func (r *Relay) stop() {
 	start := time.Now()
 	// Stop host input first, without a close of the host stdin.
 	if r.inDone != nil {
-		r.wake.Wake()
-		// Stop never waits for a blocked write. If the program stopped reading,
-		// the input copier can be blocked in a write to the master. The master
-		// is non-blocking and in the poller of Go, so a deadline in the past
-		// wakes a pending Write immediately. Undelivered input is dropped, as
-		// the flush below drops it too. The waits that follow are bounded:
-		// inDone by this deadline (the poll of the copier wakes on the wake
-		// pipe) and outDone by the read deadline below.
-		_ = r.master.SetWriteDeadline(time.Now())
-		<-r.inDone
+		// Stop never waits for a blocked write. The waits that follow are
+		// bounded: inDone by the write deadline (the poll of the copier wakes
+		// on the wake pipe) and outDone by the read deadline below. The flush
+		// below drops undelivered input too.
+		r.stopInput()
 	}
 	// Output that the program already wrote is still copied: when we close our
 	// slave, the master reports EIO after the buffer is empty. The deadline
@@ -262,7 +330,7 @@ func (r *Relay) stop() {
 	// that calls TCFLSH on a terminal that it does not own gets SIGTTOU and
 	// stops. Without terminal input the relay left the host input alone, so
 	// it does not wait for late replies either.
-	if r.in != nil {
+	if r.Suspendable() {
 		if d := settleTime - time.Since(start); d > 0 {
 			time.Sleep(d)
 		}
@@ -280,11 +348,12 @@ func (r *Relay) stop() {
 // is idempotent and safe to call from any goroutine, also from a signal handler
 // and a deferred recover.
 func (r *Relay) Restore() {
-	r.restoreOnce.Do(func() {
-		if r.state != nil {
-			_ = xterm.Restore(int(r.in.Fd()), r.state)
-		}
-	})
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	if r.raw {
+		r.raw = false
+		_ = xterm.Restore(int(r.in.Fd()), r.state)
+	}
 }
 
 func (r *Relay) closePTY() {
