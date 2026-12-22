@@ -29,7 +29,7 @@ A fourth review found six small problems. The entrypoint menu fails on a termina
   - Heights 4 and 5 give the same results as before. The comments give the rule for an unknown width and an unknown height.
 
 ### 02-output-only-relay
-- **Status:** to do
+- **Status:** done
 - **Goal:** Remove the extra wait and the extra carriage return if stdin is not a terminal.
 - **Touches:** internal/term/ (relay.go, term_integration_test.go)
 - **Depends on:** none
