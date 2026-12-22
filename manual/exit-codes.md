@@ -6,7 +6,7 @@
 |---|---|
 | the program's own | The program ran and exited. |
 | 128+N | The program was killed by signal N. |
-| 126 | The program was found but cannot be executed. |
+| 126 | The program was found but cannot be started. For example, it has no execute permission, it is a directory, or it is a script whose interpreter is missing. |
 | 127 | The program was not found on the sandbox's `PATH`. |
 | 125 | masen's own error: usage error, no entrypoint chosen, bad or unsafe project file, missing path, refused mount, unsafe working directory, replaceable executable, missing `bwrap`, or the sandbox could not be set up (bubblewrap's error output is shown). Also every `--edit` and `--import` failure, including a refusal and a save that fails a check. |
 
