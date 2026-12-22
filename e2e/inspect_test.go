@@ -43,7 +43,7 @@ func TestInspectNoMarkerAndRefusals(t *testing.T) {
 	e := newEnv(t)
 	marker := filepath.Join(e.WorkDir, "marker")
 	e.writeProject(t, "entrypoints:\n  - name: only\n    command: [touch, "+marker+"]\n")
-	if r := run(t, e, "--inspect", "--mount", "..:ro"); r.Code != 0 || !strings.Contains(r.Stderr, "  only  top level only") || !strings.Contains(r.Stderr, "To preview an entrypoint, run masen --inspect --entrypoint only\n") {
+	if r := run(t, e, "--inspect", "--mount", "..:ro"); r.Code != 0 || !strings.Contains(r.Stderr, "  only  top level only") || !strings.Contains(r.Stderr, "To preview an entrypoint with the same options, add --entrypoint only to your command\n") {
 		t.Fatalf("exit %d\nstderr: %s", r.Code, r.Stderr)
 	}
 	if _, err := os.Stat(marker); err == nil {

@@ -67,7 +67,7 @@ Masen never shows a cut name, because two cut names can look the same. When a co
 ```
 masen: the entrypoint menu does not fit the terminal; use --entrypoint NAME or give a program
 Entrypoints: run01, run02, run03, run04, run05, run06, run07, run08, run09, run10, and 14 more
-To see all names, run masen --inspect
+To see all names, run masen --inspect or masen --edit
 ```
 
 Run one of the names with `masen --entrypoint NAME`, or make the terminal larger.
