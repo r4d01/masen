@@ -23,7 +23,7 @@ A third review found that a mount can give the program a different file from the
 ## Tasks
 
 ### 01-mount-paths
-- **Status:** to do
+- **Status:** done
 - **Goal:** Mount the file that the user named, or refuse the path.
 - **Touches:** internal/spec/ (paths.go, symlink.go, build.go, tests), e2e/mount_paths_test.go (new), manual/mounts.md
 - **Depends on:** none
