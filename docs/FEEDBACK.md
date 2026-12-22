@@ -96,7 +96,7 @@ Add the rule to [Format](../manual/profiles.md#format) and [Unreleased](../CHANG
 
 ## 3. Keep the profile name when a mount has the wrong type
 
-**Action taken:** done as suggested. The errors about planted links and unsupported file types come from other functions, and they still do not name the profile.
+**Action taken:** done as suggested. A later change on the branch `feature/profile-in-mount-errors` also names the profile in the errors about planted links and unsupported file types.
 
 **Low priority.** The previous fix covers missing paths. With `mounts: {"~/cache/": ro}` in profile `tools`, I created a regular file at `~/cache`. The error lost the profile name. Removing the file brought the name back.
 

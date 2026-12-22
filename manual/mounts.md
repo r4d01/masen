@@ -113,7 +113,7 @@ A component that is not a directory is also an error. A trailing slash, `/.` or 
 masen: mount "../left/notes/": /home/you/left/notes is not a directory
 ```
 
-In a profile, the message starts with the name of the profile:
+If the mount is in a profile, each error about its path, a symlink or the file type starts with the name of the profile:
 
 ```
 masen: profile tools: mount "~/cache/": /home/you/cache is not a directory

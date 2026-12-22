@@ -825,8 +825,10 @@ func TestMissingPathMessagesAreQuoted(t *testing.T) {
 
 func TestProfileNamedInPathErrors(t *testing.T) {
 	f := pathFixture(t)
-	build := func(path string) error {
-		src := Source{Origin: ProfileOrigin("tools"), Mounts: []MountEntry{me(path, ModeRO)}}
+	f.dirs("/home/u/proj", "/home/u/private")
+	f.link("/home/u/proj/planted", "/home/u/private")
+	build := func(path string, mode Mode) error {
+		src := Source{Origin: ProfileOrigin("tools"), Mounts: []MountEntry{me(path, mode)}}
 		p, err := PrepareSources([]Source{src}, "/home/u", "/home/u/proj")
 		if err != nil {
 			t.Fatal(err)
@@ -836,15 +838,25 @@ func TestProfileNamedInPathErrors(t *testing.T) {
 		_, err = Build(in)
 		return err
 	}
-	err := build("~/left/notes/")
+	err := build("~/left/notes/", ModeRO)
 	want := `profile tools: mount "~/left/notes/": /home/u/left/notes is not a directory`
 	if err == nil || err.Error() != want {
 		t.Errorf("file with slash: %v", err)
 	}
-	err = build("~/left/link/../notes")
+	err = build("~/left/link/../notes", ModeRO)
 	want = `profile tools: mount "~/left/link/../notes" changes target after cleaning. Use the direct path`
 	if err == nil || err.Error() != want {
 		t.Errorf("changed target: %v", err)
+	}
+	err = build("planted", ModeRO)
+	want = `profile tools: mount "planted": /home/u/proj/planted is a symlink to /home/u/private inside the writable directory /home/u/proj; remove the symlink or mount the target path directly`
+	if err == nil || err.Error() != want {
+		t.Errorf("symlink in a writable directory: %v", err)
+	}
+	err = build("~/left/notes", ModeDev)
+	want = `profile tools: mount "~/left/notes": dev needs a device node, and this is a regular file; use ro, rw, overlay or hide`
+	if err == nil || err.Error() != want {
+		t.Errorf("wrong file type: %v", err)
 	}
 	page, rerr := os.ReadFile("../../manual/mounts.md")
 	if rerr != nil {

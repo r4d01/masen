@@ -76,10 +76,7 @@ func Build(in Input) (Spec, error) {
 		for j, sp := range e.Spellings {
 			s, info, links, err := resolveSpelling(f, e, sp)
 			if err != nil {
-				if sp.Origin.kind == kindProfile {
-					err = fmt.Errorf("profile %s: %w", sp.Origin.profile, err)
-				}
-				return Spec{}, err
+				return Spec{}, nameProfile(sp.Origin, err)
 			}
 			if j == 0 {
 				src, fi = s, info
@@ -100,7 +97,7 @@ func Build(in Input) (Spec, error) {
 	for _, r := range resolved {
 		for _, c := range r.checks {
 			if err := checkLinks(fmt.Sprintf("mount %q", c.spelling.Path), r.entry.Dest, c.links, roots); err != nil {
-				return Spec{}, err
+				return Spec{}, nameProfile(c.spelling.Origin, err)
 			}
 		}
 	}
@@ -109,7 +106,7 @@ func Build(in Input) (Spec, error) {
 	for _, r := range resolved {
 		dev, block, err := checkType(r.entry, r.info)
 		if err != nil {
-			return Spec{}, err
+			return Spec{}, nameProfile(r.entry.Origin, err)
 		}
 		r.mount.Device, r.mount.Block = dev, block
 		mounts = append(mounts, r.mount)
@@ -282,6 +279,15 @@ func selfBinds(mounts []Mount) []Mount {
 		}
 	}
 	return out
+}
+
+// nameProfile adds the name of the profile to the error of a mount, if the mount
+// comes from a profile.
+func nameProfile(o Origin, err error) error {
+	if o.kind != kindProfile {
+		return err
+	}
+	return fmt.Errorf("%s: %w", o, err)
 }
 
 // missingError is the error for a mount whose source is missing. The text
