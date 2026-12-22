@@ -119,6 +119,14 @@ If the mount is in a profile, each error about its path, a symlink or the file t
 masen: profile tools: mount "~/cache/": /home/you/cache is not a directory
 ```
 
+The error for an `overlay` file that masen cannot open also names the profile. It uses the path of the mount, not the quoted spelling:
+
+```
+masen: profile tools: mount /home/you/notes: open /home/you/notes: permission denied
+```
+
+A mount in the top level or in `--mount` gives the same message without the profile name.
+
 A `.` or `..` after a directory that you cannot search is refused too, as the system refuses it. The directory needs the search permission (the `x` mode). A path that ends at the directory, also with a trailing slash, does not need this permission. A missing component before `..` gives the message of a missing path (see above). If two entries have the same clean path and the same mode, masen checks the spelling of each entry. The error names the entry that is wrong.
 
 ## Same path twice

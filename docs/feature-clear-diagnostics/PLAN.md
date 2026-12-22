@@ -34,7 +34,7 @@ After this feature, the user can trust each of these messages and find the cause
 Each task also passes the lint, unit, integration and end-to-end commands.
 
 ### 01-overlay-profile-name
-- **Status:** to do
+- **Status:** done
 - **Goal:** The error for an `overlay` file that masen cannot open names the profile.
 - **Touches:** internal/spec/build.go, internal/bwrap/, e2e/profiles_test.go, manual/mounts.md
 - **Depends on:** none

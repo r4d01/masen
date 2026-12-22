@@ -76,7 +76,7 @@ func Build(in Input) (Spec, error) {
 		for j, sp := range e.Spellings {
 			s, info, links, err := resolveSpelling(f, e, sp)
 			if err != nil {
-				return Spec{}, nameProfile(sp.Origin, err)
+				return Spec{}, NameProfile(sp.Origin, err)
 			}
 			if j == 0 {
 				src, fi = s, info
@@ -97,7 +97,7 @@ func Build(in Input) (Spec, error) {
 	for _, r := range resolved {
 		for _, c := range r.checks {
 			if err := checkLinks(fmt.Sprintf("mount %q", c.spelling.Path), r.entry.Dest, c.links, roots); err != nil {
-				return Spec{}, nameProfile(c.spelling.Origin, err)
+				return Spec{}, NameProfile(c.spelling.Origin, err)
 			}
 		}
 	}
@@ -106,7 +106,7 @@ func Build(in Input) (Spec, error) {
 	for _, r := range resolved {
 		dev, block, err := checkType(r.entry, r.info)
 		if err != nil {
-			return Spec{}, nameProfile(r.entry.Origin, err)
+			return Spec{}, NameProfile(r.entry.Origin, err)
 		}
 		r.mount.Device, r.mount.Block = dev, block
 		mounts = append(mounts, r.mount)
@@ -281,9 +281,9 @@ func selfBinds(mounts []Mount) []Mount {
 	return out
 }
 
-// nameProfile adds the name of the profile to the error of a mount, if the mount
-// comes from a profile.
-func nameProfile(o Origin, err error) error {
+// NameProfile adds the name of the profile to the error of a mount, if the mount
+// comes from a profile. It is the only function that adds this prefix.
+func NameProfile(o Origin, err error) error {
 	if o.kind != kindProfile {
 		return err
 	}

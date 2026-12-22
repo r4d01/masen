@@ -104,3 +104,25 @@ func TestMissingMountNamesSecondProfile(t *testing.T) {
 		}
 	}
 }
+
+func TestUnreadableOverlayFileNamesProfile(t *testing.T) {
+	if os.Getuid() == 0 {
+		t.Skip("root can read a file with mode 000")
+	}
+	e := newEnv(t)
+	notes := filepath.Join(e.Home, "notes")
+	if err := os.WriteFile(notes, []byte("x"), 0o000); err != nil {
+		t.Fatal(err)
+	}
+	e.writeProject(t, "profiles:\n  - name: tools\n    mounts:\n      "+notes+": overlay\nentrypoints:\n  - name: t\n    command: ['true']\n    use: [tools]\n")
+	want := "masen: profile tools: mount " + notes + ": open " + notes + ": permission denied\n"
+	r := run(t, e, "--entrypoint", "t")
+	if r.Code != 125 || r.Stderr != want {
+		t.Errorf("exit %d\nstderr: %q\nwant:   %q", r.Code, r.Stderr, want)
+	}
+	r = run(t, e, "--mount", notes+":overlay", "true")
+	want = "masen: mount " + notes + ": open " + notes + ": permission denied\n"
+	if r.Code != 125 || r.Stderr != want {
+		t.Errorf("--mount: exit %d\nstderr: %q\nwant:   %q", r.Code, r.Stderr, want)
+	}
+}

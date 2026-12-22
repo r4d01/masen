@@ -1,7 +1,9 @@
 package bwrap
 
 import (
+	"errors"
 	"io"
+	"io/fs"
 	"os"
 	"path/filepath"
 	"reflect"
@@ -449,5 +451,52 @@ func TestOverlayFilePerms(t *testing.T) {
 		if st, _ := os.Stat(p); st.Mode().Perm() != want {
 			t.Errorf("host mode of %s = %v, want %v", p, st.Mode().Perm(), want)
 		}
+	}
+}
+
+func TestMountErrorNamesProfile(t *testing.T) {
+	if os.Getuid() == 0 {
+		t.Skip("root can read a file with mode 000")
+	}
+	src := filepath.Join(t.TempDir(), "notes")
+	if err := os.WriteFile(src, []byte("x"), 0o000); err != nil {
+		t.Fatal(err)
+	}
+	tests := []struct {
+		name   string
+		origin spec.Origin
+		prefix string
+	}{
+		{"profile", spec.ProfileOrigin("tools"), "profile tools: "},
+		{"top level", spec.OriginProject, ""},
+		{"command line", spec.OriginCLI, ""},
+	}
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			m := spec.Mount{Dest: "/home/you/notes", Source: src, Mode: spec.ModeOverlay, Origin: tc.origin}
+			_, files, err := Args(spec.Spec{Mounts: []spec.Mount{m}}, "/w", []string{"x"})
+			if err == nil {
+				closeAll(files)
+				t.Fatal("Args succeeded")
+			}
+			want := tc.prefix + "mount /home/you/notes: open " + src + ": permission denied"
+			if err.Error() != want {
+				t.Errorf("error = %q, want %q", err, want)
+			}
+			if !errors.Is(err, fs.ErrPermission) {
+				t.Errorf("the cause is lost: %v", err)
+			}
+		})
+	}
+}
+
+func TestManualQuotesProfileMountError(t *testing.T) {
+	page, err := os.ReadFile("../../manual/mounts.md")
+	if err != nil {
+		t.Fatal(err)
+	}
+	quote := "masen: profile tools: mount /home/you/notes: open /home/you/notes: permission denied"
+	if !strings.Contains(string(page), quote) {
+		t.Errorf("manual/mounts.md does not quote %q", quote)
 	}
 }
