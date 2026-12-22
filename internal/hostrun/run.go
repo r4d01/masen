@@ -13,6 +13,8 @@ import (
 	"syscall"
 	"time"
 
+	xterm "golang.org/x/term"
+
 	"github.com/r4d01/masen/internal/control"
 	"github.com/r4d01/masen/internal/escape"
 	"github.com/r4d01/masen/internal/forward"
@@ -20,7 +22,6 @@ import (
 	"github.com/r4d01/masen/internal/spec"
 	"github.com/r4d01/masen/internal/summary"
 	"github.com/r4d01/masen/internal/term"
-	xterm "golang.org/x/term"
 )
 
 // doneWait is the time that run waits for the control channel to close after
@@ -186,7 +187,7 @@ forward:
 	summary.PrintRefusals(&msgs, toSummary(list, others, l.Refused(), dropped), cfg.Color)
 
 	state := cmd.ProcessState
-	code := 0
+	var code int
 	if started {
 		code = statusCode(state)
 	} else {

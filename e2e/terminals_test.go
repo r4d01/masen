@@ -206,13 +206,19 @@ type terminalRun struct {
 }
 
 // startTerminalRun starts masen with the script. The test reads the master of a
-// terminal only if its flag is set.
-func startTerminalRun(t *testing.T, e *testEnv, readOut, readErr bool, script string) *terminalRun {
+// terminal only if its flag is set. With oneTerminal, stdin, stdout and stderr
+// are the same terminal, and the test reads nothing.
+func startTerminalRun(t *testing.T, e *testEnv, oneTerminal, readOut, readErr bool, script string) *terminalRun {
 	t.Helper()
 	r := &terminalRun{t: t, e: e, done: make(chan error, 1)}
 	r.in, r.inS = openPTY(t)
-	r.out, r.outS = openPTY(t)
-	r.errT, r.errS = openPTY(t)
+	if oneTerminal {
+		r.out, r.outS, r.errT, r.errS = r.in, r.inS, r.in, r.inS
+		readOut, readErr = false, false
+	} else {
+		r.out, r.outS = openPTY(t)
+		r.errT, r.errS = openPTY(t)
+	}
 	t.Cleanup(func() {
 		for _, f := range []*os.File{r.in, r.out, r.errT, r.inS, r.outS, r.errS} {
 			f.Close()
@@ -313,23 +319,26 @@ func TestStopWithPausedTerminal(t *testing.T) {
 	for _, k := range pauseKinds {
 		for _, c := range []struct {
 			name               string
+			one                bool // stdin, stdout and stderr are one terminal
 			pauseOut, pauseErr bool
 			script             string
 		}{
-			{"remaining output", true, false, moreOutput},
-			{"refusals list", false, true, refusedCurl},
-			{"output and refusals list", true, true, refusedCurl + moreOutput},
+			{"remaining output", false, true, false, moreOutput},
+			{"refusals list", false, false, true, refusedCurl},
+			{"output and refusals list", false, true, true, refusedCurl + moreOutput},
+			{"one terminal/remaining output", true, true, false, moreOutput},
+			{"one terminal/output and refusals list", true, true, true, refusedCurl + moreOutput},
 		} {
 			t.Run(k.name+"/"+c.name, func(t *testing.T) {
 				e := newEnv(t)
 				netProject(t, e, "allowed.invalid")
 				// The test reads the master of every terminal that it does not pause.
-				r := startTerminalRun(t, e, !c.pauseOut, !c.pauseErr, readyAndGo+c.script+"exit 3")
+				r := startTerminalRun(t, e, c.one, !c.pauseOut, !c.pauseErr, readyAndGo+c.script+"exit 3")
 				r.waitReady()
 				if c.pauseOut {
 					k.pause(t, r.outS)
 				}
-				if c.pauseErr {
+				if c.pauseErr && !c.one {
 					k.pause(t, r.errS)
 				}
 				d := r.finish(3)
@@ -343,7 +352,7 @@ func TestStopWithPausedTerminal(t *testing.T) {
 // limit.
 func TestStopWithSlowTerminal(t *testing.T) {
 	e := newEnv(t)
-	r := startTerminalRun(t, e, false, true, readyAndGo+"head -c 40000 /dev/zero | tr '\\0' x; exit 4")
+	r := startTerminalRun(t, e, false, false, true, readyAndGo+"head -c 40000 /dev/zero | tr '\\0' x; exit 4")
 	r.waitReady()
 	got := make(chan int, 1)
 	go func() {
