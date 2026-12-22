@@ -4,6 +4,8 @@ package hostrun
 
 import (
 	"errors"
+	"net/http"
+	"net/http/httptest"
 	"os"
 	"path/filepath"
 	"strings"
@@ -272,7 +274,7 @@ func TestImportDirWithYAMLCharacters(t *testing.T) {
 
 func TestImportFromURL(t *testing.T) {
 	f := newImportFixture(t, "")
-	f.importSrc = "https://example.test/t.yaml.tmpl"
+	f.importSrc = "https://user:PASSWORD@example.test/t.yaml.tmpl?token=SECRET&raw=1#FRAG"
 	var asked []string
 	f.readSource = func(src string) ([]byte, error) {
 		asked = append(asked, src)
@@ -286,6 +288,32 @@ func TestImportFromURL(t *testing.T) {
 	}
 	if got, _ := f.projectText(); got != f.importedText() {
 		t.Errorf("project file = %q", got)
+	}
+}
+
+// The error of a failed download names the host and the path, and omits the
+// user information, the query and the fragment. The server still gets the query.
+func TestImportURLErrorOmitsSecrets(t *testing.T) {
+	var query string
+	srv := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		query = r.URL.RawQuery
+		http.NotFound(w, r)
+	}))
+	defer srv.Close()
+	f := newImportFixture(t, "")
+	f.readSource = source.Reader{Transport: srv.Client().Transport}.Read
+	f.importSrc = strings.Replace(srv.URL, "https://", "https://user:PASSWORD@", 1) + "/t.yaml.tmpl?token=SECRET&raw=1#FRAG"
+	f.use(f.editor(`:`))
+	code, msg := f.simple("")
+	wantCode(t, code, 125, msg)
+	wantIn(t, msg, "masen: cannot read "+srv.URL+"/t.yaml.tmpl: HTTP 404 Not Found; ")
+	for _, secret := range []string{"user", "PASSWORD", "SECRET", "FRAG", "raw"} {
+		if strings.Contains(msg, secret) {
+			t.Errorf("stderr has %q: %q", secret, msg)
+		}
+	}
+	if !strings.Contains(query, "raw=1") || !strings.Contains(query, "token=SECRET") {
+		t.Errorf("server query = %q", query)
 	}
 }
 
@@ -565,5 +593,16 @@ func TestImportSourceRefusals(t *testing.T) {
 			}
 			f.wantNoProject()
 		})
+	}
+}
+
+// manual/import-edit.md quotes the message for a redirect that is not a URL.
+func TestManualQuotesBadRedirect(t *testing.T) {
+	b, err := os.ReadFile("../../manual/import-edit.md")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(string(b), "`the server sent a redirect with an invalid URL`") {
+		t.Error("manual/import-edit.md does not quote the bad redirect message")
 	}
 }
