@@ -129,7 +129,7 @@ func TestUsageErrors(t *testing.T) {
 		{[]string{"--bogus", "x"}, "masen: unknown option --bogus. Try masen --help\n"},
 		{[]string{"--mount", ".:ro", "--bogus", "x"}, "masen: unknown option --bogus. Try masen --help\n"},
 		{[]string{"--mount", "bogus", "--bogus", "x"}, "masen: unknown option --bogus. Try masen --help\n"},
-		{[]string{}, "masen: no program or project file here. Try masen --mount .:ro ls, masen --import TEMPLATE, or masen --help\n"},
+		{[]string{}, "masen: no program or project file here. Try masen --mount .:ro ls, masen --import SOURCE, or masen --help\n"},
 		{[]string{"--mount", "", "x"}, "masen: --mount needs a path. Try masen --mount .:ro ls\n"},
 		{[]string{"--mount"}, "masen: --mount needs a path. Try masen --mount .:ro ls\n"},
 		{[]string{"--port", "", "x"}, "masen: --port needs a mapping such as --port 8080:3000. Try masen --help\n"},
@@ -160,7 +160,7 @@ func TestUsageMessagesAreInTheManual(t *testing.T) {
 	}
 	for _, want := range []string{
 		"masen: unknown option --bogus. Try masen --help",
-		"masen: no program or project file here. Try masen --mount .:ro ls, masen --import TEMPLATE, or masen --help",
+		"masen: no program or project file here. Try masen --mount .:ro ls, masen --import SOURCE, or masen --help",
 		"masen: --mount needs a path. Try masen --mount .:ro ls",
 		"masen: --port needs a mapping such as --port 8080:3000",
 		"masen: no program and no entrypoint in the project file. Try masen --edit to add entrypoints, or masen --help",
@@ -567,7 +567,7 @@ func TestEntrypointUnknown(t *testing.T) {
 
 func TestEntrypointNoProject(t *testing.T) {
 	e := newEnv(t)
-	e.wantErr(t, e.main("--entrypoint", "x"), "masen: --entrypoint x needs a project file, and there is none for this directory; create one with masen --import <file or URL>")
+	e.wantErr(t, e.main("--entrypoint", "x"), "masen: --entrypoint x needs a project file, and there is none for this directory; create one with masen --import SOURCE")
 }
 
 func TestEntrypointNoEntrypoints(t *testing.T) {
@@ -634,7 +634,7 @@ func TestEntrypointSingleRunsDirectly(t *testing.T) {
 
 func TestEntrypointNone(t *testing.T) {
 	e := newEnv(t)
-	e.wantErr(t, e.main(), "masen: no program or project file here. Try masen --mount .:ro ls, masen --import TEMPLATE, or masen --help\n")
+	e.wantErr(t, e.main(), "masen: no program or project file here. Try masen --mount .:ro ls, masen --import SOURCE, or masen --help\n")
 	e = newEnv(t)
 	e.project(t, "allow: [a.example]\n")
 	e.wantErr(t, e.main("--mount", "x"), "masen: no program and no entrypoint in the project file. Try masen --edit to add entrypoints, or masen --help\n")

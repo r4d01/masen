@@ -30,7 +30,7 @@ A review found hints and errors that send the user to the wrong next step. It al
   - The truncated list names both commands. The manual quotes both new lines, and tests check the quotes.
 
 ### 02-import-errors
-- **Status:** to do
+- **Status:** done
 - **Goal:** Report why masen cannot read an import source, and use `SOURCE` in each message.
 - **Touches:** internal/hostrun/ (import.go, edit.go, hostrun.go, flags.go and tests), internal/summary/, e2e/edit_test.go, e2e/noproject_test.go, manual/import-edit.md, manual/entrypoints.md, manual/usage.md
 - **Depends on:** 01-preview-hints

@@ -272,7 +272,7 @@ func chooseProgram(opts options, res project.Result, d deps) ([]string, string, 
 		}
 		switch {
 		case !res.Found:
-			return nil, "", failf(d.stderr, "--entrypoint %s needs a project file, and there is none for this directory; create one with masen --import <file or URL>", summary.Escape(opts.entrypoint))
+			return nil, "", failf(d.stderr, "--entrypoint %s needs a project file, and there is none for this directory; create one with masen --import SOURCE", summary.Escape(opts.entrypoint))
 		case len(eps) == 0:
 			return nil, "", failf(d.stderr, "--entrypoint %s: the project file has no entrypoints; add them with masen --edit", summary.Escape(opts.entrypoint))
 		}
