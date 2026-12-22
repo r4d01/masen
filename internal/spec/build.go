@@ -138,7 +138,7 @@ func Build(in Input) (Spec, error) {
 		return mounts[i].Dest < mounts[j].Dest
 	})
 
-	vars, unset := buildEnv(in.Env, in.Prepared.EnvKeys, home)
+	vars, unset := buildEnv(in.Env, in.Prepared.EnvKeys, home, cwd)
 	return Spec{Home: home, Mounts: mounts, Ports: ports, Env: vars, Unset: unset, Allow: in.Prepared.Allow}, nil
 }
 

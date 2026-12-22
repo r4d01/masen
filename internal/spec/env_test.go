@@ -19,7 +19,7 @@ func TestBuildEnv(t *testing.T) {
 		"TERM=xterm", "LANG=C", "LC_ALL=C", "LC_TIME=de", "PATH=/bin", "USER=u", "SHELL=/bin/sh",
 		"HOME=/home/u", "SECRET=x", "AWS_TOKEN=y", "HTTP_PROXY=evil", "MY_VAR=1", "MASEN=0",
 	}
-	vars, unset := buildEnv(host, envNames("MY_VAR", "NOT_SET", "NOT_SET", "TERM", "LC_MISSING"), "/home/u")
+	vars, unset := buildEnv(host, envNames("MY_VAR", "NOT_SET", "NOT_SET", "TERM", "LC_MISSING"), "/home/u", "/work")
 	m := envMap(vars)
 	for _, n := range []string{"SECRET", "AWS_TOKEN"} {
 		if _, ok := m[n]; ok {
@@ -28,7 +28,7 @@ func TestBuildEnv(t *testing.T) {
 	}
 	want := map[string]string{
 		"TERM": "xterm", "LANG": "C", "LC_ALL": "C", "LC_TIME": "de", "PATH": "/bin", "USER": "u",
-		"SHELL": "/bin/sh", "MY_VAR": "1", "HOME": "/home/u", "MASEN": "1",
+		"SHELL": "/bin/sh", "MY_VAR": "1", "HOME": "/home/u", "PWD": "/work", "MASEN": "1",
 		"HTTP_PROXY": "http://127.0.0.1:3128", "HTTPS_PROXY": "http://127.0.0.1:3128",
 		"http_proxy": "http://127.0.0.1:3128", "https_proxy": "http://127.0.0.1:3128",
 		"NO_PROXY": "localhost,127.0.0.1,::1", "no_proxy": "localhost,127.0.0.1,::1",
@@ -53,9 +53,9 @@ func TestBuildEnv(t *testing.T) {
 }
 
 func TestReservedAndInvalidEnvNames(t *testing.T) {
-	for _, n := range []string{"HOME", "MASEN", "HTTP_PROXY", "HTTPS_PROXY", "http_proxy", "https_proxy",
+	for _, n := range []string{"HOME", "PWD", "MASEN", "HTTP_PROXY", "HTTPS_PROXY", "http_proxy", "https_proxy",
 		"NO_PROXY", "no_proxy", "NODE_USE_ENV_PROXY"} {
-		err := checkReservedEnv(envNames(n), "/h")
+		err := checkReservedEnv(envNames(n), "/h", "/w")
 		if err == nil || !strings.Contains(err.Error(), "set by masen") {
 			t.Errorf("%s: err = %v", n, err)
 		}
@@ -68,17 +68,17 @@ func TestReservedAndInvalidEnvNames(t *testing.T) {
 }
 
 func TestEnvLastAssignmentWins(t *testing.T) {
-	vars, _ := buildEnv([]string{"TERM=a", "TERM=b"}, nil, "/h")
+	vars, _ := buildEnv([]string{"TERM=a", "TERM=b"}, nil, "/h", "/w")
 	if envMap(vars)["TERM"].Value != "b" {
 		t.Error("expected last value")
 	}
 }
 
 func TestCheckReservedEnv(t *testing.T) {
-	if err := checkReservedEnv(envNames("MY_VAR", "LC_X"), "/home/u"); err != nil {
+	if err := checkReservedEnv(envNames("MY_VAR", "LC_X"), "/home/u", "/work"); err != nil {
 		t.Fatal(err)
 	}
-	err := checkReservedEnv(envNames("HTTP_PROXY"), "/home/u")
+	err := checkReservedEnv(envNames("HTTP_PROXY"), "/home/u", "/work")
 	if err == nil || !strings.Contains(err.Error(), "set by masen itself") {
 		t.Errorf("masen name: %v", err)
 	}
@@ -95,7 +95,7 @@ func envNames(names ...string) []EnvName {
 
 func TestEnvOriginOfListedNames(t *testing.T) {
 	keys := []EnvName{{"MY_VAR", ProfileOrigin("p")}, {"TERM", OriginProject}, {"NOT_SET", ProfileOrigin("p")}}
-	vars, unset := buildEnv([]string{"MY_VAR=1", "TERM=x"}, keys, "/h")
+	vars, unset := buildEnv([]string{"MY_VAR=1", "TERM=x"}, keys, "/h", "/w")
 	m := envMap(vars)
 	if m["MY_VAR"].Origin != ProfileOrigin("p") || m["TERM"].Origin != OriginProject || m["HOME"].Origin != OriginDefault {
 		t.Errorf("origins: %v", vars)
