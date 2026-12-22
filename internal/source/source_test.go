@@ -56,6 +56,7 @@ func TestDisplay(t *testing.T) {
 		{"https://u:p@h/x?a=b#c", "https://h/x"},
 		{"https://h:bad/x?token=X", "<invalid URL>"},
 		{"https://h/%zz?token=X", "<invalid URL>"},
+		{"user:PASS@h/x?next=https://a", "<invalid URL>"},
 		{"./a?b.yaml.tmpl", "./a?b.yaml.tmpl"},
 		{"/a/x.yaml.tmpl", "/a/x.yaml.tmpl"},
 	}
@@ -67,7 +68,7 @@ func TestDisplay(t *testing.T) {
 }
 
 func TestCheckErrorsOmitSecrets(t *testing.T) {
-	for _, src := range []string{"http://u:PASSWORD@h/x.yaml.tmpl?token=SECRET#FRAG", "https://u:PASSWORD@h/x?token=SECRET#FRAG"} {
+	for _, src := range []string{"http://u:PASSWORD@h/x.yaml.tmpl?token=SECRET#FRAG", "https://u:PASSWORD@h/x?token=SECRET#FRAG", "user:PASSWORD@h/x.yaml.tmpl?next=https://a"} {
 		err := Check(src)
 		if err == nil {
 			t.Fatalf("Check(%q) accepted", src)

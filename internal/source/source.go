@@ -47,7 +47,8 @@ func Check(src string) error {
 
 // Display returns src in a form that is safe to print. For a URL it omits the
 // user information, the query and the fragment, which can hold a password or a
-// token. A malformed URL gives "<invalid URL>". A source without "://" is a
+// token. A malformed URL, or one without "//" after the scheme, gives
+// "<invalid URL>". A source without "://" is a
 // local path and stays as it is.
 func Display(src string) string {
 	if !strings.Contains(src, "://") {
@@ -61,7 +62,12 @@ func Display(src string) string {
 }
 
 // displayURL prints u without the user information, the query and the fragment.
+// An opaque URL such as "http:user:pw@h/x" has no separate parts to omit, so it
+// gives "<invalid URL>".
 func displayURL(u *url.URL) string {
+	if u.Opaque != "" {
+		return "<invalid URL>"
+	}
 	safe := *u
 	safe.User = nil
 	safe.RawQuery = ""

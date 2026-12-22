@@ -100,7 +100,8 @@ func TestReadURL(t *testing.T) {
 func TestReadURLRedirectErrorsOmitSecrets(t *testing.T) {
 	for _, tt := range []struct{ location, want string }{
 		{"http://u:PASSWORD@example.com/x?token=SECRET#FRAG", "redirect to http://example.com/x refused: --import fetches only https:// URLs"},
-		{"http:foo?token=SECRET", "redirect to http:foo refused: --import fetches only https:// URLs"},
+		{"http:user:PASSWORD@h/x?token=SECRET", "redirect to <invalid URL> refused: --import fetches only https:// URLs"},
+		{"http:foo?token=SECRET", "redirect to <invalid URL> refused: --import fetches only https:// URLs"},
 		{"http://[::1?token=SECRET", "the server sent a redirect with an invalid URL"},
 	} {
 		rd, base := tlsReader(t, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
