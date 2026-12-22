@@ -41,7 +41,7 @@ A fourth review found six small problems. The entrypoint menu fails on a termina
   - The comments of `Stop` and `settleTime` agree with the new wait. The comment of the `host` field is `terminal for window size`.
 
 ### 03-search-permission
-- **Status:** to do
+- **Status:** done
 - **Goal:** Refuse a path that uses `.` or `..` after a directory that the user cannot search.
 - **Touches:** internal/spec/ (symlink.go, fs_test.go, mountpath_test.go), e2e/mount_paths_test.go, manual/mounts.md
 - **Depends on:** none
