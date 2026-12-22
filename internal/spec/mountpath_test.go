@@ -242,3 +242,34 @@ func TestMountPathMessagesAreQuoted(t *testing.T) {
 		}
 	}
 }
+
+// noSearch removes the search permission of dir. It skips the test if the
+// account can search the directory anyway (for example root).
+func noSearch(t *testing.T, dir string) {
+	t.Helper()
+	if err := os.Chmod(dir, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { os.Chmod(dir, 0o700) })
+	if _, err := os.Lstat(dir + "/."); err == nil {
+		t.Skip("the account can search a directory without the permission")
+	}
+}
+
+func TestResolveNeedsSearchPermission(t *testing.T) {
+	f := pathFixture(t)
+	noSearch(t, f.root+"/home/u/right/sub")
+	r := rootFS{f.root}
+	for _, in := range []string{"/home/u/right/sub/..", "/home/u/right/sub/."} {
+		if _, _, _, err := resolve(r, in); !os.IsPermission(err) {
+			t.Errorf("resolve(%s) error %v, want a permission error", in, err)
+		}
+	}
+	// A path that ends at the directory needs no search permission for it.
+	if _, _, _, err := resolve(r, "/home/u/right/sub/"); err != nil {
+		t.Errorf("resolve with a trailing slash: %v", err)
+	}
+	if _, _, _, err := resolve(r, "/home/u/right/notes"); err != nil {
+		t.Error(err)
+	}
+}
