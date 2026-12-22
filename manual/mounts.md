@@ -45,6 +45,19 @@ A nested path's mode overrides its parent's, for example `.env: hide` or `secret
 masen: mount "/home/you/pipe": overlay needs a regular file or a directory, and this is a FIFO; use ro, rw or hide
 ```
 
+### How programs save a mounted file
+
+A program can write directly to a file mounted with `rw` or `overlay`. Replacing that file by rename can fail with "Device or resource busy". Mounting its directory allows replacement and exposes the other files in that directory.
+
+| Mount | Direct write | Rename over the file | Host contents after exit |
+|---|---|---|---|
+| File, `rw` | works | fails | the direct write |
+| File, `overlay` | works | fails | the original |
+| Directory, `rw` | works | works | the replacement |
+| Directory, `overlay` | works | works | the original |
+
+Risk: a directory mount gives the program every file in that directory.
+
 ### The whole home directory
 
 ```yaml

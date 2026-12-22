@@ -352,15 +352,17 @@ func TestTerminalIsGivenBack(t *testing.T) {
 		name string
 		end  func(master *os.File, p *os.Process)
 		want string
+		next string // the byte left for the program; "Z" is typed after the menu if empty
 	}{
-		{"enter", func(m *os.File, _ *os.Process) { m.WriteString(down + enter) }, "chose 1"},
-		{"esc", func(m *os.File, _ *os.Process) { m.WriteString("\x1b") }, "cancelled"},
-		{"ctrl-c", func(m *os.File, _ *os.Process) { m.WriteString("\x03") }, "cancelled"},
-		{"eof", func(m *os.File, _ *os.Process) { m.Close() }, "cancelled"},
-		{"TERM", func(_ *os.File, p *os.Process) { p.Signal(syscall.SIGTERM) }, "interrupted terminated"},
-		{"HUP", func(_ *os.File, p *os.Process) { p.Signal(syscall.SIGHUP) }, "interrupted hangup"},
-		{"INT", func(_ *os.File, p *os.Process) { p.Signal(syscall.SIGINT) }, "interrupted interrupt"},
-		{"QUIT", func(_ *os.File, p *os.Process) { p.Signal(syscall.SIGQUIT) }, "interrupted quit"},
+		{"enter", func(m *os.File, _ *os.Process) { m.WriteString(down + enter) }, "chose 1", ""},
+		{"enter and line", func(m *os.File, _ *os.Process) { m.WriteString(down + enter + "Q\n") }, "chose 1", "Q"},
+		{"esc", func(m *os.File, _ *os.Process) { m.WriteString("\x1b") }, "cancelled", ""},
+		{"ctrl-c", func(m *os.File, _ *os.Process) { m.WriteString("\x03") }, "cancelled", ""},
+		{"eof", func(m *os.File, _ *os.Process) { m.Close() }, "cancelled", ""},
+		{"TERM", func(_ *os.File, p *os.Process) { p.Signal(syscall.SIGTERM) }, "interrupted terminated", ""},
+		{"HUP", func(_ *os.File, p *os.Process) { p.Signal(syscall.SIGHUP) }, "interrupted hangup", ""},
+		{"INT", func(_ *os.File, p *os.Process) { p.Signal(syscall.SIGINT) }, "interrupted interrupt", ""},
+		{"QUIT", func(_ *os.File, p *os.Process) { p.Signal(syscall.SIGQUIT) }, "interrupted quit", ""},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			master, slave := openPty(t, 24, 80)
@@ -412,9 +414,47 @@ func TestTerminalIsGivenBack(t *testing.T) {
 			if !reflect.DeepEqual(before, after) {
 				t.Error("terminal settings changed")
 			}
-			master.WriteString("Z\n")
-			if got := nextLine(t, results); got != `next byte "Z"` {
-				t.Errorf("the byte after the menu was %s", got)
+			next := tc.next
+			if next == "" {
+				next = "Z"
+				master.WriteString("Z\n")
+			}
+			if got := nextLine(t, results); got != fmt.Sprintf("next byte %q", next) {
+				t.Errorf("the byte after the menu was %s, want %q", got, next)
+			}
+		})
+	}
+}
+
+// TestInputAfterEnterStaysUnread writes the keys and a line in one write. The
+// menu must take only the bytes up to Enter and leave the whole line unread.
+func TestInputAfterEnterStaysUnread(t *testing.T) {
+	for _, size := range []int{11, 101} {
+		t.Run(fmt.Sprintf("%d bytes", size), func(t *testing.T) {
+			line := strings.Repeat("x", size-1) + "\n"
+			inR, inW, err := os.Pipe()
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer inR.Close()
+			wakeR, wakeW, err := os.Pipe()
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer wakeR.Close()
+			defer wakeW.Close()
+			inW.WriteString(down + enter + line)
+			inW.Close()
+			i, err := run(inR, wakeR, io.Discard, items, 80)
+			if i != 1 || err != nil {
+				t.Fatalf("run = %d, %v; want 1, nil", i, err)
+			}
+			rest, err := io.ReadAll(inR)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if string(rest) != line {
+				t.Errorf("%d bytes left, want %d", len(rest), len(line))
 			}
 		})
 	}

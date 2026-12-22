@@ -14,13 +14,13 @@ masen --import ./agents.yaml.tmpl
 # masen --import ~/src/otherproject
 ```
 
-The source is a file whose name ends in `.yaml.tmpl`, a local path or an `https://` URL. The source can also be a directory that has a masen project file. Import copies that project file as it copies a template: the text stays as written, the first line is replaced, and the prompt and the outcomes are the same. The project file of the directory must pass the file checks of a run (owner, mode, links, size), or masen refuses it. Import creates the project file and never changes one that exists: use `--edit` for that.
+The source is a file whose name ends in `.yaml.tmpl`, a local path or an `https://` URL. The source can also be a directory that has a masen project file. Import copies that project file as it copies a template: the text stays as written, the header is replaced, and the prompt and the outcomes are the same. The project file of the directory must pass the file checks of a run (owner, mode, links, size), or masen refuses it. Import creates the project file and never changes one that exists: use `--edit` for that.
 
 **Risk.** A template can grant mounts, hosts and variables. Read it in the editor before you save it, and prefer a template you wrote or checked over a URL.
 
 - **Only templates.** The name must end in `.yaml.tmpl`, so a saved project file is never imported by mistake. A source with `://` must be an `https://` URL: `http://` and every other scheme are refused, and so is a redirect to anything but `https://`. A download is limited to 1 MiB and 30 seconds, and masen honours `HTTPS_PROXY` and `NO_PROXY`. A local file is limited to 1 MiB too.
 - **Refused as a run is refused.** The directories and files a run refuses are refused here, with the same messages and exit code 125, before anything is read. Nothing is read and no editor starts when the project file already exists, whatever it holds.
-- **The text is copied as it is.** Import expands no variable. The saved project file keeps `${masen.*}` as written, so it still works after you copy it to another directory. The first line is `# masen project file for <directory>`. If the template already starts with a line that begins with `# masen project file for `, that line is replaced: the project file has the line once. Nothing else in the template changes.
+- **The text is copied as it is.** Import expands no variable. The saved project file keeps `${masen.*}` as written, so it still works after you copy it to another directory. The first line is `# masen project file for <directory>`. If the template already starts with a line that begins with `# masen project file for `, masen replaces the text of that line: the project file has the line once. A byte order mark at the start, the line ending and all other bytes stay as they are. LF, CR, CRLF, U+0085, U+2028 and U+2029 end the line.
 
 You edit the text before anything is saved. If you leave it as it was, masen asks:
 
@@ -63,6 +63,14 @@ masen: /home/you/src/other has no masen project file; --import needs a directory
 ```
 
 A project file that fails the file checks gives the message of a run, for example when its mode lets the group write. A path that is not a directory or a template is refused with the "is not a project file template" message above.
+
+If the working directory has a control character, U+2028 or U+2029 in its path, import exits 125 and creates nothing. masen shows the character as an escape. These characters can end a YAML comment, so a directory name could add grants to the project file:
+
+```
+masen: --import does not work in /home/you/src/a\u{2028}b: its path contains a control character or a line separator; rename the directory
+```
+
+A directory source is resolved as the operating system resolves it: each link is followed before the `..` that comes after it. If `link` points to `right/sub`, `--import ../left/link/..` imports the project of `right`, not the project of `left`.
 
 A variable that is not known is not an import error. The text is saved as written, and the check after the save names the project file and the line (see [Variables](profiles.md#variables)).
 

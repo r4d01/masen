@@ -68,25 +68,20 @@ func claudeName(path string) string {
 	return nonAlphanumeric.ReplaceAllString(path, "-")
 }
 
-// grantedPaths returns the mount paths that the entrypoint gets.
-func grantedPaths(t *testing.T, f project.File, name string) []string {
+// grantedPaths returns the mount paths that the entrypoint gets, as the
+// prepared project merges them.
+func grantedPaths(t *testing.T, f project.File, directory, name string) []string {
 	t.Helper()
-	i := slices.IndexFunc(f.Entrypoints, func(e project.Entrypoint) bool { return e.Name == name })
-	if i < 0 {
+	if !slices.ContainsFunc(f.Entrypoints, func(e project.Entrypoint) bool { return e.Name == name }) {
 		t.Fatalf("no entrypoint %s", name)
 	}
-	var paths []string
-	for _, m := range f.Mounts {
-		paths = append(paths, m.Path)
+	prepared, err := prepareProject(f, testHome, directory)
+	if err != nil {
+		t.Fatalf("prepareProject: %v", err)
 	}
-	for _, u := range f.Entrypoints[i].Use {
-		for _, p := range f.Profiles {
-			if p.Name == u {
-				for _, m := range p.Mounts {
-					paths = append(paths, m.Path)
-				}
-			}
-		}
+	var paths []string
+	for _, m := range prepared.forEntrypoint(name).Mounts {
+		paths = append(paths, m.Dest)
 	}
 	return paths
 }
@@ -100,7 +95,11 @@ func TestStarterTemplateImports(t *testing.T) {
 			}
 			p := parseChecked(t, text, directory)
 			want := "~/.claude/projects/" + claudeName(directory)
-			claude := p.Profiles[slices.IndexFunc(p.Profiles, func(q project.Profile) bool { return q.Name == "claude" })]
+			i := slices.IndexFunc(p.Profiles, func(q project.Profile) bool { return q.Name == "claude" })
+			if i < 0 {
+				t.Fatal("no profile claude")
+			}
+			claude := p.Profiles[i]
 			if !slices.ContainsFunc(claude.Mounts, func(m spec.MountEntry) bool { return m.Path == want && m.Mode == spec.ModeRW }) {
 				t.Errorf("no rw mount %s in %v", want, claude.Mounts)
 			}
@@ -162,18 +161,18 @@ func TestStarterTemplateRules(t *testing.T) {
 func TestStarterTemplateSeparatesCredentials(t *testing.T) {
 	p := parseChecked(t, importStarter(t, starterDirs[0]), starterDirs[0])
 	const (
-		claudeLogin = "~/.claude/.credentials.json"
+		claudeLogin = testHome + "/.claude/.credentials.json"
 		wayland     = "/run/user/1000/wayland-0"
 	)
 	cases := []struct {
 		entrypoint string
 		has, lacks []string
 	}{
-		{"claude", []string{claudeLogin, "~/.gitconfig"}, []string{wayland}},
-		{"vscode", []string{wayland, "~/.gitconfig"}, []string{claudeLogin}},
+		{"claude", []string{claudeLogin, testHome + "/.gitconfig"}, []string{wayland}},
+		{"vscode", []string{wayland, testHome + "/.gitconfig"}, []string{claudeLogin}},
 	}
 	for _, c := range cases {
-		paths := grantedPaths(t, p, c.entrypoint)
+		paths := grantedPaths(t, p, starterDirs[0], c.entrypoint)
 		for _, want := range c.has {
 			if !slices.Contains(paths, want) {
 				t.Errorf("%s lacks %s", c.entrypoint, want)

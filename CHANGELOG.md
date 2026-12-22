@@ -8,6 +8,28 @@
   `masen PROGRAM`, until you correct it with `masen --edit`. Examples are
   `env: [HOME]`, a wrong port or host, a mount that masen refuses, and an
   `rw` mount of `~/.config`.
+- Breaking: if stdin is a pipe, a file or `/dev/null`, the program no longer
+  gets a controlling terminal. A prompt through `/dev/tty` now fails at once.
+  Before, it waited for input that never came, and the terminal could show a
+  secret that you typed. In such a run, a program also cannot write to
+  `/dev/tty` or use job control. To keep prompts, put the data in a file and
+  use `masen sh -c 'PROGRAM < data.txt'`.
+- `--import` now keeps the full text of a file whose first line ends with a
+  carriage return only. Before, it could save only the first line and report
+  success, so the working directory could become writable. A file that starts
+  with a byte order mark now also imports correctly.
+- `--import` of a directory now follows a link before the `..` that comes
+  after it. Before, it could copy the project file of a different directory.
+- `--import` now refuses a working directory with U+2028 or U+2029 in its
+  path. Before, the name of such a directory could add grants to the project
+  file.
+- Input that you type or paste after Enter in the entrypoint menu now goes to
+  the program. Before, a part of it could be lost.
+- The exit code is now 126, not 127, if masen finds the program but cannot
+  start it, for example a script with a missing interpreter.
+- The manual, the starter template and the Claude Code recipe now tell that a
+  program cannot always replace a file that is mounted alone, also with `rw`.
+  So a token refresh can fail.
 - The error for an invalid value in a profile now starts with the name of the
   profile, for example `profile spare: env name "HOME" is set by masen itself`.
   Two profiles can still give the same path different modes, if no entrypoint

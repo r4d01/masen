@@ -6,7 +6,7 @@
 |---|---|
 | the program's own | The program ran and exited. |
 | 128+N | The program was killed by signal N. |
-| 126 | The program was found but cannot be executed. |
+| 126 | The program was found but cannot be started. For example, it has no execute permission, it is a directory, or it is a script whose interpreter is missing. |
 | 127 | The program was not found on the sandbox's `PATH`. |
 | 125 | masen's own error: usage error, no entrypoint chosen, bad or unsafe project file, missing path, refused mount, unsafe working directory, replaceable executable, missing `bwrap`, or the sandbox could not be set up (bubblewrap's error output is shown). Also every `--edit` and `--import` failure, including a refusal and a save that fails a check. |
 
@@ -26,7 +26,14 @@ In a run, `SIGINT`, `SIGTERM`, `SIGHUP` and `SIGQUIT` sent to masen are forwarde
 
 ## Terminal sessions
 
-When any of stdin, stdout or stderr is a terminal, masen allocates a new pseudo-terminal and gives the program its slave side as its controlling terminal; the program runs as its foreground process group. So `/dev/tty`, password prompts and job control work. The host terminal itself never enters the sandbox, so `TIOCSTI` input injection reaches only the sandbox's own terminal. Window size changes are copied. When the program exits, masen waits briefly, discards pending input (answers to escape-sequence queries and anything typed ahead, so none reaches your shell) and restores the terminal. Pipes and files are passed through unchanged.
+The terminal on stdin decides what the program gets.
+
+- **Stdin is a terminal:** masen allocates a new pseudo-terminal and gives the program its slave side as its controlling terminal. The program runs as its foreground process group. So `/dev/tty`, password prompts and job control work. Window size changes are copied, and the program gets the signal `SIGWINCH`. When the program exits, masen waits briefly, discards pending input (answers to escape-sequence queries and anything typed ahead, so none reaches your shell) and restores the terminal.
+- **Stdin is a pipe, a file or `/dev/null`:** the program gets no controlling terminal. An open of `/dev/tty` fails at once, so a prompt cannot wait for a secret. A stdout or stderr that is a terminal stays a terminal, and masen copies its size. The host terminal stays in its normal mode, so Ctrl-C ends the whole pipeline as usual.
+
+The host terminal never enters the sandbox, so `TIOCSTI` input injection reaches only the sandbox's own terminal.
+
+With piped stdin, prompts and other text through `/dev/tty` do not work. There is also no key input, no job control and no `SIGWINCH` signal. A program can still write a prompt to stderr and read the answer from stdin, but the answer is then the piped data. To keep these functions, put the data in a file and keep terminal stdin. Do not use `masen PROGRAM < data.txt`, because stdin is then a file. Use `masen sh -c 'PROGRAM < data.txt'` instead.
 
 ## Reserved names
 

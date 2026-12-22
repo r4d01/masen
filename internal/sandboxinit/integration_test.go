@@ -157,6 +157,8 @@ func TestExitCodes(t *testing.T) {
 	os.WriteFile(plain, []byte("#!/bin/sh\n"), 0o644)
 	noexec := filepath.Join(dir, "noexec")
 	os.WriteFile(noexec, []byte("\x00\x01garbage"), 0o755)
+	script := filepath.Join(dir, "script")
+	os.WriteFile(script, []byte("#!/not-installed/my-python\n"), 0o755)
 	tests := []struct {
 		name string
 		prog []string
@@ -167,6 +169,7 @@ func TestExitCodes(t *testing.T) {
 		{"code", []string{"sh", "-c", "exit 42"}, 42},
 		{"not found", []string{"no-such-program-masen"}, 127},
 		{"not found path", []string{filepath.Join(dir, "missing")}, 127},
+		{"missing interpreter", []string{script}, 126},
 		{"not executable", []string{plain}, 126},
 		{"bad format", []string{noexec}, 126},
 		{"directory", []string{dir}, 126},
@@ -376,15 +379,46 @@ func TestControllingTerminalNotSessionLeader(t *testing.T) {
 	}
 }
 
-// Only stdout is a terminal.
+// Only stdout is a terminal. The program keeps the terminal on stdout, but it
+// has no controlling terminal, also after it opens the terminal of stdout
+// without O_NOCTTY. So /dev/tty fails. It has its own process group.
 func TestControllingTerminalStdoutOnly(t *testing.T) {
 	slave := openPTY(t)
 	p := startInitWith(t, freeAddr(t), func(c *exec.Cmd) {
 		c.Stdout = slave
 		wrapInSession(c)
-	}, "sh", "-c", `test -t 1 || exit 3; set -- $(cat /proc/$$/stat); test "$5" = "$8" || exit 4`)
+	}, "sh", "-c", `test -t 1 || exit 3
+exec 5</proc/$$/fd/1
+set -- $(cat /proc/$$/stat)
+test "$5" = "$$" || exit 4
+test "$7" = 0 || exit 5
+if ( : </dev/tty ) 2>/dev/null; then exit 6; fi`)
 	if c := p.wait(); c != 0 {
-		t.Fatalf("exit = %d, want 0", c)
+		t.Fatalf("exit = %d, want 0 (3 no terminal, 4 not own group, 5 has controlling terminal, 6 /dev/tty opens)", c)
+	}
+}
+
+// With a pipe on stdin and a terminal on stdout, the program reads the pipe and
+// /dev/tty fails before a deadline.
+func TestPipedStdinNoDevTty(t *testing.T) {
+	slave := openPTY(t)
+	p := startInitWith(t, freeAddr(t), func(c *exec.Cmd) {
+		c.Stdin = strings.NewReader("line\n")
+		c.Stdout, c.Stderr = slave, slave
+		wrapInSession(c)
+	}, "sh", "-c", `read l || exit 3
+test "$l" = line || exit 4
+test -t 1 || exit 5
+if ( : </dev/tty ) 2>/dev/null; then exit 6; fi`)
+	done := make(chan int, 1)
+	go func() { done <- p.wait() }()
+	select {
+	case c := <-done:
+		if c != 0 {
+			t.Fatalf("exit = %d, want 0 (3 no line, 4 wrong line, 5 stdout not terminal, 6 /dev/tty opens)", c)
+		}
+	case <-time.After(10 * time.Second):
+		t.Fatal("the program did not end before the deadline")
 	}
 }
 

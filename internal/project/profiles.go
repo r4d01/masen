@@ -19,9 +19,6 @@ type Profiles []Profile
 // UnmarshalYAML decodes the list through its nodes, so that each error names the
 // line of the item or field with the fault.
 func (ps *Profiles) UnmarshalYAML(n *yaml.Node) error {
-	if n.Kind == yaml.ScalarNode && n.Tag == "!!null" {
-		return nil
-	}
 	if n.Kind != yaml.SequenceNode {
 		return fmt.Errorf("line %d: profiles must be a list", n.Line)
 	}

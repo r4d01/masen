@@ -139,7 +139,9 @@ func run(in, wake *os.File, out io.Writer, items []Item, width int) (int, error)
 	draw(out, items, cur, width, false)
 	defer erase(out, len(items)+1)
 	var pending []byte // bytes read but not yet understood
-	buf := make([]byte, 64)
+	// One byte at a time, so that the bytes after Enter stay in the kernel for
+	// the program that the user selects.
+	buf := make([]byte, 1)
 	for {
 		for len(pending) > 0 {
 			key, n := parseKey(pending)
