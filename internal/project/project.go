@@ -21,10 +21,30 @@ type Mounts []spec.MountEntry
 // file or one profile. The later spec.PrepareSources call checks the allow entries,
 // the ports and the env names.
 type Grants struct {
-	Mounts Mounts   `yaml:"mounts"`
-	Ports  []string `yaml:"ports"`
-	Allow  []string `yaml:"allow"`
-	Env    []string `yaml:"env"`
+	Mounts Mounts    `yaml:"mounts"`
+	Ports  grantList `yaml:"ports"`
+	Allow  grantList `yaml:"allow"`
+	Env    grantList `yaml:"env"`
+}
+
+// grantList is a list of strings. The YAML decoder drops a null item without a
+// message, so UnmarshalYAML refuses it and gives its line.
+type grantList []string
+
+// UnmarshalYAML decodes the list and refuses a null item, also through an alias.
+// A quoted "NULL" is a string and stays valid.
+func (g *grantList) UnmarshalYAML(n *yaml.Node) error {
+	var values []string
+	if err := n.Decode(&values); err != nil {
+		return err
+	}
+	for _, item := range followAlias(n).Content {
+		if followAlias(item).ShortTag() == "!!null" {
+			return fmt.Errorf("line %d: null item in a grant list. Remove the item or quote the name", item.Line)
+		}
+	}
+	*g = values
+	return nil
 }
 
 // File holds the decoded YAML. Its Grants are the top level.
