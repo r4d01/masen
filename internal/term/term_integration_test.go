@@ -4,6 +4,7 @@ package term
 
 import (
 	"bytes"
+	"io"
 	"os"
 	"syscall"
 	"testing"
@@ -346,10 +347,10 @@ func TestRelayOutputOnlyStopKeepsQueuedInput(t *testing.T) {
 		t.Fatal("Start changed the settings of the host terminal")
 	}
 	// The host terminal converts the newline, so the relay must not.
-	if _, err := r.Stdout().WriteString("LINE42\n"); err != nil {
+	if _, err := r.Stdout().WriteString("LINE42\nEND"); err != nil {
 		t.Fatal(err)
 	}
-	readExactly(t, hm, "LINE42\r\n")
+	readExactly(t, hm, "LINE42\r\nEND")
 	const line = "queued line\n"
 	if _, err := hm.Write([]byte(line)); err != nil {
 		t.Fatal(err)
@@ -383,21 +384,17 @@ func TestRelayOutputOnlyStopKeepsQueuedInput(t *testing.T) {
 	}
 }
 
-// readExactly reads from f until it has len(want) bytes and compares them.
+// readExactly reads len(want) bytes from f within three seconds and compares
+// them with want.
 func readExactly(t *testing.T, f *os.File, want string) {
 	t.Helper()
-	var got []byte
-	buf := make([]byte, 64)
-	deadline := time.Now().Add(3 * time.Second)
-	for len(got) < len(want) && time.Now().Before(deadline) {
-		_ = f.SetReadDeadline(time.Now().Add(100 * time.Millisecond))
-		n, _ := f.Read(buf)
-		got = append(got, buf[:n]...)
+	if err := f.SetReadDeadline(time.Now().Add(3 * time.Second)); err != nil {
+		t.Fatal(err)
 	}
-	// Wait a short time for an extra byte.
-	_ = f.SetReadDeadline(time.Now().Add(100 * time.Millisecond))
-	n, _ := f.Read(buf)
-	got = append(got, buf[:n]...)
+	got := make([]byte, len(want))
+	if _, err := io.ReadFull(f, got); err != nil {
+		t.Fatalf("read %q: %v", got, err)
+	}
 	if string(got) != want {
 		t.Fatalf("got %q, want %q", got, want)
 	}

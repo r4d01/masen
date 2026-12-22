@@ -55,7 +55,7 @@ A fifth review found four small problems. An import error can print a password o
   - The manual quotes `masen: profile tools: mount "~/cache/": /home/you/cache is not a directory`, and a test checks the quote.
 
 ### 04-terminal-test
-- **Status:** to do
+- **Status:** done
 - **Goal:** Make the queued input test read an exact text without extra waits.
 - **Touches:** internal/term/term_integration_test.go
 - **Depends on:** none
