@@ -3,13 +3,12 @@
 package e2e
 
 import (
+	"fmt"
+	"os"
 	"path/filepath"
 	"strings"
 	"testing"
 )
-
-// Each identifier in this file starts with mp or TestMP. Then it cannot collide
-// with the other files of package e2e.
 
 // mpLayout creates the directories "left" and "right" next to the working
 // directory. The link left/link points to ../right/sub. The files left/notes
@@ -130,5 +129,44 @@ func TestMPLinkBeforeDotDotInWritableDirectory(t *testing.T) {
 				fsWantRefused(t, r, "symlink", filepath.Join(e.WorkDir, "link"), "remove the symlink")
 			}
 		})
+	}
+}
+
+func TestMPDotNeedsSearchPermission(t *testing.T) {
+	for _, mode := range []os.FileMode{0o600, 0o700} {
+		for _, via := range fsVia {
+			t.Run(fmt.Sprintf("%o/%s", mode, via), func(t *testing.T) {
+				e := newEnv(t)
+				mpLayout(t, e)
+				sub := filepath.Join(e.Home, "right", "sub")
+				if err := os.Chmod(sub, mode); err != nil {
+					t.Fatal(err)
+				}
+				t.Cleanup(func() { os.Chmod(sub, 0o700) })
+				if _, err := os.Lstat(sub + "/."); err != nil && mode == 0o700 {
+					t.Fatal(err)
+				}
+				blocked := mode == 0o600
+				if _, err := os.Lstat(sub + "/."); blocked && err == nil {
+					t.Skip("the account can search a directory without the permission")
+				}
+				for _, c := range []struct {
+					path    string
+					refused bool
+				}{
+					{"../right/sub/../notes", blocked},
+					{"../right/sub/.", blocked},
+					{"../right/notes", false},
+					{"../right/sub/", false},
+				} {
+					pre, launch := mpBoth(t, e, via, fsEntry{c.path, "ro"})
+					for _, r := range []result{pre, launch} {
+						if c.refused != (r.Code == 125) || (!c.refused && r.Code != 0) {
+							t.Errorf("%s: exit code %d, refused %v\nstderr: %s", c.path, r.Code, c.refused, r.Stderr)
+						}
+					}
+				}
+			})
+		}
 	}
 }

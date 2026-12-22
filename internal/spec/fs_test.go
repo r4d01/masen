@@ -28,7 +28,15 @@ func (r rootFS) place(p string) (string, error) {
 	return r.root + path.Join(parent, base), nil
 }
 
+// Lstat keeps the suffix "/." so that the system checks the search permission.
 func (r rootFS) Lstat(p string) (fs.FileInfo, error) {
+	if dir, ok := strings.CutSuffix(p, "/."); ok {
+		q, err := r.place(dir + "/")
+		if err != nil {
+			return nil, err
+		}
+		return os.Lstat(strings.TrimSuffix(q, "/") + "/.")
+	}
 	q, err := r.place(p)
 	if err != nil {
 		return nil, err
