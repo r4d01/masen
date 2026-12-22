@@ -439,7 +439,7 @@ func TestImportRefusesUTF16(t *testing.T) {
 	const message = "--import needs UTF-8 text. Convert the UTF-16 source first"
 	for name, text := range map[string]string{
 		"little endian": "\xff\xfea\x00:\x00 \x001\x00\n\x00",
-		"big endian":    "\xfe\xff\x00a\x00:\x00 \x001\x00\x00\n",
+		"big endian":    "\xfe\xff\x00a\x00:\x00 \x001\x00\n",
 	} {
 		t.Run(name, func(t *testing.T) {
 			e := newEnv(t)
