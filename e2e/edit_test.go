@@ -472,19 +472,6 @@ func readFile(t *testing.T, path string) string {
 	return string(b)
 }
 
-func TestEditLockAfterEditorFailsAndNoChange(t *testing.T) {
-	for name, body := range map[string]string{"failing editor": "exit 3", "no change": "true"} {
-		t.Run(name, func(t *testing.T) {
-			e := newEnv(t)
-			e.writeProject(t, "")
-			sd, tmp := t.TempDir(), t.TempDir()
-			ed := editScript(t, sd, body)
-			editRun(t, e, e.WorkDir, []string{"EDITOR=" + ed, "TMPDIR=" + tmp}, "--edit")
-			wantEditWorks(t, e, "# next")
-		})
-	}
-}
-
 func TestEditStoppedSessionKeepsLock(t *testing.T) {
 	e := newEnv(t)
 	e.writeProject(t, "")

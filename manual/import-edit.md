@@ -219,6 +219,6 @@ Both commands return one of these exit codes. See also [exit-codes.md](exit-code
 
 ## Inside the sandbox
 
-The config directory is not in the sandbox unless you mount it, and then only `ro` or `overlay`. So `masen --edit` run inside the sandbox can't change your project files: a save to a `ro` directory fails, and with `overlay` or no mount the project file stays in memory and is gone after the run.
+The config directory is not in the sandbox unless you mount it, and then only `ro` or `overlay`. So `masen --edit` run inside the sandbox can't change your project files: a save to a `ro` directory fails, and with `overlay` or no mount the project file stays in memory and is gone after the run. An import there fetches through masen's proxy and allowlist.
 
-A program in the sandbox can lock a project file that you mount `ro`, and so block `masen --edit` on the host while the program runs. With `overlay` this is not possible, because the program locks only its own copy. An import there fetches through masen's proxy and allowlist.
+A program in the sandbox can lock a project file that you mount `ro`, and so block `masen --edit` on the host while the program runs. With `overlay` this is not possible, because the program locks only its own copy.
