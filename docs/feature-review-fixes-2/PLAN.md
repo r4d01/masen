@@ -21,7 +21,7 @@ A second review found that an import can lose or copy the wrong settings. It als
 ## Tasks
 
 ### 01-import-source
-- **Status:** to do
+- **Status:** done
 - **Goal:** Import the correct project file, and keep its text byte for byte after the header.
 - **Touches:** internal/project/import.go and its test, internal/hostrun/import.go and its tests, e2e/import_test.go, manual/import-edit.md
 - **Depends on:** none
