@@ -265,7 +265,7 @@ func TestResolveNeedsSearchPermission(t *testing.T) {
 			t.Errorf("resolve(%s) error %v, want a permission error", in, err)
 		}
 	}
-	// Without "." or "..", the path needs no search permission.
+	// A path that ends at the directory needs no search permission for it.
 	if _, _, _, err := resolve(r, "/home/u/right/sub/"); err != nil {
 		t.Errorf("resolve with a trailing slash: %v", err)
 	}
