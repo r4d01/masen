@@ -33,6 +33,11 @@ const runTimeout = 60 * time.Second
 func TestMain(m *testing.M) { os.Exit(testMain(m)) }
 
 func testMain(m *testing.M) int {
+	// The background job test starts the test binary again as a helper. The
+	// parent already built masen and checked bwrap, so the helper skips both.
+	if os.Getenv(backgroundHelperEnv) != "" {
+		return m.Run()
+	}
 	var err error
 	if bwrapBin, err = exec.LookPath("bwrap"); err != nil {
 		fmt.Fprintln(os.Stderr, "e2e: bwrap not found on PATH: install bubblewrap to run the end-to-end tests")

@@ -639,9 +639,11 @@ func TestProcBackgroundHelper(t *testing.T) {
 	if bin == "" {
 		t.Skip("runs only as the helper of TestProcBackgroundJobFinishes")
 	}
+	e := newEnv(t)
 	cmd := exec.Command(bin, "echo", "from-background")
+	cmd.Dir = e.WorkDir
 	cmd.Stdout, cmd.Stderr = os.Stdout, os.Stderr
-	cmd.Env = os.Environ()
+	cmd.Env = []string{"HOME=" + e.Home, "PATH=" + os.Getenv("PATH"), "NO_COLOR=1"}
 	cmd.SysProcAttr = &syscall.SysProcAttr{Setpgid: true, Pdeathsig: syscall.SIGKILL}
 	if err := cmd.Start(); err != nil {
 		t.Fatal(err)
