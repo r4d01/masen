@@ -19,7 +19,7 @@ A fourth review found six small problems. The entrypoint menu fails on a termina
 ## Tasks
 
 ### 01-menu-height
-- **Status:** to do
+- **Status:** done
 - **Goal:** Show the menu when the terminal reports zero rows.
 - **Touches:** internal/menu/ (menu.go, menu_test.go)
 - **Depends on:** none
@@ -29,7 +29,7 @@ A fourth review found six small problems. The entrypoint menu fails on a termina
   - Heights 4 and 5 give the same results as before. The comments give the rule for an unknown width and an unknown height.
 
 ### 02-output-only-relay
-- **Status:** to do
+- **Status:** done
 - **Goal:** Remove the extra wait and the extra carriage return if stdin is not a terminal.
 - **Touches:** internal/term/ (relay.go, term_integration_test.go)
 - **Depends on:** none
@@ -68,7 +68,7 @@ A fourth review found six small problems. The entrypoint menu fails on a termina
   - Each row of `TestReplacedDefaults` has an explicit destination.
 
 ### 05-background-test
-- **Status:** to do
+- **Status:** done
 - **Goal:** Make the background job test independent of the home directory of the caller.
 - **Touches:** e2e/process_test.go, e2e/harness_test.go
 - **Depends on:** none
