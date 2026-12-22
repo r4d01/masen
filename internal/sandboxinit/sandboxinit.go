@@ -19,6 +19,10 @@
 // that is a terminal stays a terminal, but it is not a controlling terminal.
 // The program gets only its own process group.
 //
+// Stops: if stdin is a terminal, init waits for the program with WUNTRACED and
+// sends one stopped message to the host for each stop. The program continues
+// only after a SIGCONT that the host sends through the control channel.
+//
 // Exit codes: 125 for failures of init, 127 when the lookup does not find the
 // program, 126 when the program is found but cannot be started (for example, a
 // script with a missing interpreter), and 128+N when signal N kills it.
@@ -197,19 +201,41 @@ func runProgram(sb *control.Sandbox, prog []string, stdinIsTerminal bool) int {
 		}
 	}()
 
-	// The error of Wait only repeats a non-zero exit, and statusCode reports
-	// it.
-	_ = cmd.Wait()
-	return statusCode(cmd.ProcessState)
+	return waitProgram(sb, pgid, stdinIsTerminal)
+}
+
+// waitProgram waits until the program ends and returns its exit code. If stdin
+// is a terminal, it also sees each stop of the program and reports it to the
+// host. The wait does not use os/exec, because that wait cannot see a stop.
+func waitProgram(sb *control.Sandbox, pid int, reportStops bool) int {
+	options := 0
+	if reportStops {
+		options = unix.WUNTRACED
+	}
+	for {
+		var ws unix.WaitStatus
+		_, err := unix.Wait4(pid, &ws, options, nil)
+		switch {
+		case err == unix.EINTR:
+		case err != nil:
+			return 125
+		case ws.Stopped():
+			// If the host cannot get the report, the control channel is gone,
+			// and the goroutine of Recv kills the program.
+			_ = sb.SendStopped()
+		default:
+			return statusCode(ws)
+		}
+	}
 }
 
 // statusCode is the exit code of a finished program: 128+N if signal N ended
 // it, otherwise its own exit code.
-func statusCode(ps *os.ProcessState) int {
-	if ws, ok := ps.Sys().(syscall.WaitStatus); ok && ws.Signaled() {
+func statusCode(ws unix.WaitStatus) int {
+	if ws.Signaled() {
 		return 128 + int(ws.Signal())
 	}
-	return ps.ExitCode()
+	return ws.ExitStatus()
 }
 
 // lookupFailure reports a failed lookup. A missing name or path gives 127. Any

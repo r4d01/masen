@@ -526,3 +526,78 @@ func TestServeInboundNothingListening(t *testing.T) {
 		t.Fatalf("got %q, %v; want a closed socket", b, err)
 	}
 }
+
+func (p *initProc) waitStop() {
+	p.t.Helper()
+	select {
+	case <-p.l.Stopped():
+	case <-time.After(10 * time.Second):
+		p.t.Fatal("timeout waiting for a stop report")
+	}
+}
+
+func startOnTerminal(t *testing.T, prog ...string) *initProc {
+	slave := openPTY(t)
+	return startInitWith(t, freeAddr(t), func(c *exec.Cmd) {
+		c.Stdin, c.Stdout = slave, slave
+		c.SysProcAttr = &syscall.SysProcAttr{Setsid: true, Setctty: true, Ctty: 0}
+	}, prog...)
+}
+
+// The program stops itself twice. Each stop gives one report, and each resume
+// comes through the control channel. The exit code is the own code of the
+// program, and the child process of the program runs again too.
+func TestStopReportAndResume(t *testing.T) {
+	dir := t.TempDir()
+	gate, child := filepath.Join(dir, "gate"), filepath.Join(dir, "child")
+	p := startOnTerminal(t, "sh", "-c",
+		`(while [ ! -e `+gate+` ]; do sleep 0.02; done; echo > `+child+`) &
+kill -STOP 0
+kill -STOP 0
+touch `+gate+`
+wait
+exit 42`)
+	for i := 0; i < 2; i++ {
+		p.waitStop() // a second report cannot come before the resume
+		if err := p.l.SendSignal(unix.SIGCONT); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if c := p.wait(); c != 42 {
+		t.Fatalf("exit = %d, want 42", c)
+	}
+	waitFile(t, child)
+}
+
+func TestStoppedProgramKilledBySignal(t *testing.T) {
+	p := startOnTerminal(t, "sh", "-c", "kill -STOP $$; sleep 30")
+	p.waitStop()
+	// SIGTERM stays pending for a stopped process, so resume it as well.
+	for _, sig := range []unix.Signal{unix.SIGTERM, unix.SIGCONT} {
+		if err := p.l.SendSignal(sig); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if c := p.wait(); c != 143 {
+		t.Fatalf("exit = %d, want 143", c)
+	}
+}
+
+func TestNoStopReportWithoutTerminal(t *testing.T) {
+	p := startInit(t, freeAddr(t), "sh", "-c", `me=$$; (sleep 0.3; kill -CONT $me) & kill -STOP $$; exit 4`)
+	if c := p.wait(); c != 4 {
+		t.Fatalf("exit = %d, want 4", c)
+	}
+	// The channel ends after init exits. The host reads every earlier report
+	// before that.
+	select {
+	case <-p.l.Done():
+	case <-time.After(5 * time.Second):
+		t.Fatal("channel did not close")
+	}
+	select {
+	case <-p.l.Stopped():
+		t.Fatal("init sent a stop report without a terminal")
+	default:
+	}
+}

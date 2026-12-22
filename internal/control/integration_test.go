@@ -245,6 +245,8 @@ func TestMalformedClosesChannel(t *testing.T) {
 		"conn long":       {[]byte{msgConn, 1}, []int{a}},
 		"started with fd": {[]byte{msgStarted}, []int{a}},
 		"signal to host":  {encodeSignal(unix.SIGINT), nil},
+		"stopped with fd": {[]byte{msgStopped}, []int{a}},
+		"stopped long":    {[]byte{msgStopped, 1}, nil},
 		"type zero":       {[]byte{0}, nil},
 	}
 	for name, tt := range tests {
@@ -460,4 +462,33 @@ func TestHostRefusesInbound(t *testing.T) {
 	r := newRig(t)
 	r.sendRaw(t, encodeInbound(80), int(a.Fd()))
 	waitClosed(t, r.l.Done(), "channel close")
+}
+
+func TestStoppedReports(t *testing.T) {
+	r := newRig(t)
+	for i := 0; i < 3; i++ {
+		if err := r.s.SendStopped(); err != nil {
+			t.Fatal(err)
+		}
+		waitClosed(t, r.l.Stopped(), "stopped")
+	}
+}
+
+func TestStoppedReportsMergeInChannel(t *testing.T) {
+	r := newRig(t)
+	for i := 0; i < 5; i++ {
+		if err := r.s.SendStopped(); err != nil {
+			t.Fatal(err)
+		}
+	}
+	// The reports must not block the read loop. A malformed packet after them
+	// ends the channel, so the loop read all five, and one token is waiting.
+	r.sendRaw(t, []byte{99})
+	waitClosed(t, r.l.Done(), "done")
+	waitClosed(t, r.l.Stopped(), "stopped")
+	select {
+	case <-r.l.Stopped():
+		t.Fatal("five reports must merge into one token")
+	default:
+	}
 }

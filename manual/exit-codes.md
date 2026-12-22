@@ -28,12 +28,26 @@ In a run, `SIGINT`, `SIGTERM`, `SIGHUP` and `SIGQUIT` sent to masen are forwarde
 
 The terminal on stdin decides what the program gets.
 
-- **Stdin is a terminal:** masen allocates a new pseudo-terminal and gives the program its slave side as its controlling terminal. The program runs as its foreground process group. So `/dev/tty`, password prompts and job control work. Window size changes are copied, and the program gets the signal `SIGWINCH`. When the program exits, masen waits briefly, discards pending input (answers to escape-sequence queries and anything typed ahead, so none reaches your shell) and restores the terminal.
-- **Stdin is a pipe, a file or `/dev/null`:** the program gets no controlling terminal. An open of `/dev/tty` fails at once, so a prompt cannot wait for a secret. A stdout or stderr that is a terminal stays a terminal, and masen copies its size. The host terminal stays in its normal mode, so Ctrl-C ends the whole pipeline as usual. masen does not discard the pending input of the terminal, because it did not read it. The next reader gets that input, also late replies of the terminal. So masen can also finish as a background job.
+masen allocates one pseudo-terminal for each host terminal. Streams that use the same terminal share one pseudo-terminal, also if the paths differ (for example `/dev/tty` and `/dev/pts/3`), so their output keeps its order. If stdout and stderr are two terminals, each terminal gets only its own stream. The program has one controlling terminal at most, the terminal on stdin. Text that the program writes to `/dev/tty` goes there. masen copies the window size of a second terminal at the next size change of the terminal on stdin.
+
+- **Stdin is a terminal:** masen gives the program the slave side of the pseudo-terminal of stdin as its controlling terminal. Only this terminal is in raw mode and sends input. The program runs as its foreground process group. So `/dev/tty`, password prompts and job control work. Window size changes are copied, and the program gets the signal `SIGWINCH`. When the program exits, masen waits briefly, discards pending input (answers to escape-sequence queries and anything typed ahead, so none reaches your shell) and restores the terminal.
+- **Stdin is a pipe, a file or `/dev/null`:** the program gets no controlling terminal. An open of `/dev/tty` fails at once, so a prompt cannot wait for a secret. A stdout or stderr that is a terminal stays a terminal, and masen copies its size. Two such terminals get two pseudo-terminals. The host terminal stays in its normal mode, so Ctrl-C ends the whole pipeline as usual. masen does not discard the pending input of the terminal, because it did not read it. The next reader gets that input, also late replies of the terminal. So masen can also finish as a background job.
 
 The host terminal never enters the sandbox, so `TIOCSTI` input injection reaches only the sandbox's own terminal.
 
 With piped stdin, prompts and other text through `/dev/tty` do not work. There is also no key input, no job control and no `SIGWINCH` signal. A program can still write a prompt to stderr and read the answer from stdin, but the answer is then the piped data. To keep these functions, put the data in a file and keep terminal stdin. Do not use `masen PROGRAM < data.txt`, because stdin is then a file. Use `masen sh -c 'PROGRAM < data.txt'` instead.
+
+## Ctrl-Z, `fg` and `bg`
+
+If stdin is a terminal, Ctrl-Z works as without masen.
+
+- **Ctrl-Z:** the program stops. masen restores the terminal modes, discards the pending input and stops itself. The shell shows the prompt.
+- **`fg`:** masen sets raw mode again, copies the window size and resumes the program and its child processes. The program keeps its own terminal modes.
+- **`bg`:** masen needs the terminal, so it stops again. The program stays stopped until `fg`.
+- **`kill %1`:** the signal ends the stopped run. masen forwards the signal and resumes the program at once, so no process of the run stays. If the program survives the signal, masen waits for the foreground and then sets raw mode again.
+- **No shell can resume masen:** this is the case if masen leads an orphaned process group. masen waits briefly and then resumes the program.
+
+The proxy and the exposed ports do not answer while masen is stopped. If stdin is not a terminal, masen does no job control for the program.
 
 ## Reserved names
 
