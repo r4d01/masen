@@ -24,9 +24,13 @@ import (
 )
 
 // settleTime is how long Stop waits for late terminal replies before it
-// discards the pending host input. Without terminal input, it is only the
-// maximum wait for the output to drain.
+// discards the pending host input.
 const settleTime = 100 * time.Millisecond
+
+// drainTime is the maximum time that Stop waits for the remaining output of all
+// terminals together, for reads and for writes. A slow or paused terminal
+// loses the rest.
+const drainTime = 1500 * time.Millisecond
 
 // hostPTY is one pseudo-terminal and the host terminal that it serves.
 type hostPTY struct {
@@ -210,6 +214,22 @@ func (r *Relay) copyOut(p *hostPTY) {
 	}
 }
 
+// waitOutput waits until every output copier ended or the time is over. The
+// read deadline does not end a copier that blocks in a write to a paused host
+// terminal. That copier stays in its goroutine and ends with the process. It
+// owns its buffer, and the host terminal stays open.
+func (r *Relay) waitOutput(deadline time.Time) {
+	timer := time.NewTimer(time.Until(deadline))
+	defer timer.Stop()
+	for _, p := range r.ptys {
+		select {
+		case <-p.done:
+		case <-timer.C:
+			return
+		}
+	}
+}
+
 // copyIn copies host input to the master until the wake pipe is woken. It polls
 // and does not block in read, so it can stop without a close of the host stdin.
 func (r *Relay) copyIn() {
@@ -336,8 +356,8 @@ func (r *Relay) startInput() {
 }
 
 // Stop ends the relay and restores the terminal. It stops the copy and waits
-// for the output to drain, for a maximum of 100 ms. With terminal input, it
-// then waits until 100 ms have passed, discards the pending host input and
+// for the output to drain, for a maximum of 1.5 seconds. With terminal input,
+// it then waits until 100 ms have passed, discards the pending host input and
 // restores the terminal. Without terminal input, it does not wait more and
 // leaves the queued input, also late replies of the terminal, for the next
 // reader. It is safe to call more than once. Call it after the sandboxed
@@ -365,11 +385,9 @@ func (r *Relay) stop() {
 	// have the same deadline, so the total wait stays bounded.
 	for _, p := range r.ptys {
 		_ = p.slave.Close()
-		_ = p.master.SetReadDeadline(start.Add(settleTime))
+		_ = p.master.SetReadDeadline(start.Add(drainTime))
 	}
-	for _, p := range r.ptys {
-		<-p.done
-	}
+	r.waitOutput(start.Add(drainTime))
 	// Flush only a terminal that the relay reads. A background process group
 	// that calls TCFLSH on a terminal that it does not own gets SIGTTOU and
 	// stops. Without terminal input the relay left the host input alone, so

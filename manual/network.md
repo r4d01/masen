@@ -35,7 +35,7 @@ How entries match:
 
 ## Refused requests
 
-Nothing is printed during the run, so a terminal UI is not garbled. After the run, masen lists the requests the proxy refused: method, host and port, the reason, and `(xN)` for repeats. The list shows at most 100 entries, then `and N more`. The program itself gets a `403` with the reason.
+Nothing is printed during the run, so a terminal UI is not garbled. After the run, masen lists the requests the proxy refused: method, host and port, the reason, and `(xN)` for repeats. The list shows at most 100 entries, then `and N more`. The program itself gets a `403` with the reason. If stderr is a terminal that does not accept output, masen waits a maximum of 0.5 seconds for the list and then drops it. If stderr is a pipe or a file, masen waits for the reader. See [exit codes and errors](exit-codes.md).
 
 Two more entries can appear:
 
