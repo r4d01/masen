@@ -1,165 +1,127 @@
 # masen feedback
 
-Reviewed `main` at `e4a6761` on 2026-12-22. The [previous review and responses](https://github.com/r4d01/masen/blob/e4a67616aef4bd9a13041a844b0a4961b2ec020e/docs/FEEDBACK.md) remain in Git.
+Reviewed `main` at `572ee89` on 2026-12-22. The [previous review and responses](https://github.com/r4d01/masen/blob/572ee89680cf9a73975fd308d534a95a4fe0444e/docs/FEEDBACK.md) remain in Git.
 
-**All five previous cases passed.** The most useful next changes are to handle unknown terminal sizes and finish non-interactive commands promptly. I also found an issue with path validation and a test that depends on the caller's home directory.
+**All six previous items are closed.** Fix the URL output first. Then decide whether to reject null list items. That change would affect previously accepted project files. The other changes are small and independent.
 
-## Actions taken
+## What I verified
 
-This section and each paragraph that starts with **Action taken** are answers to the review. The other text is the original review, and its links and line numbers refer to `e4a6761`. All changes are in the feature `review-fixes-4` (merge `2904131`).
-
-| Section | Result |
+| Previous item | Result |
 | --- | --- |
-| 1. Zero terminal rows | Done |
-| 2. Redirected stdin | Done |
-| 3. Search permission | Done |
-| 4. Background job test | Done |
-| 5. Missing profile mount | Done, with a different ending for paths that end in `/` |
-| 6. Unused helper and comments | Done |
+| Menu size | Down and Enter ran the second entry with 0 × 0, 0 × 80 and 24 × 0 terminals. The terminal settings were restored. A 2 × 80 terminal still gave exit 125. |
+| Redirected stdin | `masen echo LINE42 </dev/null` produced `LINE42\r\n`. The extra 100 ms wait was gone. Queued input survived. |
+| Directory search | With `sub` at mode `0600`, `../sub/../notes` failed and `../notes` worked. Both worked at `0700`. |
+| Background job | The test passed with a group-writable `.config` in the caller's home. The helper uses its own home and the binary from its parent. |
+| Missing mounts | The starter previews named `claude` and `vscode`. Only the directory error suggested creating a directory. |
+| Cleanup | `TestResolveMountsPaths` now tests the production path. The unused `expand` helper and the two stale comments are gone. |
 
-## Previous feedback
+The [README quick start](../README.md#a-project-file-and-an-entrypoint) printed `hello`. I also used a project path with spaces, a hidden file, a symlink and two profiles. Each preview matched its launch. Only the `rw` profile changed the host file. I found no reason to restructure the CLI or rewrite the quick start.
 
-| Area | Result |
-| --- | --- |
-| Mount paths | Preview and launch refused the ambiguous symlink path. The tests also cover both orders of duplicate entries. A real directory before `..` worked. |
-| Background jobs | The job exited 0 without `SIGTTOU`. With redirected stdin, the next terminal reader received the queued line. |
-| File overlays | A `0755` script ran as `0700`. A `0644` file stayed non-executable as `0600`. The host files stayed unchanged. |
-| Imports | Both UTF-16 byte orders and an invalid UTF-8 directory name gave 125 and created no project file. UTF-8 imports kept `ro` and the entrypoint across six line endings. |
-| Test port | `TestEntrypointGetsItsProfiles` passed while a local listener held port 18081. |
+## 1. Keep URL credentials and query values out of import errors
 
-The README quick start printed `hello`. I also tested a project with spaces in its path, a hidden file and two profiles. Each preview matched its launch. Only the `rw` profile changed the host file.
-
-## 1. Treat zero terminal rows as an unknown height
-
-**Action taken:** done as suggested. `TestHeightBoundary` has the case for zero rows.
-
-**Medium priority.** On a new pseudo-terminal with two entrypoints, plain `masen` exited 125 with “the entrypoint menu does not fit the terminal”. The terminal reported zero rows. The workaround is `masen --entrypoint NAME`.
-
-[Choose](../internal/menu/menu.go#L75) handles a failed size query and a zero width. A successful query with zero height still triggers the height limit. Apply the limit only when the height is known.
-
-```go
-if h > 0 && len(items)+1 > h-1 {
-	return 0, ErrDoesNotFit
-}
-```
-
-Add `{0, true}` to [TestHeightBoundary](../internal/menu/menu_test.go#L271). Check that Down and Enter select the second entry and that the terminal settings return to their original values.
-
-| Rows × columns | Current | Temporary fix |
-| --- | --- | --- |
-| 0 × 0 and 0 × 80 | Exit 125 | Second entry ran |
-| 2 × 80 | Exit 125 | Exit 125 |
-| 24 × 0 and 24 × 80 | Second entry ran | Second entry ran |
-
-## 2. Avoid the extra wait and carriage return with redirected stdin
-
-**Action taken:** done as suggested. The queued input test checks the exact output bytes and the settings of the host terminal. It writes the time of `Stop` to the test log and has no time limit.
-
-**Medium priority.** Run `masen echo LINE42 </dev/null` with stdout and stderr on a pseudo-terminal. I measured from the arrival of `LINE42` to observed process exit. Each result is the median of five runs with a 5 ms polling interval.
-
-| Session | Current output | Current wait | Temporary fix |
-| --- | --- | --- | --- |
-| Redirected stdin | `LINE42\r\r\n` | 107 ms | `LINE42\r\n`, 5 ms |
-| Terminal stdin | `LINE42\r\n` | 107 ms | `LINE42\r\n`, 107 ms |
-
-[Relay.stop](../internal/term/relay.go#L239) now skips the input flush for output-only sessions. It still waits for late replies that it will leave in the queue. Keep the read deadline and wait for `outDone`. Move only the remaining sleep into the existing input branch.
-
-```go
-if r.in != nil {
-	if d := settleTime - time.Since(start); d > 0 {
-		time.Sleep(d)
-	}
-	_ = unix.IoctlSetInt(int(r.in.Fd()), unix.TCFLSH, unix.TCIFLUSH)
-}
-```
-
-Both the pseudo-terminal and the host terminal convert the newline. In [Start](../internal/term/relay.go#L78), when `!inTTY`, clear `unix.ONLCR` on the new slave with `settings.Oflag &^= unix.ONLCR`. Use `unix.IoctlGetTermios` and `unix.IoctlSetTermios`. Close the pair on failure. Leave the host settings alone.
-
-Extend [the queued input test](../internal/term/term_integration_test.go#L333) to check the exact output bytes before sending the queued line. Keep timing as a local measurement. Avoid a strict time limit in CI.
-
-## 3. Check directory search permission before processing `.` and `..`
-
-**Action taken:** done as suggested. masen now also refuses `../sub/.`, as the system does. `../sub/` still works. The manual gives the rule, and the changelog adds it to the breaking entry for mount paths.
-
-**Medium priority.** As a regular user, create sibling directories `project` and `sub` and a file `notes` beside them. Set `sub` to mode `0600`. Run these commands from `project`.
+**Medium priority.** This command needs no network. The wrong suffix stops the import before a download.
 
 ```sh
-stat ../sub/../notes
-masen --inspect --mount ../sub/../notes:ro
-masen --mount ../sub/../notes:ro cat ../notes
+masen --import 'https://example.invalid/x.yaml?token=DEMO#EXTRA'
 ```
 
-Linux returned `permission denied` for the first command. Both masen commands succeeded. The file was already readable through `../notes`. The discrepancy concerns validation of the requested path.
+The error included `?token=DEMO#EXTRA`. A simulated HTTP 404 for a valid template URL also printed `demo:PASS@` and the entire query. Users can copy these values into logs or bug reports.
 
-[resolve](../internal/spec/symlink.go#L66) checks the directory type, then removes `..` without asking the kernel to search that directory. Keep empty components separate. Use the literal `/.` suffix so `path.Join` cannot remove it.
+Use one display function in [source.Check](../internal/source/source.go#L33), [the redirect refusal](../internal/source/source.go#L98) and [the read error](../internal/hostrun/import.go#L61). Keep the original URL for the request. Keep `summary.Escape` for terminal output.
 
 ```go
-case "":
-	continue
-case ".", "..":
-	if _, err := f.Lstat(resolved + "/."); err != nil {
-		return "", nil, nil, err
+func Display(src string) string {
+	if !strings.Contains(src, "://") {
+		return src
 	}
-	if c.name == ".." {
-		resolved = path.Dir(resolved)
+	u, err := url.Parse(src)
+	if err != nil || u.Opaque != "" {
+		return "<invalid URL>"
 	}
-	continue
+	u.User, u.RawQuery, u.ForceQuery = nil, "", false
+	u.Fragment, u.RawFragment = "", ""
+	return u.String()
+}
 ```
 
-The temporary build returned 125 for the inaccessible path. The direct path still worked. Restoring `0700` made both paths work. Add these cases to [the mount tests](../e2e/mount_paths_test.go#L102). Skip the refusal check if the test account can search the directory.
+- Change [the query test](../internal/source/source_test.go#L30) to expect `https://h/x`. Cover a malformed URL and a local filename with `?`.
+- Extend [the URL import test](../internal/hostrun/import_integration_test.go#L273). Check that the reader gets the complete URL once. Return a 404 and check that stderr keeps the host, path and cause without the dummy values.
+- Add a query to [the refused redirect](../internal/source/source_integration_test.go#L38). Keep the existing success case that sends `?raw=1`.
+- Add this sentence to [Importing a template](../manual/import-edit.md#importing-a-template). “When masen prints the source URL in an error, it omits the user information, query and fragment.”
 
-## 4. Isolate the background job test
+## 2. Report null items in `env`, `allow` and `ports`
 
-**Action taken:** done as suggested. With a group-writable `.config` directory, the old test failed with 125 and the new test passed. No automated test covers this case.
+**Usability and compatibility.** I set both `NULL` and `READY` in the host environment. Import and preview returned 0 for each example.
 
-**Medium priority for test reliability.** [The helper](../e2e/process_test.go#L642) runs masen in the checkout with the caller's environment. With a temporary home and a group-writable `.config` directory, `TestProcBackgroundJobFinishes` failed with 125 before `echo` ran.
+| YAML | What the preview showed |
+| --- | --- |
+| `env: [NULL, READY]` | Only `READY` from this list |
+| `env: ["NULL", READY]` | Both names |
+| `allow: [null, example.com]` | Only `example.com` |
+| `ports: [3000, null]` | Only port 3000 |
 
-Use [newEnv](../e2e/harness_test.go#L72) inside the helper. Keep its process group, terminal output and wait logic.
+The YAML decoder skips null items when it fills the three `[]string` fields in [Grants](../internal/project/project.go#L23). A bare `-` in a block list also disappears. This affects the top level and profiles.
+
+I recommend reporting the line so the user can correct the list. Use a single `type grantList []string` for those three fields. In `UnmarshalYAML`, decode into a local `[]string` with `n.Decode(&values)`. Return any decode error. Check the original nodes before assigning `*g = values`.
 
 ```go
-e := newEnv(t)
-cmd := exec.Command(bin, "echo", "from-background")
-cmd.Dir = e.WorkDir
-cmd.Env = []string{"HOME=" + e.Home, "PATH=" + os.Getenv("PATH"), "NO_COLOR=1"}
+for _, item := range n.Content {
+	if followAlias(item).ShortTag() == "!!null" {
+		return fmt.Errorf("line %d: null item in a grant list. Remove the item or quote the name", item.Line)
+	}
+}
 ```
 
-The helper also re-enters [testMain](../e2e/harness_test.go#L35) and builds another binary. The parent already supplied `bin`. At the start of `testMain`, use `if os.Getenv(backgroundHelperEnv) != "" { return m.Run() }` to skip the second build.
+Use the existing [followAlias](../internal/project/variables.go#L143). Test both levels beside [TestPortsDecode](../internal/project/project_test.go#L528). Keep integer ports, empty lists, quoted names and empty mount modes valid. Check exit 125 after save and on the next preview. Only the save error ends in `; saved`.
 
-The isolated test passed with the same caller settings. Its time in the full suite fell from 1.73 s to 0.04 s on this machine.
+Add the rule to [Format](../manual/profiles.md#format) and [Unreleased](../CHANGELOG.md#unreleased). “Remove empty list items from `env`, `allow` and `ports`. Quote a literal name such as `"NULL"`.”
 
-## 5. Name the profile when a mount is missing
+## 3. Keep the profile name when a mount has the wrong type
 
-**Action taken:** done, with the suggested message and one addition. A profile path that ends in `/` gets `Create the directory or update the profile with masen --edit`. The Claude session path in the starter and in the recipe now ends in `/`, so its error tells the user to create the directory.
+**Low priority.** The previous fix covers missing paths. With `mounts: {"~/cache/": ro}` in profile `tools`, I created a regular file at `~/cache`. The error lost the profile name. Removing the file brought the name back.
 
-If two sources write the same missing path, the error names only the first source. Other mount errors, such as "is not a directory", still do not name the profile.
+Move the prefix from [missingError](../internal/spec/build.go#L287) to [the caller of resolveSpelling](../internal/spec/build.go#L77). Keep the existing hints. [Origin.String](../internal/spec/types.go#L70) already supplies `profile NAME`.
 
-**Usability.** I imported the starter into an empty home. `masen true` worked. The preview for `vscode` reported a missing Wayland socket and suggested `create it`. Creating a regular file there cannot start a Wayland session. A user with several profiles also needs to know which one to edit.
+```go
+if err != nil {
+	if sp.Origin.kind == kindProfile {
+		return Spec{}, fmt.Errorf("%s: %w", sp.Origin, err)
+	}
+	return Spec{}, err
+}
+```
 
-In [resolveSpelling](../internal/spec/build.go#L169), use `sp.Origin` for a missing profile mount. Keep the existing command-line hint. I checked this example in a temporary build.
+Extend [TestMissingPathInProfile](../internal/spec/build_test.go#L258) with `f.files("/home/u/cache")` and `build("~/cache/")`. Check the exact message and preserve the command-line case. Add this example to [the manual](../manual/mounts.md#L110).
 
 ```text
-masen: profile vscode: mount "/run/user/1000/wayland-0": /run/user/1000/wayland-0 does not exist. Check the path or update the profile with masen --edit
+masen: profile tools: mount "~/cache/": /home/you/cache is not a directory
 ```
 
-Quote the message in [Missing paths](../manual/mounts.md#L70). Test a missing path from the second profile in a `use` list. Check the profile name in both preview and launch. Keep the test independent of an installed desktop.
+## 4. Simplify the terminal test
 
-## 6. Remove the unused path helper and stale comments
+[readExactly](../internal/term/term_integration_test.go#L387) ignores read errors and waits 100 ms for extra output on every success. The regression inserts a carriage return before the newline.
 
-**Action taken:** done as suggested. `TestResolveMountsPaths` replaces `TestExpand`.
+In [the queued input test](../internal/term/term_integration_test.go#L333), write `"LINE42\nEND"` and expect `"LINE42\r\nEND"`. Set one three-second read deadline and check its error. Replace the polling loop and final read with the following code. Keep the string comparison.
 
-**Low priority.** [expand](../internal/spec/paths.go#L30) has only test callers. Production now uses `absolute` and `path.Clean` in [resolveMounts](../internal/spec/paths.go#L109).
+```go
+got := make([]byte, len(want))
+if _, err := io.ReadFull(f, got); err != nil {
+	t.Fatal(err)
+}
+```
 
-- Replace [TestExpand](../internal/spec/build_test.go#L176) with a table that calls `resolveMounts`. For `~/x/../y`, check both `Spellings[0].Abs == "/home/u/x/../y"` and `Dest == "/home/u/y"`.
-- Give [TestReplacedDefaults](../internal/spec/build_test.go#L462) an explicit expected destination for each row. Then delete `expand`.
-- Change [the host field comment](../internal/term/relay.go#L34) to `terminal for window size`. The flush now uses `r.in`.
-- Remove [the test naming comment](../e2e/mount_paths_test.go#L11). The helper names already show the prefix.
+This checks the bytes through `END`. It passed 20 runs. When I disabled the newline fix in a temporary build, it failed with `"LINE42\r\r\nEN"`.
+
+## 5. Clarify the import header rule for agents
+
+[Architecture](ARCHITECTURE.md#L86) says directory paths need no character rule. That applies to variable expansion. [ImportText](../internal/project/import.go#L26) writes the directory into a comment before YAML decoding. Replace the broad statement with this wording.
+
+> masen expands variables after it decodes YAML. During import, masen also writes the working directory into the first comment. This path must be UTF-8 and cannot contain control characters, U+2028 or U+2029.
 
 ## Verification
 
-**Action taken:** formatting, vet, unit tests, integration tests, end-to-end tests and the Linux builds for amd64 and arm64 passed on `main` after the merge. `govulncheck` passed on the feature branch before the merge. It has one finding in a required module, but masen does not call that code. The coverage run and the race detector were not run.
-
 I used Linux arm64, Go 1.27.5 and bubblewrap 0.12.0. Formatting, all three vet checks, unit tests, coverage, integration tests and static Linux builds for amd64 and arm64 passed.
 
-I tested the suggestions from all six sections together in a temporary Go overlay. Integration tests passed, including the replacement tests for `expand`. The checkout and the temporary build each passed 90 top-level end-to-end tests. Two ownership subtests skipped because the account cannot change ownership. The background helper skipped its standalone invocation and ran through the parent test.
+I tested sections 1–4 together in a temporary Go overlay. The integration suite passed. Both builds passed 92 top-level end-to-end tests. Two ownership subtests skipped because this account cannot change ownership. The background helper skipped its standalone invocation and ran through the parent test.
 
 I did not run the race detector, `govulncheck`, GUI applications or live logins. Only this review changed in the checkout.
