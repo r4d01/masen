@@ -1,6 +1,6 @@
 // Package bwrap turns a spec.Spec into the argument list of bubblewrap and the
 // extra file descriptors that it needs. It also checks the version of bubblewrap
-// and its setuid bit. It imports only the standard library and internal/spec.
+// and its setuid bit. It imports only the standard library, x/sys and internal/spec.
 //
 // Descriptor 3 is for the control channel. The caller passes it as
 // ExtraFiles[0]. The data descriptors that Args returns follow it: file i
@@ -19,6 +19,7 @@ import (
 	"syscall"
 
 	"github.com/r4d01/masen/internal/spec"
+	"golang.org/x/sys/unix"
 )
 
 const (
@@ -89,9 +90,36 @@ func (b *builder) data(flag string, open func() (*os.File, error), dest string) 
 	if err != nil {
 		return err
 	}
+	b.addData(flag, f, dest)
+	return nil
+}
+
+func (b *builder) addData(flag string, f *os.File, dest string) {
 	b.files = append(b.files, f)
 	b.add(flag, strconv.Itoa(firstDataFD+len(b.files)-1), dest)
+}
+
+// overlayFile adds a host file that the program may change without a change on
+// the host. Bubblewrap creates the copy with mode 0600. An executable source
+// gets mode 0700, so the program can still run it.
+func (b *builder) overlayFile(m spec.Mount) error {
+	f, err := openOverlayFile(m.Source)
+	if err != nil {
+		return err
+	}
+	if executableByUs(f) {
+		// --perms applies only to the next operation.
+		b.add("--perms", "0700")
+	}
+	b.addData("--bind-data", f, m.Dest)
 	return nil
+}
+
+// executableByUs reports whether the process may run the open file. It asks
+// the kernel about the open file, not about a path, so a replaced path cannot
+// change the answer. If the check fails, the answer is false.
+func executableByUs(f *os.File) bool {
+	return unix.Faccessat2(int(f.Fd()), "", unix.X_OK, unix.AT_EMPTY_PATH|unix.AT_EACCESS) == nil
 }
 
 func (b *builder) bindRW(m spec.Mount) { b.add("--bind", m.Source, m.Dest) }
@@ -137,7 +165,7 @@ func (b *builder) mount(m spec.Mount) error {
 			b.tmpOverlay(m)
 			return nil
 		}
-		return b.data("--bind-data", func() (*os.File, error) { return openOverlayFile(m.Source) }, m.Dest)
+		return b.overlayFile(m)
 	case spec.ModeHide:
 		if m.Dir {
 			b.add("--tmpfs", m.Dest)

@@ -48,7 +48,7 @@ A third review found that a mount can give the program a different file from the
   - The manual tells that a search on `PATH` skips files without execute permission (127), and that an explicit path to such a file gives 126.
 
 ### 03-overlay-executables
-- **Status:** to do
+- **Status:** done
 - **Goal:** Keep an executable file executable when it is mounted alone with `overlay`.
 - **Touches:** internal/bwrap/ (bwrap.go, args_test.go), e2e/filesystem_test.go
 - **Depends on:** none
