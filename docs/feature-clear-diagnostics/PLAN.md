@@ -58,7 +58,7 @@ Each task also passes the lint, unit, integration and end-to-end commands.
 - **Done when:** no other escape function is left, and the escape tests are in the new package. The only changed output is in `connect`: it shows printable non-ASCII text as it is and doubles a backslash.
 
 ### 04-one-line-launch-errors
-- **Status:** to do
+- **Status:** done
 - **Goal:** A launch error stays on one line for each program name.
 - **Touches:** internal/sandboxinit/, e2e/entrypoint_test.go
 - **Depends on:** 03-escape-package
