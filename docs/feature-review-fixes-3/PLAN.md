@@ -36,7 +36,7 @@ A third review found that a mount can give the program a different file from the
   - The manual quotes the two new messages, and tests check the quotes.
 
 ### 02-background-jobs
-- **Status:** to do
+- **Status:** done
 - **Goal:** Let an output-only run finish in the background, and explain the terminal and exit code rules.
 - **Touches:** internal/term/ (relay.go, term_integration_test.go), e2e/process_test.go, manual/exit-codes.md
 - **Depends on:** none
