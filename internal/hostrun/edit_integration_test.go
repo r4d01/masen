@@ -8,6 +8,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"syscall"
 	"testing"
@@ -888,5 +889,153 @@ func wantKeptDraft(t *testing.T, f *editFixture, msg, want string) {
 	data, err := os.ReadFile(path)
 	if err != nil || string(data) != want {
 		t.Fatalf("draft has %d bytes, read error = %v", len(data), err)
+	}
+}
+
+const lockedProject = ": the project file is locked, probably by another masen --edit. Fix: finish that session; if it is stopped, resume it with fg"
+
+// startBlockedEdit starts an edit whose editor waits for the file "go" in the
+// directory of the record. The editor gives up after 10 seconds, so that a
+// second editor that starts by mistake cannot block the test. It returns the file
+// to create, and a function that waits for the end of the edit and returns its
+// exit code.
+func (f *editFixture) startBlockedEdit() (release string, wait func() int) {
+	f.t.Helper()
+	base := filepath.Dir(f.rec)
+	started, release := filepath.Join(base, "started"), filepath.Join(base, "go")
+	f.use(f.editor(`printf '%s' 'allow:
+  - first.example
+' > "$f"
+touch '` + started + `'
+n=0
+while [ ! -e '` + release + `' ] && [ $n -lt 500 ]; do sleep 0.02; n=$((n+1)); done`))
+	errf, err := os.Create(filepath.Join(f.t.TempDir(), "err"))
+	if err != nil {
+		f.t.Fatal(err)
+	}
+	in, err := os.Open("/dev/null")
+	if err != nil {
+		f.t.Fatal(err)
+	}
+	f.t.Cleanup(func() { in.Close() })
+	code := make(chan int, 1)
+	go func() { code <- f.run(in, errf) }()
+	waitFor(f.t, "the editor", func() bool { _, err := os.Stat(started); return err == nil })
+	return release, func() int {
+		select {
+		case c := <-code:
+			return c
+		case <-time.After(10 * time.Second):
+			f.t.Fatal("the first edit did not end")
+			return 0
+		}
+	}
+}
+
+// secondEdit runs another edit of the same directory and returns its exit code
+// and stderr. It shares no state with the first edit.
+func (f *editFixture) secondEdit() (int, string) {
+	f.t.Helper()
+	errf, err := os.Create(filepath.Join(f.t.TempDir(), "err"))
+	if err != nil {
+		f.t.Fatal(err)
+	}
+	defer errf.Close()
+	in, err := os.Open("/dev/null")
+	if err != nil {
+		f.t.Fatal(err)
+	}
+	defer in.Close()
+	env := f.envFor(in, nil, errf, func(chan<- os.Signal, ...os.Signal) {})
+	env.stopNotify = func(chan<- os.Signal) {}
+	code := editWith(editConfig{Home: f.home, Cwd: f.proj}, env)
+	b, _ := os.ReadFile(errf.Name())
+	return code, string(b)
+}
+
+func TestEditSecondSessionRefusedBeforeEditor(t *testing.T) {
+	f := newProjectFixture(t)
+	release, wait := f.startBlockedEdit()
+	// The first session must keep its lock when the garbage collector runs.
+	for range 10 {
+		runtime.GC()
+		time.Sleep(time.Millisecond)
+	}
+	code, msg := f.secondEdit()
+	if code != 125 || msg != "masen: "+f.projectPath+lockedProject+"\n" {
+		t.Errorf("second edit: exit %d, stderr %q", code, msg)
+	}
+	if n := len(f.calls()); n != 1 {
+		t.Errorf("%d editors started, want 1: %v", n, f.calls())
+	}
+	if n := f.tmpEntries(); len(n) != 1 {
+		t.Errorf("the refused session made an editing directory: %v", n)
+	}
+	if err := os.WriteFile(release, nil, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if c := wait(); c != 0 {
+		t.Fatalf("first edit exit %d", c)
+	}
+	if got, _ := f.projectText(); got != "allow:\n  - first.example\n" {
+		t.Errorf("project file = %q", got)
+	}
+}
+
+// Every way out of a session releases the lock.
+func TestEditReleasesLockOnEveryReturnPath(t *testing.T) {
+	cases := map[string]string{
+		"no change":      `true`,
+		"editor failure": `exit 3`,
+		"saved":          "printf 'allow:\\n  - x.example\\n' > \"$f\"",
+		"invalid text":   "printf 'bogus: 1\\n' > \"$f\"",
+		"oversize":       `head -c 1100000 /dev/zero | tr '\0' '#' > "$f"`,
+		"conflict": "umask 077\nprintf 'allow:\\n  - mine.example\\n' > \"$f\"\n" +
+			"printf 'allow:\\n  - theirs.example\\n' > \"$PROJECT_FILE.new\" && mv \"$PROJECT_FILE.new\" \"$PROJECT_FILE\"",
+	}
+	for name, body := range cases {
+		t.Run(name, func(t *testing.T) {
+			f := newProjectFixture(t)
+			f.use(f.editor(body))
+			f.simple("")
+			f.wantUnlocked()
+		})
+	}
+	t.Run("editor not found", func(t *testing.T) {
+		f := newProjectFixture(t)
+		f.use("masen-no-such-editor")
+		code, msg := f.simple("")
+		wantCode(t, code, 125, msg)
+		f.wantUnlocked()
+	})
+}
+
+// wantUnlocked checks that a new session can lock the project file.
+func (f *editFixture) wantUnlocked() {
+	f.t.Helper()
+	o, err := project.LockForEdit(f.home, f.proj)
+	if err != nil {
+		f.t.Fatalf("the project file is still locked: %v", err)
+	}
+	o.Unlock()
+}
+
+// An import from a directory whose project file is locked works: --import takes no
+// lock and does not look at the lock.
+func TestImportFromLockedDirIgnoresLock(t *testing.T) {
+	f, other := newDirFixture(t, "allow:\n  - example.com\n", 0o600)
+	held, err := project.LockForEdit(f.home, other)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer held.Unlock()
+	f.use(f.editor(`:`))
+	code, msg := f.simple("y\n")
+	wantCode(t, code, 0, msg)
+	if got, _ := f.projectText(); !strings.Contains(got, "example.com") {
+		t.Errorf("project file = %q", got)
+	}
+	if _, err := project.LockForEdit(f.home, other); err == nil {
+		t.Error("the import released the lock of the other session")
 	}
 }

@@ -52,7 +52,7 @@ func load(home, physicalCwd string, uid int, host Host) (Result, error) {
 
 // checked is what readChecked returns: the bytes of the project file, a flag that
 // shows if the project file exists, and the device and inode of the descriptor that
-// readChecked read.
+// openChecked opened.
 type checked struct {
 	data     []byte
 	exists   bool
@@ -60,53 +60,77 @@ type checked struct {
 	mode     uint32 // permission bits of the file (fstat Mode & 0777)
 }
 
-// readChecked is the only function that opens a project file. Load, ReadForEdit and
-// Save use it. They do not open project files themselves. In order, it:
+// readChecked opens a project file with openChecked and reads it with readOpened.
+// Load and Save use it, and so does ReadForEdit. A missing file is not an error:
+// the caller decides what it means.
+func readChecked(home, path string, uid int) (checked, error) {
+	f, c, err := openChecked(home, path, uid)
+	if err != nil || f == nil {
+		return checked{}, err
+	}
+	defer f.Close()
+	c.data, err = readOpened(f, path)
+	if err != nil {
+		return checked{}, err
+	}
+	return c, nil
+}
+
+// openChecked is the only function that opens a project file. In order, it:
 //
 //  1. checks the directories up to $HOME;
-//  2. runs Lstat on the path. A missing file gives exists false. A symlink is
-//     refused. Any other type than a regular file (FIFO, socket, device,
-//     directory) is refused and not opened, because a FIFO with no writer blocks
-//     on open;
+//  2. runs Lstat on the path. A missing file gives a nil file and exists false.
+//     A symlink is refused. Any other type than a regular file (FIFO, socket,
+//     device, directory) is refused and not opened, because a FIFO with no
+//     writer blocks on open;
 //  3. opens the path with O_NOFOLLOW|O_NONBLOCK|O_NOCTTY|O_CLOEXEC, so that a
 //     path changed to a FIFO or symlink after Lstat cannot block or be
 //     followed;
 //  4. runs fstat on the descriptor. It must be a regular file with the device
 //     and inode from Lstat, or the project file "changed while being checked";
 //  5. applies the hardlink, owner and mode checks to the fstat result;
-//  6. clears O_NONBLOCK and reads the file through the 1 MiB limit.
+//  6. clears O_NONBLOCK.
 //
-// A missing file is not an error. The caller decides what it means.
-func readChecked(home, path string, uid int) (checked, error) {
+// The caller closes the file. The result has no data.
+func openChecked(home, path string, uid int) (*os.File, checked, error) {
 	if err := checkDirs(home, uid); err != nil {
-		return checked{}, err
+		return nil, checked{}, err
 	}
 	var lst unix.Stat_t
 	if err := unix.Lstat(path, &lst); err != nil {
 		if errors.Is(err, unix.ENOENT) {
-			return checked{}, nil
+			return nil, checked{}, nil
 		}
-		return checked{}, fmt.Errorf("%s: %w", path, err)
+		return nil, checked{}, fmt.Errorf("%s: %w", path, err)
 	}
 	switch lst.Mode & unix.S_IFMT {
 	case unix.S_IFREG:
 	case unix.S_IFLNK:
-		return checked{}, errSymlink(path)
+		return nil, checked{}, errSymlink(path)
 	default:
-		return checked{}, errNotRegular(path)
+		return nil, checked{}, errNotRegular(path)
 	}
 	fd, err := unix.Open(path, unix.O_RDONLY|unix.O_NOFOLLOW|unix.O_NONBLOCK|unix.O_NOCTTY|unix.O_CLOEXEC, 0)
 	switch {
 	case err == nil:
 	case errors.Is(err, unix.ELOOP):
-		return checked{}, errSymlink(path)
+		return nil, checked{}, errSymlink(path)
 	case errors.Is(err, unix.ENOENT):
-		return checked{}, errChanged(path)
+		return nil, checked{}, errChanged(path)
 	default:
-		return checked{}, fmt.Errorf("%s: %w", path, err)
+		return nil, checked{}, fmt.Errorf("%s: %w", path, err)
 	}
 	f := os.NewFile(uintptr(fd), path)
-	defer f.Close()
+	c, err := checkOpened(fd, &lst, path, uid)
+	if err != nil {
+		f.Close()
+		return nil, checked{}, err
+	}
+	return f, c, nil
+}
+
+// checkOpened runs steps 4 to 6 of openChecked on the descriptor.
+func checkOpened(fd int, lst *unix.Stat_t, path string, uid int) (checked, error) {
 	var st unix.Stat_t
 	if err := unix.Fstat(fd, &st); err != nil {
 		return checked{}, fmt.Errorf("%s: %w", path, err)
@@ -124,14 +148,19 @@ func readChecked(home, path string, uid int) (checked, error) {
 	if err != nil {
 		return checked{}, fmt.Errorf("%s: %w", path, err)
 	}
+	return checked{exists: true, dev: uint64(st.Dev), ino: uint64(st.Ino), mode: uint32(st.Mode) & 0o777}, nil
+}
+
+// readOpened reads a file that openChecked opened, through the 1 MiB limit.
+func readOpened(f *os.File, path string) ([]byte, error) {
 	data, err := io.ReadAll(io.LimitReader(f, maxSize+1))
 	if err != nil {
-		return checked{}, fmt.Errorf("%s: %w", path, err)
+		return nil, fmt.Errorf("%s: %w", path, err)
 	}
 	if len(data) > maxSize {
-		return checked{}, &Refusal{path, errTooLargeProblem, errTooLargeFix}
+		return nil, &Refusal{path, errTooLargeProblem, errTooLargeFix}
 	}
-	return checked{data: data, exists: true, dev: uint64(st.Dev), ino: uint64(st.Ino), mode: uint32(st.Mode) & 0o777}, nil
+	return data, nil
 }
 
 var (

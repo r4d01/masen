@@ -10,14 +10,79 @@ import (
 	"golang.org/x/sys/unix"
 )
 
-// Original is a project file as ReadForEdit found it. Save uses the device, inode and
-// bytes to find changes that occurred meanwhile.
+// Original is a project file as ReadForEdit or LockForEdit found it. Save uses
+// the device, inode and bytes to find changes that occurred meanwhile.
 type Original struct {
 	Path   string
 	Exists bool   // false when the project file is missing
 	Data   []byte // not decoded; nil when !Exists
 
 	dev, ino uint64
+	file     *os.File // the locked project file; nil without a lock
+}
+
+// Unlock closes the locked project file and so releases the lock. It does
+// nothing for an Original without a lock. Call it when the session ends, also
+// after Save: the deferred call keeps the file reachable, so that the garbage
+// collector cannot close it and release the lock too early.
+func (o Original) Unlock() error {
+	if o.file == nil {
+		return nil
+	}
+	return o.file.Close()
+}
+
+// LockForEdit is ReadForEdit with an exclusive lock on the project file. The lock
+// is on the open file, not on the path, and the kernel releases it when the file is
+// closed or the process ends. A missing project file has no lock: Exists is false.
+// If another session holds the lock, LockForEdit refuses at once. The caller calls
+// Unlock when the session ends.
+func LockForEdit(home, physicalCwd string) (Original, error) {
+	return lockForEdit(home, physicalCwd, os.Geteuid(), unix.Flock)
+}
+
+// lockForEdit is LockForEdit with the owner and the flock call as parameters, so
+// that tests can replace them.
+func lockForEdit(home, physicalCwd string, uid int, flock func(fd, how int) error) (Original, error) {
+	path, err := Path(home, physicalCwd)
+	if err != nil {
+		return Original{}, err
+	}
+	f, c, err := openChecked(home, path, uid)
+	if err != nil || f == nil {
+		return Original{Path: path}, err
+	}
+	if err := lockOpened(f, c, path, flock); err != nil {
+		f.Close()
+		return Original{Path: path}, err
+	}
+	data, err := readOpened(f, path)
+	if err != nil {
+		f.Close()
+		return Original{Path: path}, err
+	}
+	return Original{Path: path, Exists: true, Data: data, dev: c.dev, ino: c.ino, file: f}, nil
+}
+
+// lockOpened locks a file that openChecked opened, and checks that the path still
+// names this file. A save of another session can replace the path before the lock.
+// The lock then protects a file that nobody uses.
+func lockOpened(f *os.File, c checked, path string, flock func(fd, how int) error) error {
+	err := flock(int(f.Fd()), unix.LOCK_EX|unix.LOCK_NB)
+	for errors.Is(err, unix.EINTR) {
+		err = flock(int(f.Fd()), unix.LOCK_EX|unix.LOCK_NB)
+	}
+	if errors.Is(err, unix.EWOULDBLOCK) {
+		return &Refusal{path, "the project file is locked, probably by another masen --edit", "finish that session; if it is stopped, resume it with fg"}
+	}
+	if err != nil {
+		return &Refusal{path, "cannot lock the project file: " + err.Error(), "change the project file directly with your editor"}
+	}
+	var now unix.Stat_t
+	if err := unix.Lstat(path, &now); err != nil || uint64(now.Dev) != c.dev || uint64(now.Ino) != c.ino {
+		return errChanged(path)
+	}
+	return nil
 }
 
 // ReadForEdit runs the same checks as Load. It returns the bytes of the project file
