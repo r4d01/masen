@@ -33,6 +33,15 @@ masen allocates one pseudo-terminal for each host terminal. Streams that use the
 - **Stdin is a terminal:** masen gives the program the slave side of the pseudo-terminal of stdin as its controlling terminal. Only this terminal is in raw mode and sends input. The program runs as its foreground process group. So `/dev/tty`, password prompts and job control work. Window size changes are copied, and the program gets the signal `SIGWINCH`. When the program exits, masen waits briefly, discards pending input (answers to escape-sequence queries and anything typed ahead, so none reaches your shell) and restores the terminal.
 - **Stdin is a pipe, a file or `/dev/null`:** the program gets no controlling terminal. An open of `/dev/tty` fails at once, so a prompt cannot wait for a secret. A stdout or stderr that is a terminal stays a terminal, and masen copies its size. Two such terminals get two pseudo-terminals. The host terminal stays in its normal mode, so Ctrl-C ends the whole pipeline as usual. masen does not discard the pending input of the terminal, because it did not read it. The next reader gets that input, also late replies of the terminal. So masen can also finish as a background job.
 
+A host terminal can stop its output. This is the case after Ctrl-S on a terminal that is not in raw mode, for example the stdout terminal if stdin is a pipe, a file or another terminal. It is also the case if the program behind the terminal does not read. At the end of a run, masen then uses these limits:
+
+- **Output:** masen waits a maximum of 1.5 seconds for the remaining output of all terminals together. Then it restores the terminal and drops the rest. A slow terminal gets all output that it reads in this time.
+- **Messages after the run:** these are the list of refused requests, a proxy error and a setup failure. masen writes them in one step and waits a maximum of 0.5 seconds. It drops them if the terminal does not accept them.
+- **Stderr is a pipe or a file:** masen waits for the reader without a limit, so `masen PROGRAM 2>&1 | less` keeps the list.
+- **Exit code:** it does not change.
+
+If the terminal stops its output during the run, the program waits, as without masen. If stdin is a terminal, masen puts it in raw mode, so Ctrl-S goes to the program and not to the host terminal.
+
 The host terminal never enters the sandbox, so `TIOCSTI` input injection reaches only the sandbox's own terminal.
 
 With piped stdin, prompts and other text through `/dev/tty` do not work. There is also no key input, no job control and no `SIGWINCH` signal. A program can still write a prompt to stderr and read the answer from stdin, but the answer is then the piped data. To keep these functions, put the data in a file and keep terminal stdin. Do not use `masen PROGRAM < data.txt`, because stdin is then a file. Use `masen sh -c 'PROGRAM < data.txt'` instead.

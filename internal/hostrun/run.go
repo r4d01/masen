@@ -1,6 +1,7 @@
 package hostrun
 
 import (
+	"bytes"
 	"errors"
 	"fmt"
 	"net"
@@ -11,6 +12,8 @@ import (
 	"sync"
 	"syscall"
 	"time"
+
+	xterm "golang.org/x/term"
 
 	"github.com/r4d01/masen/internal/control"
 	"github.com/r4d01/masen/internal/escape"
@@ -25,6 +28,10 @@ import (
 // bubblewrap exits. Without it, a grandchild that kept the sandbox end open
 // could hold masen back.
 const doneWait = 2 * time.Second
+
+// messageWait is the time that run waits to write its messages after the run
+// to a terminal. A paused terminal must not hold masen back.
+const messageWait = 500 * time.Millisecond
 
 // runConfig is everything that the run entry point needs. run owns Files and
 // must close them.
@@ -162,6 +169,7 @@ forward:
 
 	relay.Stop()
 
+	var msgs bytes.Buffer
 	dropped := 0
 	if cfg.Forward != nil {
 		cfg.Forward.Close()
@@ -171,18 +179,47 @@ forward:
 	// Serve ends with net.ErrClosed when the channel closed first (the sandbox
 	// ended). It ends with http.ErrServerClosed after our Close.
 	if err := <-serveErr; err != nil && !errors.Is(err, http.ErrServerClosed) && !errors.Is(err, net.ErrClosed) {
-		fmt.Fprintf(env.stderr, "masen: proxy: %s\n", escape.String(err.Error()))
+		fmt.Fprintf(&msgs, "masen: proxy: %s\n", escape.String(err.Error()))
 	}
 	l.Close()
 
 	list, others := p.Refused()
-	summary.PrintRefusals(env.stderr, toSummary(list, others, l.Refused(), dropped), cfg.Color)
+	summary.PrintRefusals(&msgs, toSummary(list, others, l.Refused(), dropped), cfg.Color)
 
 	state := cmd.ProcessState
-	if !started {
-		return failf(env.stderr, "the sandbox setup failed (bubblewrap exited with %s before the program started)", describe(state))
+	var code int
+	if started {
+		code = statusCode(state)
+	} else {
+		code = failf(&msgs, "the sandbox setup failed (bubblewrap exited with %s before the program started)", describe(state))
 	}
-	return statusCode(state)
+	writeMessages(env.stderr, msgs.Bytes())
+	return code
+}
+
+// writeMessages writes the messages after the run in one step. If w is a
+// terminal, it waits a maximum of messageWait: a paused terminal blocks the
+// write, and the blocked goroutine ends with the process. For a pipe or a
+// file, it waits for the write.
+func writeMessages(w *os.File, msgs []byte) {
+	if len(msgs) == 0 {
+		return
+	}
+	if !xterm.IsTerminal(int(w.Fd())) {
+		_, _ = w.Write(msgs)
+		return
+	}
+	done := make(chan struct{})
+	go func() {
+		defer close(done)
+		_, _ = w.Write(msgs)
+	}()
+	timer := time.NewTimer(messageWait)
+	defer timer.Stop()
+	select {
+	case <-done:
+	case <-timer.C:
+	}
 }
 
 func describe(state *os.ProcessState) string {
