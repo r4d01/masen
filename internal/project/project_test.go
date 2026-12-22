@@ -547,9 +547,9 @@ func TestPortsDecode(t *testing.T) {
 
 func TestGrantListRefusesNullItems(t *testing.T) {
 	items := map[string]string{
-		"NULL":  "[NULL, a]",
-		"~":     "[a, ~]",
-		"bare":  "\n  - a\n  -\n",
+		"NULL": "[NULL, a]",
+		"~":    "[a, ~]",
+		"bare": "\n  - a\n  -\n",
 	}
 	for _, field := range []string{"env", "allow", "ports"} {
 		for name, list := range items {
