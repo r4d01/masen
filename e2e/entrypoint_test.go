@@ -135,3 +135,39 @@ func TestMenuSignalEndsMasenBySignal(t *testing.T) {
 		})
 	}
 }
+
+// TestLaunchErrorsStayOnOneLine runs programs whose names hold a newline. The
+// diagnostic must use one line and keep its exit code.
+func TestLaunchErrorsStayOnOneLine(t *testing.T) {
+	e := newEnv(t)
+	script := e.WorkDir + "/dir\nname"
+	if err := os.Mkdir(script, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	script += "/script"
+	if err := os.WriteFile(script, []byte("#!/not-installed/interp\n"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	for _, tc := range []struct {
+		name string
+		prog string
+		code int
+	}{
+		{"missing name", "bad\nname", 127},
+		{"missing interpreter", script, 126},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			r := run(t, e, tc.prog)
+			if r.Code != tc.code {
+				t.Fatalf("exit %d, want %d\nstderr: %s", r.Code, tc.code, r.Stderr)
+			}
+			// The summary comes first. The launch error is the last line, and no
+			// line holds the text after the newline of the name.
+			lines := strings.Split(strings.TrimSuffix(r.Stderr, "\n"), "\n")
+			last := lines[len(lines)-1]
+			if !strings.HasPrefix(last, "masen: ") || !strings.Contains(last, `\x0a`) || strings.HasPrefix(last, "name") || strings.Contains(r.Stderr, "\nname") {
+				t.Errorf("want one escaped line, got %q", r.Stderr)
+			}
+		})
+	}
+}
