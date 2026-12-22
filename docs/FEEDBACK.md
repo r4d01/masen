@@ -1,220 +1,119 @@
 # masen feedback
 
-Reviewed `main` at `2ea2fe5` on 2026-12-22. The [previous review and responses](https://github.com/r4d01/masen/blob/2ea2fe5ff048749e81abcf73e69a96142194482a/docs/FEEDBACK.md) remain in Git.
+Reviewed `main` at `298abcf` on 2026-12-22. The [previous review and responses](https://github.com/r4d01/masen/blob/298abcf0c35f552d3a420abb8630f9c0c1172f88/docs/FEEDBACK.md) remain in Git.
 
-**Fix the terminal prompt and both import bugs first.** With piped input, the host terminal can [display a hidden answer](#5-protect-terminal-prompts-when-stdin-is-a-pipe). A successful import can [discard settings](#1-preserve-the-project-file-when-replacing-the-import-header) or [copy another project](#6-resolve-directory-links-before-processing-parent-directories). Both imports changed the working directory from read-only to writable in my tests.
-
-## Actions taken
-
-This section and each paragraph that starts with **Action taken** are answers to the review. The other text is the original review, and its links and line numbers refer to `2ea2fe5`. All changes are in the feature `review-fixes-2` (merge `5464858`).
-
-| Section | Result |
-| --- | --- |
-| 1. Import header | Done, with one more check of the directory name |
-| 2. Mounted files | Done |
-| 3. Write limit in the test | Done |
-| 4. Cleanup | Done |
-| 5. Terminal prompts | Done in a different way: `/dev/tty` fails immediately |
-| 6. Directory links | Done |
-| 7. Input after Enter | Done |
-| 8. Missing interpreter | Done |
+**Fix mount paths first.** A mount can give the program a different file from the one the user named. Next, fix terminal cleanup for background jobs. Both issues affect ordinary CLI use.
 
 ## Previous feedback
 
-All five items are closed. I checked the following behavior.
+All eight original cases are addressed. The changes keep the existing package boundaries. I found no dead production code in the changes.
 
-- I followed the preview hint and added `--entrypoint hello`. The read-only mount, path containing spaces and port stayed in the preview.
-- In a temporary checkout, the README test rejected an unused profile with `env: [HOME]`. It accepted a missing read-only path in an unused profile.
-- Import reported `permission denied` for an inaccessible directory and created no project file.
-- A direct YAML error kept its line number. An error in a merged mapping kept its cause without printing `line 0`.
-- The starter lists `claude` and `vscode`. Each uses its own profile and `git`. A direct `masen true` succeeded in a clean home.
+| Items | What I checked |
+| --- | --- |
+| 1 and 6. Imports | UTF-8 files with a byte order mark kept `ro` and the entrypoint across all six line endings. Relative and absolute paths through `link/..` copied the correct project. |
+| 2. File saves | The manual, starter and recipe explain the limit on replacing a mounted file by rename. |
+| 3 and 4. Tests and cleanup | The isolated write test and full coverage run passed. Preview and launch share the summary. Starter tests use the prepared mounts. The null cases still pass. |
+| 5. Prompts | With piped stdin, opening `/dev/tty` failed immediately with `ENXIO`. With terminal stdin, the prompt accepted hidden input and masen restored the terminal. |
+| 7. Menu | I sent Enter and the first line in one write. The program received that line in all three runs. |
+| 8. Exit codes | An executable script with a missing interpreter returned 126. A missing command returned 127. |
 
-## 1. Preserve the project file when replacing the import header
+Keep the new [terminal policy](../manual/exit-codes.md#terminal-sessions). It removes the wait for input and preserves Ctrl-C in pipelines. Update the [README feature list](../README.md#L15) to make the change visible.
 
-**Action taken:** done as suggested. `--import` now also refuses a working directory with U+2028 or U+2029 in its path. These characters end a YAML comment, so the name of a directory could add grants to the project file.
+> Masen forwards signals and returns the program's exit code. For interactive prompts, keep stdin connected to a terminal.
 
-**High priority because the command can succeed with different access.** [ImportText](../internal/project/import.go#L19) cuts at the first line feed. A carriage return alone also ends a YAML line. If the file contains no line feed, `strings.Cut` leaves the entire body empty.
+Clarify [exit code 126](../manual/exit-codes.md#codes) too. I put the project directory first on `PATH` and created a non-executable file named `plain`. The [lookup](../internal/sandboxinit/sandboxinit.go#L158) skipped it for `masen plain` (127). The explicit path `masen ./plain` gave 126. Keep the lookup and explain the difference.
 
-I imported a project into a second directory. The source contained the standard header, `mounts: {".": ro}` and an entrypoint named `hello`. I accepted the unchanged text in the editor.
+> A search on `PATH` skips files without execute permission. If no executable matches, masen returns 127. An explicit path to a file without execute permission gives 126.
 
-| Source format | Source preview | Import result | Destination preview |
-| --- | --- | --- | --- |
-| LF or CRLF | `ro`, `hello` | 0 | `ro`, `hello` |
-| CR only | `ro`, `hello` | 0, only the header saved | `rw`, no entrypoints |
-| UTF-8 byte order mark with LF or CRLF | `ro`, `hello` | 125, invalid text saved | YAML error |
+## 1. High priority — check mount paths before removing components
 
-The original stayed intact in every case. The byte order mark prevents the header match. Adding a new header moves the mark into the YAML body.
-
-**Suggested change**
-
-Keep a leading byte order mark at byte zero. Replace only the header text. Keep the original line ending and all subsequent bytes. For example, after the existing path check in `ImportText`, use the following logic.
-
-```go
-body, bom := strings.CutPrefix(string(template), "\uFEFF")
-header := headerPrefix + physicalCwd
-if bom {
-	header = "\uFEFF" + header
-}
-if strings.HasPrefix(body, headerPrefix) {
-	if i := strings.IndexAny(body, "\r\n\u0085\u2028\u2029"); i >= 0 {
-		return []byte(header + body[i:]), nil
-	}
-	body = ""
-}
-return []byte(header + "\n" + body), nil
-```
-
-I checked this example in a standalone Go program. All 72 combinations of headers, byte order marks, line endings and bodies passed, including repeated imports.
-
-Extend [TestImportText](../internal/project/import_test.go#L7) with these formats, mixed line endings and a marked template without a header. Import each result twice. Check for one header and compare the body byte for byte.
-
-Extend [TestImportFromDir](../e2e/import_test.go#L223) with the CR-only case. Check the destination mode and entrypoint with `--inspect`. Exit status alone missed this failure.
-
-## 2. Explain how programs can save a mounted file
-
-**Action taken:** done. The manual has the new section "How programs save a mounted file", with the explanation and the table. The recipe has a link to it, and the starter has the suggested comment.
-
-**Medium priority for usability.** The [starter](../templates/starter.yaml.tmpl#L29) and [Claude Code recipe](../manual/recipes.md#L80) say that `rw` keeps token refreshes. The result depends on how the application writes the file.
-
-I tested an ordinary settings file with bubblewrap 0.12.0. I wrote directly to the file, then used `os.replace` to rename a temporary file over it.
-
-| Mount | Direct write | Rename over the file | Host contents after exit |
-| --- | --- | --- | --- |
-| File, `rw` | Succeeded | `EBUSY` | Direct write |
-| File, `overlay` | Succeeded | `EBUSY` | Original |
-| Directory, `rw` | Succeeded | Succeeded | Replacement |
-| Directory, `overlay` | Succeeded | Succeeded | Original |
-
-This confirms the [known limitation](IDEAS.md#L20). I did not test a live token refresh. Keep the starter grants narrow. Add this explanation to [mount modes](../manual/mounts.md#L36) and link it from the recipe.
-
-> A program can write directly to a file mounted with `rw` or `overlay`. Replacing that file by rename can fail with “Device or resource busy”. Mounting its directory allows replacement and exposes the other files in that directory.
-
-Use `# rw keeps in-place writes. A refresh that replaces the file can fail.` in the starter.
-
-## 3. Restore the write limit before Go writes coverage data
-
-**Action taken:** done. The child process changes only the soft limit and restores it with `defer`. The coverage run passes.
-
-**Medium priority for maintainability.** The regular suite passes. This command fails on Go 1.27.5.
+I created sibling directories `left`, `right` and `project`. The link `left/link` pointed to `../right/sub`. The files `left/notes` and `right/notes` contained `LEFT` and `RIGHT`. From `project` I ran these commands.
 
 ```sh
-go test -count=1 -cover -run '^TestWriteTempFailureLeavesNothing$' ./internal/project
+cat ../left/link/../notes
+masen --inspect --mount ../left/link/../notes:ro
+masen --mount ../left/link/../notes:ro cat ../left/notes
 ```
 
-[The child process](../internal/project/writetemp_test.go#L17) sets both file size limits to 256 bytes. The write test passes. Go then fails to write its coverage report and the child exits 2.
+The host read `RIGHT`. The preview listed `left/notes`, and the sandbox read `LEFT`. Absolute paths, `~/` paths and YAML mounts gave the same result. The preview accurately described the wrong choice. Use the direct path `../right/notes` until this is fixed.
 
-Save the original limits and change only the soft limit. Restore it in the child before the test process exits.
+[expand](../internal/spec/paths.go#L12) cleans the path before [Build](../internal/spec/build.go#L73) checks it. This removes `link/..`. It also lets `../left/missing/../notes` succeed when `missing` does not exist. A trailing slash on a regular file also succeeds.
+
+**Suggested fix**
+
+- Keep the absolute spelling before cleaning. For example, use `cwd + "/" + p` for a relative path. Keep the clean destination for conflict checks.
+- Walk the original components in [resolve](../internal/spec/symlink.go#L46). Reject a non-directory when more components follow, including a trailing slash. Keep the link checks.
+- For paths with `..`, compare the original and cleaned targets. Refuse a mismatch with `mount "PATH" changes target after cleaning. Use the direct path`. Check each spelling before discarding duplicates.
+- Cover CLI and YAML in [filesystem tests](../e2e/filesystem_test.go#L237). Require exit 125 for ambiguous paths in preview and launch. Keep `../right/sub/../notes` working when `sub` is a real directory.
+
+A temporary build rejected the ambiguous and invalid paths. Direct paths and real parent directories worked. The `spec` and `bwrap` tests passed.
+
+## 2. High priority — let background jobs finish
+
+With job control enabled, run `masen true </dev/null &` and check `jobs`. Keep stdout and stderr on the terminal.
+
+I reproduced this setup on a pseudo-terminal with a separate background process group. The command finished, but masen stopped on `SIGTTOU`. Moving it to the foreground let it exit 0. In a foreground run, masen also discarded a line waiting for the next terminal reader.
+
+[Relay.stop](../internal/term/relay.go#L242) flushes host input even when masen uses the terminal only for output. Limit the flush to the terminal that supplied input.
 
 ```go
-var original syscall.Rlimit
-if err := syscall.Getrlimit(syscall.RLIMIT_FSIZE, &original); err != nil {
-	t.Fatal(err)
+if r.in != nil {
+	_ = unix.IoctlSetInt(int(r.in.Fd()), unix.TCFLSH, unix.TCIFLUSH)
 }
-lim := original
-lim.Cur = 256
-if err := syscall.Setrlimit(syscall.RLIMIT_FSIZE, &lim); err != nil {
-	t.Fatal(err)
+```
+
+Keep the output drain and the [interactive flush test](../internal/term/term_integration_test.go#L170). Document that an output-only session leaves queued input, including late terminal replies, for the next reader.
+
+Add a background case beside [the pipeline test](../e2e/process_test.go#L578). Use `waitpid` with `WUNTRACED` to detect a stop. Require a normal exit without a foreground handoff. A temporary build with the guard passed both manual cases and the terminal integration tests.
+
+## 3. Medium priority — keep executable scripts usable in file overlays
+
+I used a `0755` script named `demo` that printed a greeting.
+
+| Command | Mode inside | Exit |
+| --- | --- | --- |
+| `masen --mount demo:ro ./demo` | `0755` | 0 |
+| `masen --mount demo:overlay ./demo` | `0600` | 126, permission denied |
+| `masen --mount .:overlay ./demo` | `0755` | 0 |
+
+[The file branch](../internal/bwrap/bwrap.go#L140) uses `--bind-data` without a permission argument. Check execute access on the [open file](../internal/bwrap/bwrap.go#L162). For example, use `unix.Faccessat(int(f.Fd()), "", unix.X_OK, unix.AT_EMPTY_PATH|unix.AT_EACCESS)`. On success, add `--perms 0700` immediately before `--bind-data`. Otherwise keep `0600`.
+
+With bubblewrap 0.12.0, the temporary build ran the executable copy and kept a `0644` source non-executable. Extend [TestFSMountModesFile](../e2e/filesystem_test.go#L237) with both cases. Check that the host mode and contents stay unchanged. Keep file tests independent of directory overlay support.
+
+## 4. Medium priority — avoid saving mixed encodings on import
+
+A project with a UTF-16 byte order mark passed `--inspect` in both byte orders. Importing it into another directory returned 125 after saving invalid YAML. The [header code](../internal/project/import.go#L22) prepended UTF-8 bytes to UTF-16 text. A directory name containing byte `0xff` also broke an ordinary UTF-8 import.
+
+The simplest policy is to require UTF-8 for the new header and ask users to convert UTF-16 sources. Check before opening the editor. For example, in `ImportText` use these guards.
+
+```go
+if !utf8.ValidString(physicalCwd) {
+	return nil, fmt.Errorf("--import needs a UTF-8 working directory path")
 }
-t.Cleanup(func() {
-	if err := syscall.Setrlimit(syscall.RLIMIT_FSIZE, &original); err != nil {
-		t.Error(err)
+if len(template) >= 2 {
+	switch string(template[:2]) {
+	case "\xff\xfe", "\xfe\xff":
+		return nil, fmt.Errorf("--import needs UTF-8 text. Convert the UTF-16 source first")
 	}
-})
+}
 ```
 
-I verified this change in a temporary Go test overlay. The isolated test and the full unit coverage run passed. Keep the 728-byte write and the check for partial files.
+The guards left no destination file in all three cases. UTF-8 imports still passed. Add these cases to [import tests](../e2e/import_test.go#L267). Specify **UTF-8 byte order mark** in the [manual](../manual/import-edit.md#L23) and [changelog](../CHANGELOG.md#L19).
 
-## 4. Small cleanup opportunities
+## 5. Low priority — remove the fixed test port
 
-**Action taken:** done. The starter tests compare `m.Dest`, not `m.Path`, because the prepared mounts hold resolved paths. The tests keep a check for a missing entrypoint, because `forEntrypoint` returns empty grants for an unknown name.
+[TestEntrypointGetsItsProfiles](../internal/hostrun/hostrun_test.go#L1005) failed with `address already in use` when I held `127.0.0.1:18081`. The test only needs to check the origin of the port.
 
-I found no clearly unused production function. Keep the current package boundaries. These changes can stay local.
-
-### YAML checks
-
-The pinned YAML decoder handles null values before calling `UnmarshalYAML`. There are no direct calls in the project. Remove the initial `!!null` branches in [Mounts](../internal/project/project.go#L40), [Profiles](../internal/project/profiles.go#L22) and [Entrypoints](../internal/project/entrypoints.go#L27). Keep the [individual mount mode check](../internal/project/project.go#L61). Test that `mounts: null` gives no extra mounts and `mounts: {".": null}` makes the working directory read-only.
-
-### Summary
-
-[Preview and launch](../internal/hostrun/hostrun.go#L189) construct the same `summary.Info` and select the same color mode. Set `info` and `color` once before the branch. Call `summary.Print(d.stderr, info, color)` at the two existing points. This preserves the order of checks and output.
-
-### Starter tests
-
-[grantedPaths](../internal/hostrun/starter_template_test.go#L72) still rebuilds profile selection with three nested loops. Use `prepared.forEntrypoint(name).Mounts` from `prepareProject` and compare each `m.Path`. This checks the actual merge and removes a second implementation. Guard the [profile lookup](../internal/hostrun/starter_template_test.go#L103) against `-1` so a missing profile gives a useful test failure.
-
-## 5. Protect terminal prompts when stdin is a pipe
-
-**Action taken:** the secret can no longer show, but the solution is not the suggested one. The program gets a controlling terminal only if stdin is a terminal. If stdin is a pipe, a file or `/dev/null`, `/dev/tty` fails immediately and the host terminal stays in its normal mode.
-
-A prototype with raw mode from the start made the prompt work, but it broke pipelines. Ctrl-C did not stop the producer, and the terminal could stay in raw mode after `masen A | masen B`. The manual gives the costs of the solution and an alternative: `masen sh -c 'PROGRAM < data.txt'`.
-
-**High priority.** Avoid typing secrets at terminal prompts when piping data into masen. Use terminal input for these sessions until this works.
-
-I connected stdout and stderr to a controlling terminal and sent one line through a pipe to stdin. The program read that line, opened `/dev/tty`, disabled echo there and printed a prompt. I sent `demo-input` through the terminal. The host displayed the text. The program timed out without receiving it.
-
-The same prompt worked with terminal stdin. It also worked with piped stdin outside masen. I used dummy text for all tests.
-
-[Sandbox init](../internal/sandboxinit/sandboxinit.go#L76) assigns a controlling terminal even if only an output is a terminal. [The relay](../internal/term/relay.go#L83) sets raw mode and copies keystrokes only when stdin is a terminal. This breaks the [documented prompt behavior](../manual/exit-codes.md#terminal-sessions).
-
-**Suggested change**
-
-Keep the pipe in `r.stdin`. Use a separate input for `r.in` only if the output terminal matches the controlling terminal and masen runs in the foreground. Start raw mode and `copyIn` when `r.in != nil`. Restore the terminal on exit and on failure. Keep the host descriptor outside the sandbox. Without a usable terminal, make `/dev/tty` fail promptly.
-
-Extend [TestProcTerminalLayout](../e2e/process_test.go#L247) with this setup. Send the dummy answer only after the prompt appears. Check that the program receives both lines separately and that the terminal shows no answer. Check the terminal settings after exit.
-
-## 6. Resolve directory links before processing parent directories
-
-**Action taken:** done as suggested. The tests cover the relative form, the absolute form and a working directory reached through a link.
-
-**High priority.** `--import` can copy the wrong project even with ordinary LF line endings.
-
-1. Create sibling directories `left`, `right` and `dest`. Create `right/sub`.
-2. Run `ln -s ../right/sub left/link` from their parent directory.
-3. Give `left` a writable project with an entrypoint named `left`. Give `right` a read-only project with an entrypoint named `right`.
-4. From `dest`, run `masen --import ../left/link/..`. Accept the text unchanged.
-5. Run `masen --inspect`.
-
-The operating system resolves the source to `right`. The import exited 0 and the preview showed `left` and `rw`. Using the full absolute path gave the same result. Use `masen --import ../right` to avoid this case.
-
-[dirSource](../internal/hostrun/import.go#L76) checks the original path. [dirProject](../internal/hostrun/import.go#L89) calls `filepath.Abs`, which removes `link/..` before it resolves the link.
-
-Pass `cfg.Cwd` to `dirProject` as `cwd`. Use the physical working directory to build the path. Avoid `filepath.Join` here because it also cleans the path.
+Change [the fixture](../internal/hostrun/hostrun_test.go#L971) to `ports: ["%s:3000"]`. Reuse [freeTCPPort](../internal/hostrun/hostrun_test.go#L490) in `profileProject`.
 
 ```go
-if !filepath.IsAbs(dir) {
-	dir = cwd + "/" + dir
-}
-abs, err := filepath.EvalSymlinks(dir)
+e.project(t, fmt.Sprintf(profileFile, freeTCPPort(t)))
 ```
 
-I checked this example against `os.Stat` with relative and absolute paths and a working directory reached through a link. Extend [TestImportFromDir](../e2e/import_test.go#L223) with both path forms. Check for `right` and `ro` in the destination.
-
-## 7. Leave input after Enter for the selected program
-
-**Action taken:** done as suggested. The tests cover lines of 11 and 101 bytes on a pipe, and a line on a pseudo-terminal.
-
-**Medium priority.** I selected a program that reads one line. I sent `"\rfirst line\r"` to the menu in one terminal write. The program waited until I sent another line. It received only the second line in all three runs.
-
-[The menu](../internal/menu/menu.go#L141) reads up to 64 bytes. It returns at Enter and loses the rest of that read. A longer line can lose only its first part.
-
-Change the buffer to `buf := make([]byte, 1)`. Keep `pending` for escape sequences. Add a test beside [TestTerminalIsGivenBack](../internal/menu/menu_test.go#L350). Write `down + enter + line` to a pipe once, then close the writer. Check that `run` selects index 1. Read the same pipe and compare the remaining bytes with `line`.
-
-The current menu left 0 of 11 bytes and 41 of 101 bytes. With the one-byte buffer, both cases and all existing menu tests passed in a temporary Go overlay.
-
-## 8. Distinguish a missing interpreter from a missing command
-
-**Action taken:** done as suggested. Only a failed lookup can give 127. The error text is the same as before.
-
-**Medium priority for scripts.** I ran `masen ./script` with an executable file that started with `#!/not-installed/my-python`. It returned 127, the same as `masen ./absent`. The [manual](../manual/exit-codes.md#codes) specifies 126 when masen finds a program but cannot run it.
-
-[runProgram](../internal/sandboxinit/sandboxinit.go#L157) found the script. `cmd.Start()` returned `ENOENT` because the interpreter was missing. [startFailure](../internal/sandboxinit/sandboxinit.go#L213) treats that error as a failed lookup.
-
-Return 127 for a missing program during lookup. Return 126 if `cmd.Start()` fails after a successful lookup. Keep the original error text. Add the executable script to [TestExitCodes](../internal/sandboxinit/integration_test.go#L154) with mode `0755` and expected code 126. Keep the missing path case at 127.
+The hostrun integration suite passed with this change while port 18081 was busy.
 
 ## Verification
 
-**Action taken:** formatting, vet, unit tests, integration tests, end-to-end tests and the Linux builds for amd64 and arm64 passed on `main` after the merge. The coverage run of `internal/project` passed on the feature branch. The race detector and `govulncheck` were not run.
+I used Linux arm64, Go 1.27.5 and bubblewrap 0.12.0. Formatting, all three vet checks, unit tests, coverage, integration tests and static Linux builds for amd64 and arm64 passed. All 80 top-level end-to-end tests passed. Two ownership subtests skipped because the account cannot change ownership.
 
-Formatting, vet, unit and integration tests passed. Static Linux builds passed for amd64 and arm64. All 74 top-level end-to-end tests passed on Linux arm64. Two ownership subtests skipped because this account cannot change file ownership.
-
-The separate coverage run fails on the unchanged checkout as described in section 3. I did not run the race detector, `govulncheck`, GUI applications or live logins. No implementation or test changes were applied to the checkout.
+I tested the proposed changes separately with temporary Go overlays. The checkout has no implementation or test changes. I did not run the race detector, `govulncheck`, GUI applications or live logins.
