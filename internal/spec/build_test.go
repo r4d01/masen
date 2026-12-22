@@ -822,3 +822,36 @@ func TestMissingPathMessagesAreQuoted(t *testing.T) {
 		}
 	}
 }
+
+func TestProfileNamedInPathErrors(t *testing.T) {
+	f := pathFixture(t)
+	build := func(path string) error {
+		src := Source{Origin: ProfileOrigin("tools"), Mounts: []MountEntry{me(path, ModeRO)}}
+		p, err := PrepareSources([]Source{src}, "/home/u", "/home/u/proj")
+		if err != nil {
+			t.Fatal(err)
+		}
+		in := f.input()
+		in.Prepared = p
+		_, err = Build(in)
+		return err
+	}
+	err := build("~/left/notes/")
+	want := `profile tools: mount "~/left/notes/": /home/u/left/notes is not a directory`
+	if err == nil || err.Error() != want {
+		t.Errorf("file with slash: %v", err)
+	}
+	err = build("~/left/link/../notes")
+	want = `profile tools: mount "~/left/link/../notes" changes target after cleaning. Use the direct path`
+	if err == nil || err.Error() != want {
+		t.Errorf("changed target: %v", err)
+	}
+	page, rerr := os.ReadFile("../../manual/mounts.md")
+	if rerr != nil {
+		t.Fatal(rerr)
+	}
+	quote := `masen: profile tools: mount "~/cache/": /home/you/cache is not a directory`
+	if !strings.Contains(string(page), quote) {
+		t.Errorf("manual/mounts.md does not quote %q", quote)
+	}
+}

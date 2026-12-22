@@ -20,7 +20,7 @@ A fifth review found four small problems. An import error can print a password o
 ## Tasks
 
 ### 01-url-display
-- **Status:** to do
+- **Status:** done
 - **Goal:** Keep credentials, queries and fragments of URLs out of import errors.
 - **Touches:** internal/source/, internal/hostrun/ (import.go, import_integration_test.go), manual/import-edit.md
 - **Depends on:** none
@@ -32,7 +32,7 @@ A fifth review found four small problems. An import error can print a password o
   - The manual tells what masen omits from the source URL in an error. It quotes the malformed redirect message, and a test checks the quote.
 
 ### 02-null-items
-- **Status:** to do
+- **Status:** done
 - **Goal:** Refuse null items in `env`, `allow` and `ports`, and name the line.
 - **Touches:** internal/project/ (project.go, project_test.go), internal/hostrun/ (hostrun_test.go, edit_integration_test.go), manual/profiles.md
 - **Depends on:** none
@@ -44,7 +44,7 @@ A fifth review found four small problems. An import error can print a password o
   - "Format" in the manual gives the rule and quotes the message, and a test checks the quote.
 
 ### 03-profile-in-path-errors
-- **Status:** to do
+- **Status:** done
 - **Goal:** Name the profile in each error of `resolveSpelling`.
 - **Touches:** internal/spec/ (build.go, build_test.go), manual/mounts.md
 - **Depends on:** none

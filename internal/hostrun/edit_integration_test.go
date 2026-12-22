@@ -737,6 +737,19 @@ func TestEditReportsInvalidProfile(t *testing.T) {
 	}
 }
 
+// A null item in a grant list is saved and reported.
+func TestEditReportsNullItem(t *testing.T) {
+	f := newProjectFixture(t)
+	f.use(f.editor(`printf '%s' "$BAD" > "$f"`))
+	t.Setenv("BAD", "env: [NULL, READY]\n")
+	code, msg := f.simple("")
+	wantCode(t, code, 125, msg)
+	line := "masen: " + f.projectPath + ": line 1: null item in a grant list. Remove the item or quote the name"
+	if msg != line+"; saved\n" {
+		t.Errorf("stderr = %q", msg)
+	}
+}
+
 // An rw entry that contains the config directory is saved and reported.
 func TestEditRWOverlapsProjectDir(t *testing.T) {
 	f := newProjectFixture(t)
