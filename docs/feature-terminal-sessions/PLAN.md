@@ -36,7 +36,7 @@ After this feature, Ctrl-Z and `fg` work as they do without masen, and each stre
 Each task also passes the lint, unit, integration and end-to-end commands.
 
 ### 01-report-stop
-- **Status:** to do
+- **Status:** done
 - **Goal:** The sandbox init sees each stop of the program and reports it to the host. masen does not act on the report yet.
 - **Touches:** internal/control/, internal/sandboxinit/
 - **Depends on:** none
