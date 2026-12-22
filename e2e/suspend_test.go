@@ -4,11 +4,13 @@ package e2e
 
 import (
 	"fmt"
+	"io"
 	"os"
 	"os/exec"
 	"path/filepath"
 	"strconv"
 	"strings"
+	"syscall"
 	"testing"
 	"time"
 )
@@ -334,15 +336,7 @@ func TestCtrlZWithoutShell(t *testing.T) {
 	cmd.Dir = e.WorkDir
 	cmd.Env = []string{"HOME=" + e.Home, "PATH=" + os.Getenv("PATH"), "NO_COLOR=1"}
 	master, out, done := startOnTerminal(t, cmd)
-	converse(t, master, out, "one")
-	master.WriteString(ctrlZ)
-	converse(t, master, out, "two") // the program answers only if it runs again
-	master.WriteString(ctrlD)
-	select {
-	case <-done:
-	case <-time.After(waitLimit):
-		t.Fatal("masen did not end after the end of input")
-	}
+	ctrlZThenAnswer(t, master, out, done)
 }
 
 // A program that survives SIGTERM must get raw mode and input again after fg.
@@ -397,4 +391,75 @@ func TestExtraContInBackground(t *testing.T) {
 	s.converse("second")
 	s.send(ctrlC)
 	s.nextPrompt()
+}
+
+// ctrlZThenAnswer types Ctrl-Z and checks that the program still answers.
+func ctrlZThenAnswer(t *testing.T, master *os.File, out *procBuf, done chan error) {
+	t.Helper()
+	converse(t, master, out, "one")
+	master.WriteString(ctrlZ)
+	// A line sent at once can reach the program before it stops. The line
+	// is new, so only a program that runs again can answer it.
+	time.Sleep(500 * time.Millisecond)
+	converse(t, master, out, "two")
+	master.WriteString(ctrlD)
+	select {
+	case <-done:
+	case <-time.After(waitLimit):
+		t.Fatal("masen did not end after the end of input")
+	}
+}
+
+// A launcher can give masen a terminal on stdin that is not its controlling
+// terminal, for example with setsid and no TIOCSCTTY.
+func TestCtrlZWithoutControllingTerminal(t *testing.T) {
+	e := newEnv(t)
+	cmd := masenOnTerminalCmd(e, "sh", "-c", `while read l; do echo "got-$l"; done`)
+	cmd.SysProcAttr = &syscall.SysProcAttr{Setsid: true}
+	master, out, done := startOnTerminal(t, cmd)
+	ctrlZThenAnswer(t, master, out, done)
+}
+
+// The shell works on terminal A and stdin of masen is terminal B. After Ctrl-Z
+// on B, the shell sees the stopped job, but its fg gives the job terminal A and
+// not terminal B, so masen would stop again.
+func TestCtrlZWithShellOnOtherTerminal(t *testing.T) {
+	e := newEnv(t)
+	s := startJobShell(t, e)
+	other, otherSlave := openPTY(t)
+	t.Cleanup(func() { other.Close(); otherSlave.Close() })
+	out := &procBuf{}
+	go io.Copy(out, other)
+	s.send(masenBin + " " + readerProgram + " <" + otherSlave.Name() + " >" + otherSlave.Name() + " 2>&1\n")
+	s.masenPID()
+	converse(t, other, out, "one")
+	other.WriteString(ctrlZ)
+	time.Sleep(500 * time.Millisecond)
+	converse(t, other, out, "two")
+	other.WriteString(ctrlD)
+	s.nextPrompt()
+}
+
+// The shell ends while the job is stopped, and the terminal closes. No shell
+// can give the terminal back, and the program ignores SIGHUP. masen must
+// resume the program and end when the program loses its terminal.
+func TestClosedTerminalDuringSuspend(t *testing.T) {
+	e := newEnv(t)
+	s := startJobShell(t, e)
+	s.send(masenBin + ` sh -c 'trap "" HUP; while read l; do echo "got-$l"; done'` + "\n")
+	pid := s.masenPID()
+	t.Cleanup(func() { syscall.Kill(-pid, syscall.SIGKILL) })
+	s.converse("one")
+	s.master.WriteString(ctrlZ)
+	s.nextPrompt() // the shell shows the stopped job
+	syscall.Kill(s.pid, syscall.SIGKILL)
+	s.master.Close()
+	s.until("the end of masen", func() bool {
+		for _, p := range readProcs(t) {
+			if p.pid == pid && p.state != 'Z' {
+				return false
+			}
+		}
+		return true
+	})
 }

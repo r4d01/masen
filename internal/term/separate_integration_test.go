@@ -3,6 +3,7 @@
 package term
 
 import (
+	"bytes"
 	"errors"
 	"os"
 	"os/exec"
@@ -240,8 +241,78 @@ func TestRelayStopWaitIsBoundedForAllTerminals(t *testing.T) {
 	}
 	start := time.Now()
 	r.Stop()
-	if d := time.Since(start); d > 2*settleTime+settleTime/2 {
+	// The limit is for all terminals together. It is not for each terminal.
+	d := time.Since(start)
+	if d < drainTime-settleTime {
+		t.Errorf("Stop took %v and did not wait for the output limit of %v", d, drainTime)
+	}
+	if d > drainTime+drainTime/2 {
 		t.Errorf("Stop took %v for three terminals", d)
+	}
+}
+
+// A paused host terminal blocks the write of the output copier. Stop ends in
+// the output limit, restores the terminal and does not wait for the write.
+func TestRelayStopWithBlockedHostWrite(t *testing.T) {
+	_, inS := fakeHost(t)
+	_, outS := fakeHost(t) // nobody reads this master
+	before := termios(t, inS)
+	r, err := Start(inS, outS, outS)
+	if err != nil {
+		t.Fatal(err)
+	}
+	fillHost(t, outS)
+	// Output for the copier. Its write to the full host terminal blocks.
+	if _, err := r.Stdout().Write(bytes.Repeat([]byte("x"), 1000)); err != nil {
+		t.Fatal(err)
+	}
+	stopped := make(chan time.Duration, 1)
+	go func() {
+		start := time.Now()
+		r.Stop()
+		stopped <- time.Since(start)
+	}()
+	select {
+	case d := <-stopped:
+		if d > drainTime+drainTime/2 {
+			t.Errorf("Stop took %v", d)
+		}
+	case <-time.After(5 * drainTime):
+		t.Fatal("Stop waits for the blocked write")
+	}
+	if got := termios(t, inS); got != before {
+		t.Errorf("terminal modes after Stop:\n got %+v\nwant %+v", got, before)
+	}
+}
+
+// fillHost writes to the terminal until it is full. It uses another descriptor
+// with the non-blocking mode, so the descriptor of the relay stays blocking.
+// The kernel moves buffered bytes on its own after a failed write, so the
+// function repeats the write until a pause does not make room.
+func fillHost(t *testing.T, slave *os.File) {
+	t.Helper()
+	fd, err := unix.Open(slave.Name(), unix.O_WRONLY|unix.O_NONBLOCK|unix.O_NOCTTY|unix.O_CLOEXEC, 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer unix.Close(fd)
+	chunk := bytes.Repeat([]byte("f"), 4096)
+	for {
+		for {
+			_, err := unix.Write(fd, chunk)
+			if errors.Is(err, unix.EAGAIN) {
+				break
+			}
+			if err != nil {
+				t.Fatal(err)
+			}
+		}
+		time.Sleep(100 * time.Millisecond)
+		if _, err := unix.Write(fd, chunk); errors.Is(err, unix.EAGAIN) {
+			return
+		} else if err != nil {
+			t.Fatal(err)
+		}
 	}
 }
 

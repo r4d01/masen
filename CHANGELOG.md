@@ -32,9 +32,20 @@
 - Ctrl-Z now stops a run and returns control to the shell, and `fg` resumes
   it. Before, the terminal did not react, also not to Ctrl-C. After `bg`, the
   run stops again, because masen needs the terminal.
+  If the terminal on stdin is not the controlling terminal of masen, no shell
+  can resume the run. The program then continues at once and keeps its input.
 - If stdout and stderr are different terminals, each terminal now gets only its
   own output. Before, all output went to the stdout terminal. If stdin is a
   different terminal, text for `/dev/tty` now goes to the stdin terminal.
+- masen now ends within about 2 seconds after the program if the terminal output
+  is paused. It drops the output and the refused requests that the terminal does
+  not accept in this time, and it keeps the exit code. Before, masen waited until
+  the output continued, and the terminal could stay in raw mode.
+- A slow terminal now has 1.5 seconds for the last output of a program. Before,
+  it could lose output after 0.1 seconds.
+- If a terminal closes during a run, the program now loses it too, as without
+  masen. Before, a program that waited for input or output could continue to run
+  without a terminal.
 - The error for an `overlay` file that masen cannot open now names the profile
   of the mount.
 - The error for a program that cannot start now stays on one line, also if the

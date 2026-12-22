@@ -24,9 +24,13 @@ import (
 )
 
 // settleTime is how long Stop waits for late terminal replies before it
-// discards the pending host input. Without terminal input, it is only the
-// maximum wait for the output to drain.
+// discards the pending host input.
 const settleTime = 100 * time.Millisecond
+
+// drainTime is the maximum time that Stop waits for the remaining output of all
+// terminals together, for reads and for writes. A slow or paused terminal
+// loses the rest.
+const drainTime = 1500 * time.Millisecond
 
 // hostPTY is one pseudo-terminal and the host terminal that it serves.
 type hostPTY struct {
@@ -34,9 +38,21 @@ type hostPTY struct {
 	size       *os.File // host terminal that gives the window size
 	out        *os.File // host terminal that receives the output
 	outIsStdin bool     // out is the host stdin, until a stdout or stderr descriptor replaces it
-	master     *os.File
+	master     *os.File // never use master.Fd(): hangup can close the file at any time
 	slave      *os.File
 	done       chan struct{} // closed when the output copier ends
+}
+
+// hangup closes the master, so that the program loses the terminal like a
+// program without masen: its reads and writes fail and it gets SIGHUP if the
+// terminal is its controlling terminal. The kernel hangs up the slave side for
+// all holders, also for the slave that masen keeps open until Stop.
+//
+// Any goroutine can call it, also more than once. The copiers, the window size
+// copy and Stop use the master only through its methods, which fail with
+// os.ErrClosed after the close and never act on a reused descriptor number.
+func (p *hostPTY) hangup() {
+	_ = p.master.Close()
 }
 
 // Relay copies bytes between the host terminals and their pseudo-terminals.
@@ -169,7 +185,7 @@ func (r *Relay) winchLoop() {
 	defer close(r.winchDone)
 	for range r.winch {
 		for _, p := range r.ptys {
-			_ = copyWinsize(p.size, p.master)
+			_ = copyWinsize(p.size, p.master) // fails after a hangup
 		}
 	}
 }
@@ -183,17 +199,32 @@ func clearOnlcr(slave *os.File) error {
 	return unix.IoctlSetTermios(int(slave.Fd()), unix.TCSETS, tio)
 }
 
+// copyWinsize copies the window size of the host terminal to the master. The
+// master can be closed at any time, so the call reaches it only through
+// SyscallConn, which holds the descriptor open during the call.
 func copyWinsize(from, to *os.File) error {
 	ws, err := unix.IoctlGetWinsize(int(from.Fd()), unix.TIOCGWINSZ)
 	if err != nil {
 		return err
 	}
-	return unix.IoctlSetWinsize(int(to.Fd()), unix.TIOCSWINSZ, ws)
+	conn, err := to.SyscallConn()
+	if err != nil {
+		return err
+	}
+	var ioctlErr error
+	if err := conn.Control(func(fd uintptr) {
+		ioctlErr = unix.IoctlSetWinsize(int(fd), unix.TIOCSWINSZ, ws)
+	}); err != nil {
+		return err
+	}
+	return ioctlErr
 }
 
 // copyOut copies the output of the pseudo-terminal to the host terminal. It
 // stops when the master is closed, when it reports an error (EIO when all
-// slaves are closed) or when its read deadline passes.
+// slaves are closed) or when its read deadline passes. If the host terminal
+// reports EIO, it is closed, and the copier hangs up the master. Another write
+// error does not count, because the host stdin can be a read-only terminal.
 func (r *Relay) copyOut(p *hostPTY) {
 	defer close(p.done)
 	buf := make([]byte, 32*1024)
@@ -201,6 +232,9 @@ func (r *Relay) copyOut(p *hostPTY) {
 		n, err := p.master.Read(buf)
 		if n > 0 {
 			if _, werr := p.out.Write(buf[:n]); werr != nil {
+				if errors.Is(werr, unix.EIO) {
+					p.hangup()
+				}
 				return
 			}
 		}
@@ -210,8 +244,26 @@ func (r *Relay) copyOut(p *hostPTY) {
 	}
 }
 
+// waitOutput waits until every output copier ended or the time is over. The
+// read deadline does not end a copier that blocks in a write to a paused host
+// terminal. That copier stays in its goroutine and ends with the process. It
+// owns its buffer, and the host terminal stays open.
+func (r *Relay) waitOutput(deadline time.Time) {
+	timer := time.NewTimer(time.Until(deadline))
+	defer timer.Stop()
+	for _, p := range r.ptys {
+		select {
+		case <-p.done:
+		case <-timer.C:
+			return
+		}
+	}
+}
+
 // copyIn copies host input to the master until the wake pipe is woken. It polls
 // and does not block in read, so it can stop without a close of the host stdin.
+// If the host terminal is closed (a hangup, the end of input or EIO), it hangs
+// up the master of the terminal.
 func (r *Relay) copyIn() {
 	defer close(r.inDone)
 	fd := int(r.in.Fd())
@@ -232,6 +284,7 @@ func (r *Relay) copyIn() {
 		}
 		if fds[0].Revents&(unix.POLLIN) == 0 {
 			if fds[0].Revents != 0 { // hangup or error
+				r.input.hangup()
 				return
 			}
 			continue
@@ -241,9 +294,13 @@ func (r *Relay) copyIn() {
 			if errors.Is(err, unix.EINTR) || errors.Is(err, unix.EAGAIN) {
 				continue
 			}
+			if errors.Is(err, unix.EIO) {
+				r.input.hangup()
+			}
 			return
 		}
 		if n == 0 {
+			r.input.hangup()
 			return
 		}
 		if _, err := r.input.master.Write(buf[:n]); err != nil {
@@ -260,6 +317,17 @@ func (r *Relay) Suspendable() bool {
 	return r.raw
 }
 
+// IsControlling reports whether the terminal on stdin is the controlling
+// terminal of masen. If it is not, no shell can give the terminal back after a
+// stop, because the shell works on another terminal or there is no shell.
+func (r *Relay) IsControlling() bool {
+	if r.in == nil {
+		return false
+	}
+	_, err := unix.IoctlGetInt(int(r.in.Fd()), unix.TIOCGPGRP)
+	return err == nil
+}
+
 // Foreground reports whether the process group of masen is the foreground
 // group of the terminal on stdin.
 func (r *Relay) Foreground() bool {
@@ -268,6 +336,22 @@ func (r *Relay) Foreground() bool {
 	}
 	pgrp, err := unix.IoctlGetInt(int(r.in.Fd()), unix.TIOCGPGRP)
 	return err == nil && pgrp == unix.Getpgrp()
+}
+
+// InputClosed reports whether the host terminal on stdin is closed. If it is,
+// InputClosed hangs up the pseudo-terminal of the program. The copier finds a
+// closed terminal only while it runs, so a caller that waits during a suspend
+// uses this call.
+func (r *Relay) InputClosed() bool {
+	if r.in == nil {
+		return false
+	}
+	fds := []unix.PollFd{{Fd: int32(r.in.Fd())}}
+	if _, err := unix.Poll(fds, 0); err != nil || fds[0].Revents&(unix.POLLHUP|unix.POLLERR|unix.POLLNVAL) == 0 {
+		return false
+	}
+	r.input.hangup()
+	return true
 }
 
 // Suspend stops the copy of the input, discards the pending host input and puts
@@ -325,8 +409,8 @@ func (r *Relay) startInput() {
 }
 
 // Stop ends the relay and restores the terminal. It stops the copy and waits
-// for the output to drain, for a maximum of 100 ms. With terminal input, it
-// then waits until 100 ms have passed, discards the pending host input and
+// for the output to drain, for a maximum of 1.5 seconds. With terminal input,
+// it then waits until 100 ms have passed, discards the pending host input and
 // restores the terminal. Without terminal input, it does not wait more and
 // leaves the queued input, also late replies of the terminal, for the next
 // reader. It is safe to call more than once. Call it after the sandboxed
@@ -354,11 +438,9 @@ func (r *Relay) stop() {
 	// have the same deadline, so the total wait stays bounded.
 	for _, p := range r.ptys {
 		_ = p.slave.Close()
-		_ = p.master.SetReadDeadline(start.Add(settleTime))
+		_ = p.master.SetReadDeadline(start.Add(drainTime))
 	}
-	for _, p := range r.ptys {
-		<-p.done
-	}
+	r.waitOutput(start.Add(drainTime))
 	// Flush only a terminal that the relay reads. A background process group
 	// that calls TCFLSH on a terminal that it does not own gets SIGTTOU and
 	// stops. Without terminal input the relay left the host input alone, so
