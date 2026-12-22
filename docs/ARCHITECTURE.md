@@ -39,6 +39,7 @@ Third-party modules are limited to `go.yaml.in/yaml/v3`, `golang.org/x/term` and
 - `internal/spec`: pure logic turning grant sources, `--mount`, `--port` and the working directory into a checked sandbox spec; the only owner of mount, port, allow and env value rules and of the merge. `PrepareSources` takes labelled sources in order, merges them, refuses conflicts and keeps the parsed result. `hostrun` makes the sources and prepares the top level, each profile alone and each entrypoint; save, run and `--inspect` use this step. A run adds `--mount` and `--port` to the prepared values. Only checks that need the host's files (existence, symlinks, device types, writable sources, executables) wait for a run or `--inspect`.
 - `internal/bwrap`: turns a spec into bubblewrap's arguments.
 - `internal/summary`: the warning, the summary of one run (each grant with its source) and the refusals list after the run.
+- `internal/escape`: the only function that makes text safe to print on a terminal; the result has no line break.
 - `internal/control`: the channel between host and `__init`, with descriptor passing and a 256-connection cap.
 - `internal/proxy`: host-side filtering HTTP/1.1 proxy (plain HTTP and `CONNECT`).
 - `internal/forward`: opens exposed host ports and hands each connection into the sandbox.
@@ -78,7 +79,7 @@ Third-party modules are limited to `go.yaml.in/yaml/v3`, `golang.org/x/term` and
 - **After a stop of the program, masen stops its own process group with `SIGTSTP`, not `SIGSTOP`:** the kernel ignores `SIGTSTP` if no shell can resume masen, so masen can resume the program. After `SIGSTOP`, masen would stay stopped. After `fg`, masen sets raw mode and resumes the full process group of the program. After `bg`, masen stops again, because it needs the terminal.
 - **Generated in-memory `ssh_config` with `ProxyCommand`, host `Include` lines dropped:** covers ssh, scp, rsync and git over SSH alike without touching host files.
 - **Allowlist checked before any name resolution, exact names only:** unlisted names never reach DNS; wildcards would widen access silently.
-- **`spec` is the shared core, everything else connects through `hostrun`:** `spec` imports no masen package; `project`, `bwrap`, `summary`, `proxy` and `forward` may import it, `menu` only `summary` for escaping; so each is tested alone and every rule has one implementation.
+- **`spec` is the shared core, everything else connects through `hostrun`:** `spec` imports no masen package; `project`, `bwrap`, `summary`, `proxy` and `forward` may import it; so each is tested alone and every rule has one implementation. `escape` also imports no masen package; `hostrun`, `summary`, `menu`, `connect` and `sandboxinit` may import it.
 - **Keep the `go 1.24.0` floor:** govulncheck fails only when masen calls a vulnerable symbol; then the module or Go is bumped, even past the floor. Module-only findings (e.g. GO-2026-5024 in x/sys v0.41.0) are accepted.
 - **No messages during a run; refusals listed after it, escaped and capped at 100:** live output would garble agent TUIs.
 - **The editor runs without a shell on a private 0600 copy:** the project file changes only on save, written by `rename` or `link`, and never over a project file that changed meanwhile. That case, an oversized text, an unreadable copy or a failed write keeps the copy and prints its path.
