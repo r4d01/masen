@@ -36,10 +36,9 @@ type Relay struct {
 	out    *os.File // terminal that receives the output
 	in     *os.File // host stdin if it is a terminal, otherwise nil
 
-	mu          sync.Mutex   // guards state and raw
-	state       *xterm.State // the terminal state to restore; nil before raw mode
-	raw         bool         // the host terminal is in raw mode and the input copier runs
-	restoreOnce sync.Once
+	mu    sync.Mutex   // guards state and raw
+	state *xterm.State // the terminal state to restore; nil before raw mode
+	raw   bool         // the host terminal is in raw mode and the input copier runs
 
 	wake            *wakePipe // stops the input copier; nil if there is no terminal input
 	winch           chan os.Signal
@@ -349,14 +348,12 @@ func (r *Relay) stop() {
 // is idempotent and safe to call from any goroutine, also from a signal handler
 // and a deferred recover.
 func (r *Relay) Restore() {
-	r.restoreOnce.Do(func() {
-		r.mu.Lock()
-		defer r.mu.Unlock()
-		if r.raw {
-			r.raw = false
-			_ = xterm.Restore(int(r.in.Fd()), r.state)
-		}
-	})
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	if r.raw {
+		r.raw = false
+		_ = xterm.Restore(int(r.in.Fd()), r.state)
+	}
 }
 
 func (r *Relay) closePTY() {

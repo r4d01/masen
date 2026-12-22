@@ -24,16 +24,21 @@ const (
 	// them on in the other order. If masen stopped again at once, it would keep
 	// the SIGTERM pending and the run would stay.
 	signalSettle = 100 * time.Millisecond
+	// foregroundPoll is the interval at which masen checks for the foreground
+	// while it waits there. A shell sends no SIGCONT for fg if it believes that
+	// the job runs.
+	foregroundPoll = 50 * time.Millisecond
 )
 
 // suspend stops masen after the program stopped, for example after Ctrl-Z. It
 // returns when masen runs again, and the program runs again too.
 //
 // It restores the terminal first and then stops the process group of masen, so
-// that the shell gets control. If a signal wakes masen, masen forwards it and
-// resumes the program before it uses the terminal, so that the signal can end
-// the run. If masen is in the background, it stops again and does not set raw
-// mode, because the terminal belongs to another group.
+// that the shell gets control. After SIGCONT, masen in the foreground sets raw
+// mode and resumes the program. In the background, masen stops again and the
+// program stays stopped, because the terminal belongs to another group. If a
+// signal wakes masen, or if no shell can resume it, the program runs at once in
+// the background, so that the signal can end the run.
 //
 // sigs also receives SIGCONT.
 func suspend(relay *term.Relay, l *control.Listener, sigs <-chan os.Signal, waited <-chan struct{}) {
@@ -46,30 +51,61 @@ func suspend(relay *term.Relay, l *control.Listener, sigs <-chan os.Signal, wait
 	stop := unix.SIGTSTP
 	for {
 		sig, continued := stopSelf(stop, sigs, waited)
-		if sig != nil {
+		if sig == nil && continued && !relay.Foreground() {
+			// A shell sends SIGTERM and SIGCONT for kill, and Go can pass them
+			// on in the other order. Wait for a signal, or masen would stop
+			// again and keep the SIGTERM pending.
+			sig, _ = settle(sigs)
+			if sig == nil && !relay.Foreground() {
+				stop = unix.SIGTTOU
+				continue
+			}
+		}
+		switch {
+		case sig != nil:
 			sendSignal(l, sig)
-			break
+			runInBackground(relay, l, sigs, waited)
+		case relay.Foreground():
+			resumeRaw(relay, l)
+		default: // the stop had no effect, or the program ended
+			runInBackground(relay, l, sigs, waited)
 		}
-		if !continued || relay.Foreground() {
-			break
-		}
-		select {
-		case sig = <-sigs:
-			sendSignal(l, sig)
-		case <-time.After(signalSettle):
-		}
-		if sig != nil {
-			break
-		}
-		stop = unix.SIGTTOU
+		return
 	}
-	// After a signal in the background, the terminal stays in its normal mode.
-	// Setting raw mode there would stop masen again, and the signal must be
-	// able to end the run.
-	if relay.Foreground() {
-		_ = relay.Resume()
-	}
+}
+
+// resumeRaw sets raw mode and resumes the program. Call it in the foreground.
+func resumeRaw(relay *term.Relay, l *control.Listener) {
+	_ = relay.Resume()
 	resumeProgram(l)
+}
+
+// runInBackground resumes the program, leaves the terminal in its normal mode
+// and waits until the program ends or masen is in the foreground. Then it sets
+// raw mode. It forwards signals meanwhile. It never stops masen, so a program
+// with a slow shutdown can end the run. It polls for the foreground, because a
+// shell sends no SIGCONT for fg if it believes that the job runs.
+func runInBackground(relay *term.Relay, l *control.Listener, sigs <-chan os.Signal, waited <-chan struct{}) {
+	resumeProgram(l)
+	ticker := time.NewTicker(foregroundPoll)
+	defer ticker.Stop()
+	for {
+		select {
+		case s := <-sigs:
+			if s != syscall.SIGCONT {
+				sendSignal(l, s)
+			}
+		case <-l.Stopped():
+			resumeProgram(l) // nobody can resume the program otherwise
+		case <-waited:
+			return
+		case <-ticker.C:
+			if relay.Foreground() {
+				resumeRaw(relay, l)
+				return
+			}
+		}
+	}
 }
 
 // resumeProgram continues the full process group of the program. It first
@@ -88,47 +124,69 @@ func sendSignal(l *control.Listener, sig os.Signal) {
 	}
 }
 
+// settle waits a short time for a signal other than SIGCONT. It returns early
+// with continued true if another SIGCONT arrives.
+func settle(sigs <-chan os.Signal) (sig os.Signal, continued bool) {
+	timer := time.NewTimer(signalSettle)
+	defer timer.Stop()
+	select {
+	case s := <-sigs:
+		return classify(s)
+	case <-timer.C:
+		return nil, false
+	}
+}
+
+// classify tells SIGCONT from another signal.
+func classify(s os.Signal) (sig os.Signal, continued bool) {
+	if s == syscall.SIGCONT {
+		return nil, true
+	}
+	return s, false
+}
+
+// queuedSignal returns a signal other than SIGCONT that is already waiting. It
+// discards each SIGCONT that is already waiting, because it belongs to an old
+// stop.
+func queuedSignal(sigs <-chan os.Signal) os.Signal {
+	for {
+		select {
+		case s := <-sigs:
+			if s != syscall.SIGCONT {
+				return s
+			}
+		default:
+			return nil
+		}
+	}
+}
+
 // stopSelf sends stop to the process group of masen and waits until masen runs
 // again. It returns a signal other than SIGCONT that arrived, or continued
 // true if SIGCONT arrived. It returns both zero if the stop had no effect or if
 // the program ended.
 func stopSelf(stop unix.Signal, sigs <-chan os.Signal, waited <-chan struct{}) (sig os.Signal, continued bool) {
-	for { // a signal that is already queued comes first; an old SIGCONT is not news
-		select {
-		case s := <-sigs:
-			if s != syscall.SIGCONT {
-				return s, false
-			}
-			continue
-		default:
-		}
-		break
+	if s := queuedSignal(sigs); s != nil {
+		return s, false
 	}
 	_ = unix.Kill(0, stop)
 	timer := time.NewTimer(stopWait)
 	defer timer.Stop()
-	for {
+	select {
+	case s := <-sigs:
+		return classify(s)
+	case <-waited:
+		return nil, false
+	case <-timer.C:
+		// A stop that lasted longer than the timer shows as a timer that fires
+		// together with SIGCONT. Wait a short time for SIGCONT before masen
+		// assumes that no stop happened.
+		timer.Reset(contGrace)
 		select {
 		case s := <-sigs:
-			if s == syscall.SIGCONT {
-				return nil, true
-			}
-			return s, false
-		case <-waited:
-			return nil, false
+			return classify(s)
 		case <-timer.C:
-			// A real stop shows as a timer that fires together with SIGCONT.
-			// Wait a short time for it before masen assumes that no stop happened.
-			timer.Reset(contGrace)
-			select {
-			case s := <-sigs:
-				if s == syscall.SIGCONT {
-					return nil, true
-				}
-				return s, false
-			case <-timer.C:
-				return nil, false
-			}
+			return nil, false
 		}
 	}
 }

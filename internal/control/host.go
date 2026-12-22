@@ -19,8 +19,6 @@ type Listener struct {
 	done    chan struct{} // closed when the read loop ends
 	stopped chan struct{} // holds one token while a report is waiting
 
-	stops atomic.Int64
-
 	open      atomic.Int32
 	refused   atomic.Int64
 	closeOnce sync.Once
@@ -48,12 +46,8 @@ func NewListener(f *os.File) (*Listener, error) {
 func (l *Listener) Started() <-chan struct{} { return l.started }
 
 // Stopped receives a value after the program stopped. Reports that arrive
-// before the receiver reads merge into one value, so Stops tells how many
-// there were.
+// before the receiver reads merge into one value.
 func (l *Listener) Stopped() <-chan struct{} { return l.stopped }
-
-// Stops returns the number of stop reports that the sandbox sent.
-func (l *Listener) Stops() int { return int(l.stops.Load()) }
 
 // Done is closed when the channel closes, for any reason.
 func (l *Listener) Done() <-chan struct{} { return l.done }
@@ -156,7 +150,6 @@ func (l *Listener) readLoop() {
 			gotStart = true
 			close(l.started)
 		case hostStopped:
-			l.stops.Add(1)
 			select {
 			case l.stopped <- struct{}{}:
 			default:
