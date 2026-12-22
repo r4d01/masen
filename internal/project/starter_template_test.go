@@ -162,7 +162,7 @@ func TestStarterTemplateRules(t *testing.T) {
 	for _, e := range p.Entrypoints {
 		names = append(names, e.Name)
 	}
-	if want := []string{"claude", "vscode", "gh-status"}; !slices.Equal(names, want) {
+	if want := []string{"claude", "vscode"}; !slices.Equal(names, want) {
 		t.Errorf("entrypoints = %v, want %v", names, want)
 	}
 }
@@ -172,16 +172,14 @@ func TestStarterTemplateSeparatesCredentials(t *testing.T) {
 	p := parseAndCheck(t, importStarter(t, starterDirs[0]), starterDirs[0])
 	const (
 		claudeLogin = "~/.claude/.credentials.json"
-		ghLogin     = "~/.config/gh/"
 		wayland     = "/run/user/1000/wayland-0"
 	)
 	cases := []struct {
 		entrypoint string
 		has, lacks []string
 	}{
-		{"claude", []string{claudeLogin, "~/.gitconfig"}, []string{ghLogin, wayland}},
-		{"vscode", []string{wayland, "~/.gitconfig"}, []string{claudeLogin, ghLogin}},
-		{"gh-status", []string{ghLogin, "~/.gitconfig"}, []string{claudeLogin, wayland}},
+		{"claude", []string{claudeLogin, "~/.gitconfig"}, []string{wayland}},
+		{"vscode", []string{wayland, "~/.gitconfig"}, []string{claudeLogin}},
 	}
 	for _, c := range cases {
 		paths := grantedPaths(t, p, c.entrypoint)
