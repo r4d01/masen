@@ -4,11 +4,13 @@ package e2e
 
 import (
 	"fmt"
+	"io"
 	"os"
 	"os/exec"
 	"path/filepath"
 	"strconv"
 	"strings"
+	"syscall"
 	"testing"
 	"time"
 )
@@ -396,5 +398,80 @@ func TestExtraContInBackground(t *testing.T) {
 	s.send("fg\n")
 	s.converse("second")
 	s.send(ctrlC)
+	s.nextPrompt()
+}
+
+// startReaderWithoutControl starts masen with the reader program. Stdin is a
+// terminal that is not the controlling terminal of masen.
+func startReaderWithoutControl(t *testing.T, setup func(cmd *exec.Cmd, slave *os.File)) (master *os.File, out *procBuf, done chan error) {
+	t.Helper()
+	e := newEnv(t)
+	cmd := masenOnTerminalCmd(e, "sh", "-c", `while read l; do echo "got-$l"; done`)
+	master, slave := openPTY(t)
+	t.Cleanup(func() { master.Close() })
+	out = &procBuf{}
+	copied := make(chan struct{})
+	go func() {
+		defer close(copied)
+		io.Copy(out, master)
+	}()
+	cmd.Stdin, cmd.Stdout, cmd.Stderr = slave, slave, slave
+	setup(cmd, slave)
+	if err := cmd.Start(); err != nil {
+		slave.Close()
+		t.Fatalf("starting %v: %v", cmd.Args, err)
+	}
+	slave.Close()
+	done = make(chan error, 1)
+	go func() {
+		err := cmd.Wait()
+		<-copied
+		done <- err
+	}()
+	t.Cleanup(func() { syscall.Kill(-cmd.Process.Pid, syscall.SIGKILL) })
+	return master, out, done
+}
+
+func ctrlZThenAnswer(t *testing.T, master *os.File, out *procBuf, done chan error) {
+	t.Helper()
+	converse(t, master, out, "one")
+	master.WriteString(ctrlZ)
+	// A line sent at once can reach the program before it stops. The line
+	// is new, so only a program that runs again can answer it.
+	time.Sleep(500 * time.Millisecond)
+	converse(t, master, out, "two")
+	master.WriteString(ctrlD)
+	select {
+	case <-done:
+	case <-time.After(waitLimit):
+		t.Fatal("masen did not end after the end of input")
+	}
+}
+
+// A launcher can give masen a terminal on stdin that is not its controlling
+// terminal, for example with setsid and no TIOCSCTTY.
+func TestCtrlZWithoutControllingTerminal(t *testing.T) {
+	master, out, done := startReaderWithoutControl(t, func(cmd *exec.Cmd, _ *os.File) {
+		cmd.SysProcAttr = &syscall.SysProcAttr{Setsid: true}
+	})
+	ctrlZThenAnswer(t, master, out, done)
+}
+
+// The shell works on terminal A and stdin of masen is terminal B. After Ctrl-Z
+// on B, a stop would stay: the shell on A does not see it as a job to resume.
+func TestCtrlZWithShellOnOtherTerminal(t *testing.T) {
+	e := newEnv(t)
+	s := startJobShell(t, e)
+	other, otherSlave := openPTY(t)
+	t.Cleanup(func() { other.Close(); otherSlave.Close() })
+	out := &procBuf{}
+	go io.Copy(out, other)
+	s.send(masenBin + " " + readerProgram + " <" + otherSlave.Name() + " >" + otherSlave.Name() + " 2>&1\n")
+	s.masenPID()
+	converse(t, other, out, "one")
+	other.WriteString(ctrlZ)
+	time.Sleep(500 * time.Millisecond)
+	converse(t, other, out, "two")
+	other.WriteString(ctrlD)
 	s.nextPrompt()
 }

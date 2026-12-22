@@ -260,6 +260,17 @@ func (r *Relay) Suspendable() bool {
 	return r.raw
 }
 
+// IsControlling reports whether the terminal on stdin is the controlling
+// terminal of masen. If it is not, no shell can give the terminal back after a
+// stop, because the shell works on another terminal or there is no shell.
+func (r *Relay) IsControlling() bool {
+	if r.in == nil {
+		return false
+	}
+	_, err := unix.IoctlGetInt(int(r.in.Fd()), unix.TIOCGPGRP)
+	return err == nil
+}
+
 // Foreground reports whether the process group of masen is the foreground
 // group of the terminal on stdin.
 func (r *Relay) Foreground() bool {
