@@ -33,7 +33,7 @@ If the host terminal closes, some programs continue to run without a terminal.
 - **Changelog:** Ctrl-Z no longer stops the input if a launcher gives masen a terminal without job control.
 
 ### 02-bounded-stop
-- **Status:** to do
+- **Status:** done
 - **Goal:** masen ends in a limited time if the terminal output is paused. It restores the terminal and keeps the exit code.
 - **Touches:** `internal/term/relay.go`, `internal/term/separate_integration_test.go`, `internal/hostrun/run.go`, `e2e/terminals_test.go`, `manual/exit-codes.md` (*Terminal sessions*), `manual/network.md` (list of refused requests)
 - **Depends on:** 01-ctrl-z-without-control
