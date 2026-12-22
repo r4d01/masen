@@ -53,6 +53,12 @@ func (s *Sandbox) SendStarted() error {
 	return err
 }
 
+// SendStopped tells the host that the program stopped.
+func (s *Sandbox) SendStopped() error {
+	_, err := s.conn.Write([]byte{msgStopped})
+	return err
+}
+
 // Recv waits for the next message from the host: a signal or an inbound
 // connection. Descriptors arrive as close-on-exec. It returns an error when the
 // channel closes or when it receives a malformed message.

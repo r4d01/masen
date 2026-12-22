@@ -17,6 +17,9 @@ type Listener struct {
 	queue   chan net.Conn
 	started chan struct{}
 	done    chan struct{} // closed when the read loop ends
+	stopped chan struct{} // holds one token while a report is waiting
+
+	stops atomic.Int64
 
 	open      atomic.Int32
 	refused   atomic.Int64
@@ -35,6 +38,7 @@ func NewListener(f *os.File) (*Listener, error) {
 		queue:   make(chan net.Conn, MaxConns),
 		started: make(chan struct{}),
 		done:    make(chan struct{}),
+		stopped: make(chan struct{}, 1),
 	}
 	go l.readLoop()
 	return l, nil
@@ -42,6 +46,14 @@ func NewListener(f *os.File) (*Listener, error) {
 
 // Started is closed when the `started` message arrives.
 func (l *Listener) Started() <-chan struct{} { return l.started }
+
+// Stopped receives a value after the program stopped. Reports that arrive
+// before the receiver reads merge into one value, so Stops tells how many
+// there were.
+func (l *Listener) Stopped() <-chan struct{} { return l.stopped }
+
+// Stops returns the number of stop reports that the sandbox sent.
+func (l *Listener) Stops() int { return int(l.stops.Load()) }
 
 // Done is closed when the channel closes, for any reason.
 func (l *Listener) Done() <-chan struct{} { return l.done }
@@ -143,6 +155,12 @@ func (l *Listener) readLoop() {
 			}
 			gotStart = true
 			close(l.started)
+		case hostStopped:
+			l.stops.Add(1)
+			select {
+			case l.stopped <- struct{}{}:
+			default:
+			}
 		case hostConn:
 			l.takeConn(fds[0])
 		}

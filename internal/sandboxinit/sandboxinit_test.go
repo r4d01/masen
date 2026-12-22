@@ -5,7 +5,10 @@ import (
 	"os"
 	"os/exec"
 	"strings"
+	"syscall"
 	"testing"
+
+	"golang.org/x/sys/unix"
 )
 
 func TestUsage(t *testing.T) {
@@ -69,7 +72,7 @@ func TestStatusCode(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			cmd := exec.Command("sh", "-c", tc.script)
 			_ = cmd.Run() // the test examines the exit status
-			if got := statusCode(cmd.ProcessState); got != tc.want {
+			if got := statusCode(unix.WaitStatus(cmd.ProcessState.Sys().(syscall.WaitStatus))); got != tc.want {
 				t.Errorf("statusCode = %d, want %d", got, tc.want)
 			}
 		})

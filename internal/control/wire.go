@@ -8,6 +8,7 @@
 //
 //	msgConn    sandbox to host: 1 byte, carries exactly one descriptor (SCM_RIGHTS)
 //	msgStarted sandbox to host: 1 byte, carries no descriptor
+//	msgStopped sandbox to host: 1 byte, carries no descriptor
 //	msgSignal  host to sandbox: 5 bytes, carries no descriptor
 //	msgInbound host to sandbox: 3 bytes, carries exactly one descriptor
 //
@@ -28,6 +29,7 @@ const (
 	msgStarted byte = 2
 	msgSignal  byte = 3
 	msgInbound byte = 4
+	msgStopped byte = 5
 
 	signalLen  = 5
 	inboundLen = 3
@@ -119,6 +121,7 @@ type hostMsg int
 const (
 	hostConn hostMsg = iota
 	hostStarted
+	hostStopped
 )
 
 // classifyHost checks the length, type and descriptor count of a packet that
@@ -138,6 +141,11 @@ func classifyHost(b []byte, nfds int) (hostMsg, error) {
 			return 0, errMalformed
 		}
 		return hostStarted, nil
+	case msgStopped:
+		if nfds != 0 {
+			return 0, errMalformed
+		}
+		return hostStopped, nil
 	}
 	return 0, errMalformed
 }
