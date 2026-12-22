@@ -52,7 +52,7 @@ A review found hints and errors that send the user to the wrong next step. It al
   - `manual/profiles.md` says that masen first reads the YAML, checks the `use` names, expands the variables and checks the mount modes. Then it checks the top level, each profile and each entrypoint.
 
 ### 04-documentation-tests
-- **Status:** to do
+- **Status:** done
 - **Goal:** Check the templates and the documentation examples with the production checks.
 - **Touches:** internal/project/ (manual_examples_test.go, starter_template_test.go, minimal_template_test.go), new test files in internal/hostrun/, e2e/import_test.go
 - **Depends on:** 02-import-errors, 05-starter-without-gh
