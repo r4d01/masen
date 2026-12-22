@@ -1,214 +1,114 @@
 # masen feedback
 
-Reviewed `main` at `607efbd` on 2026-12-21. The comparison starts at `0769c95`, which contains the previous feedback.
+Reviewed `main` at `503f184` on 2026-12-22. The [previous review and implementation notes](https://github.com/r4d01/masen/blob/503f184db64550e1e3c7b2dd3b472147518a0d75/docs/FEEDBACK.md) remain in Git.
 
-**Fix draft recovery first. Then make the scope of `--inspect` clear.** Both changes can preserve the current command line and project file format.
+**The previous priorities are resolved.** I found no blocker in the workflows I tested. Start with the preview hint and the documentation tests. The first can change the access a user previews. The second can let invalid examples pass.
 
-## Actions taken
+## What I verified
 
-This section and each paragraph that starts with **Action taken** are answers to the review. The other text is the original review, and its links and line numbers refer to `607efbd`.
+- Both `--edit` and `--import` preserved the complete draft after the editor made it unreadable. I restored read permission and compared the text.
+- The preview now identifies the top level and lists the entrypoints. Named previews matched actual runs. A write failed with the read-only profile and succeeded with the writable profile.
+- I repeated all five unused-profile cases from the previous review. The save and the next inspection reported the same cause and profile name. Only the save added `; saved`.
+- The parser shares the YAML tree for line numbers. The impossible `buildEnv` error is gone. I found no clearly unused production function. Keep the decision to avoid sharing prepared values between entrypoints.
 
-| Section | Result | Feature |
+## 1. Keep temporary grants in the next preview
+
+**Medium priority.** The suggested command drops `--mount` and `--port`. I imported `templates/minimal.yaml.tmpl` and followed the suggestion verbatim.
+
+| Command | Working directory | Planned host port |
 | --- | --- | --- |
-| 1. Unreadable draft | Done | `review-fixes` (merge `4550001`) |
-| 2. Scope of `--inspect` | Done, with a different position of the next command | `review-fixes` |
-| 3. Unused profiles | Done. masen checks every profile on save and load | `profile-checks` (merge `c163ef0`) |
-| 4. Simplifications | Done, but the reuse of the prepared top level is rejected | `profile-checks` |
-| 5. Manual and starter example | Done, also the optional `gh-status` | `review-fixes` |
+| `masen --inspect --mount .:ro --port 8123:3000` | `ro` | 8123 |
+| Suggested `masen --inspect --entrypoint hello` | `rw` | None |
+| `masen --inspect --mount .:ro --port 8123:3000 --entrypoint hello` | `ro` | 8123 |
 
-## What improved
+The preview itself is accurate for each command. The new hint changes which command the user checks.
 
-- A failed write now leaves a complete draft. I forced a 256-byte write limit and recovered all 728 bytes. No partial project file appeared.
-- The signal tests passed. I also checked interrupts with inherited signal settings and tested the menu in a narrow terminal.
-- A named inspection and a named run show the same grants. The summary shows each grant’s source and the working directory mode.
-- Profiles separate access by tool. A direct command gets the top level. Directory imports keep variables that masen expands when it reads the new file.
-- The README now works as a quick start. Keep one small example there. Put detailed rules in the manual.
-
-## 1. High priority — keep an unreadable draft after a successful edit
-
-**Action taken:** done. masen keeps a regular draft that it cannot open or read. It exits 125 and prints the cause and the path of the draft. This applies to `--edit` and `--import`. masen still refuses a symlink or another nonregular file and removes the editing directory. The tests check the full message and the full text of the draft.
-
-[Editing session](../internal/hostrun/session.go#L119) · [Reading the copy](../internal/hostrun/session.go#L305) · [Existing tests](../internal/hostrun/edit_integration_test.go#L379)
-
-I reproduced this with `--edit` as an ordinary user. The project file contained `allow: [old.example]`. This test editor wrote new text and exited successfully.
-
-```sh
-#!/bin/sh
-printf 'allow: [new.example]\n' > "$1"
-chmod 000 "$1"
-```
-
-masen exited 125 and reported `not a regular file` and `permission denied`. The original file survived. The only copy of the new text disappeared.
-
-`readCopy` calls every open failure a file type error. The caller returns with `keep` still false, so the deferred cleanup deletes the directory. `--import` uses this code too.
-
-**Suggested fix**
-
-Return the underlying open, stat or read error. On failure, check the path with `os.Lstat`. Keep a regular draft and print its escaped path. For example, put this branch inside the existing error handler.
-
-```go
-if info, statErr := os.Lstat(copyPath); statErr == nil && info.Mode().IsRegular() {
-	keep = true
-	return failf(s.env.stderr, "cannot read editing copy: %s; not saved, your text is in %s",
-		summary.Escape(err.Error()), summary.Escape(copyPath))
-}
-```
-
-Keep the separate refusal for a symlink or other nonregular file. Keep `O_NOFOLLOW`, `O_NONBLOCK` and the size limit. Do not follow a link to recover a draft.
-
-Test both commands with an unreadable regular file. Assert exit 125, the recovery path and the original project state. Restore read permission in the test and compare the full text. Keep `TestEditCopyReplacedByNonFile` passing. Add this case to the [editing outcomes](../manual/import-edit.md#exit-codes).
-
-## 2. High priority for usability — say which command the preview covers
-
-**Action taken:** done, with two differences from the suggestion.
-
-- The label `Preview for masen PROGRAM (top level only).` is before the summary. The next command is after the entrypoint list, because a long summary can hide a line at the start.
-- The line `To see all names, run masen --inspect` shows only when an error omits names. This also applies to the error for a small terminal, which always showed the line before.
-
-The help, the README and the manual describe the scope of `--inspect`.
-
-[Selection](../internal/hostrun/hostrun.go#L165) · [Summary](../internal/summary/summary.go#L198) · [Help](../internal/hostrun/flags.go#L39) · [Manual](../manual/usage.md#inspect)
-
-The manual describes the current behavior correctly. The short help says that `--inspect` shows what a run gets. With one entrypoint, a user can easily preview different access from the next run.
-
-```yaml
-profiles:
-  - name: demo
-    mounts: {".": ro}
-    env: [DEMO_MARKER]
-    allow: [example.invalid]
-entrypoints:
-  - name: show
-    use: [demo]
-    command: [printenv, DEMO_MARKER]
-```
-
-I imported this file into a temporary project and set `DEMO_MARKER=test_value` in the host environment.
-
-| Command | Working directory | Marker and allowed host |
-| --- | --- | --- |
-| `masen --inspect` or `masen printenv DEMO_MARKER` | `rw` | Absent |
-| `masen --inspect --entrypoint show` | `ro` | Listed by name |
-| `masen` or `masen --entrypoint show` | `ro` | Printed `test_value`. The summary listed the host |
-
-Keep the top-level preview. Label it before the grants when the file has entrypoints. With one entrypoint, show the exact next command.
+In [hostrun](../internal/hostrun/hostrun.go#L189), check `len(opts.mounts) + len(opts.ports) > 0`. In that case, change the [hint](../internal/summary/summary.go#L223) to the following text.
 
 ```text
-Preview for masen PROGRAM (top level only).
-To preview plain masen, run masen --inspect --entrypoint show
+To preview this entrypoint with the same options, add --entrypoint hello to your command.
 ```
 
-With several choices, use `masen --inspect --entrypoint NAME`. Keep command arguments and environment values out of the preview. In the [README](../README.md#L97), put `masen --inspect --entrypoint hello` before `masen`. Explain that `masen --inspect` lists all choices.
+Use `NAME` for several choices. Keep the existing command when there are no temporary grants. This avoids quoting user paths for a shell.
 
-Test zero, one and several entrypoints. Compare the named preview with the run as in [the existing test](../e2e/profiles_test.go#L70). Test the one-entrypoint case with different grants. Confirm that inspection opens no ports and starts no program. Update the quoted output in the manual and CLI tests together.
+Extend [TestInspectNoMarkerAndRefusals](../e2e/inspect_test.go#L42), which currently expects the shorter command even with a mount. Test a port and a path containing spaces. Update [the manual](../manual/usage.md#inspect) with the new hint.
 
-With 24 entries, a wrong name and a nonterminal selection both end with `and 14 more`. The small-terminal error already tells users how to see all names. Add `To see all names, run masen --inspect` once to each [truncated list](../internal/hostrun/hostrun.go#L232).
+**Related case.** With 13 entrypoints and a missing top-level mount, an unknown name led me to `masen --inspect`. It failed before listing the names. The [truncated list](../internal/hostrun/hostrun.go#L230) could also point to `masen --edit` if inspection fails.
 
-## 3. Decide when to report errors in unused profiles
+## 2. Check documentation examples with the production code
 
-**Action taken:** done. masen checks the top level, each profile alone and each entrypoint, in this order. An invalid value in an unused profile now stops every run, also `masen PROGRAM`. The error starts with the name of the profile, for example `profile spare: env name "HOME" is set by masen itself`. The check for an `rw` mount of the config directory also applies to each profile. Two profiles that conflict are an error only of an entrypoint that uses both. The changelog marks this change as breaking.
+**Medium priority.** I appended this example to the README in a temporary checkout. `TestManualYAMLExamplesParse` ran the extra case and passed. Importing the same example returned 125.
 
-[Project checks](../internal/project/project.go#L71) · [Preparation](../internal/hostrun/checks.go#L97) · [Value rules](../internal/spec/prepare.go#L44)
+```yaml
+profiles: [{name: spare, env: [HOME]}]
+```
 
-I imported `profiles: [{name: spare, env: [HOME]}]`. Import and inspection both exited 0. After I added `use: [spare]` to an entrypoint, the save returned 125 with `; saved`. The next inspection also failed. The error named the entrypoint and `HOME`, but omitted `spare`.
+The [manual test](../internal/project/manual_examples_test.go#L40) uses [parseAndCheck](../internal/project/starter_template_test.go#L63). It prepares the top level and entrypoints. It skips profiles that no entrypoint uses. The [production check](../internal/hostrun/checks.go#L100) now checks each profile separately.
 
-I saw the same delay for `ports: ["::3000"]`, `allow: ["bad host"]` and `mounts: {"/proc": ro}`. An invalid mount mode or an unknown variable fails immediately, even in an unused profile.
-
-I recommend checking individual values in every profile on save and load. This changes which existing files pass validation. Keep the rules in `spec`. Include the source in the error, for example `profile spare: env name "HOME" is set by masen itself`.
-
-Check conflicts only when grants apply to the same run. Two separate profiles may legitimately give the same directory different modes. Continue to check file existence and device types only for the selected run or preview.
-
-Test unused and selected profiles with the same invalid value. Test two valid profiles separately, then combine them to force a conflict. Keep the same diagnostic across save, inspection and launch, except for the save status.
-
-## 4. Simplify the code in small steps
-
-Production Go files under `cmd` and `internal` grew from 6,538 to 7,208 lines, including comments. Go tests in those directories grew from 10,192 to 11,638 lines. The module still has three direct dependencies. I found one unreachable error branch and no clear case for deleting an entire production function.
-
-### Remove the impossible error
-
-**Action taken:** done.
-
-[buildEnv](../internal/spec/env.go#L76) always returns a nil error. [Build](../internal/spec/build.go#L134) checks that error. Change the signature and the call.
+Move the example validation into `internal/hostrun` so it can call `prepareProject`. Keep tests for YAML decoding in `internal/project`. For example, after `project.ImportText`, pass the same working directory to both steps.
 
 ```go
-// In env.go
-func buildEnv(env []string, keys []EnvName, home string) (vars []EnvVar, unset []EnvName) {
-	// Keep the existing logic.
-	return vars, unset
+p, err := project.Parse(text, project.Variables{WorkingDir: cwd, UserID: 1000})
+if err != nil {
+	t.Fatal(err)
 }
-
-// In Build
-vars, unset := buildEnv(in.Env, in.Prepared.EnvKeys, home)
-```
-
-Remove the error check in `Build`. Update `env_test.go`. Keep tests for reserved names, unset names, duplicate assignments and the first grant source.
-
-### Share the YAML tree for line numbers
-
-**Action taken:** done. The new tests for messages, line numbers and error order passed before and after the change.
-
-[Parse](../internal/project/load.go#L166) decodes a valid project file strictly. [checkUse](../internal/project/profiles.go#L89) and [expandProject](../internal/project/variables.go#L95) each parse the same bytes again for line numbers.
-
-Keep the strict decoder with `KnownFields(true)`. Create one `yaml.Node` in `Parse` after strict decoding. Handle the parse error there. For a nonempty document, call `p.checkUse(root)` and `expandProject(&p, root, vars)` with `root := doc.Content[0]`.
-
-Keep the error order and line numbers. Test empty files, comments, unknown fields, aliases, missing nodes, bad profile references and variable errors.
-
-### Reuse the prepared top level
-
-**Action taken:** the reuse is rejected. It adds a special case and a shared value, and saves only a few checks. The test with two runs is not necessary without the reuse.
-
-The other two items are done. Entrypoints find their profiles by name in a map. An end-to-end test imports the starter and checks that each entrypoint shows its own login or socket, and not those of the other two. The starter unit tests still select the profiles with their own code.
-
-[prepareProject](../internal/hostrun/checks.go#L97) prepares the entire top level again for each entrypoint without profiles. This repeats path and configuration directory checks.
-
-```go
-// At the start of the entrypoint loop
-if len(ep.Use) == 0 {
-	pf.entrypoints[ep.Name] = pf.top
-	continue
+if _, err := prepareProject(p, home, cwd); err != nil {
+	t.Fatal(err)
 }
 ```
 
-Keep the shared result read-only. Build two runs from it with different command-line mounts and ports. Check that the first run changes neither the second run nor the top level.
+Test the invalid example above and a valid unused profile with a missing read-only path. Only the invalid example should fail. Remove the test-only `prepareEntrypoint` loop once the production checks cover the templates.
 
-For entries with profiles, build a lookup by name once. Still iterate over `ep.Use` in order. The [starter tests](../internal/project/starter_template_test.go#L48) also implement profile selection. Add a test of the starter through the real CLI so those tests cannot hide a selection error.
+**Two small improvements to [TestImportStarter](../e2e/import_test.go#L142)**
 
-### Remove small duplications and misleading names
+- Remove `needOverlay(t)` here. The remaining steps only inspect grants and retry the import. The skip currently omits those checks on older bubblewrap versions.
+- Match complete host names in the network section. `strings.Contains("api.github.com", "github.com")` is true. Compare the first field of each network row with the expected host. For example, check that only the Claude preview lists `api.anthropic.com`.
 
-**Action taken:** done, with one difference. The new import test checks exit 125, `; saved`, both source names and the file contents, but it does not start masen again. The end-to-end test `TestRunRefusesEntrypointConflict` checks both source names at a run.
+## 3. Report the reason a directory import failed
 
-- [Host variables](../internal/hostrun/hostrun.go#L98) repeat [Host.variables](../internal/project/load.go#L158). Export `Host.Variables` and use `hostFor(s.env.getenv).Variables(s.cfg.Cwd)` after a save.
-- [Import](../internal/hostrun/import.go#L71) checks the source suffix and URL twice. Classify local paths with one `os.Stat`. Preserve the current errors for missing directories and invalid templates.
-- [Package comment](../internal/project/project.go#L1) can start with `// Package project locates, checks and decodes masen project files.`
-- [TestRunStubsReturn125](../cmd/masen/main_test.go#L38) calls the real roles. Rename it to `TestRunWithoutRequiredArgumentsReturns125`.
-- [TestSaveRefusesConflictInEntrypoint](../e2e/profiles_test.go#L85) writes a fixture directly and runs `true`. Rename it to `TestRunRefusesEntrypointConflict`. Add an import test with `.: ro` at the top level and `.: rw` in profile `wide`. Assign `use: [wide]` to an entrypoint. Check exit 125, `; saved` and the file contents. Verify that the next run names both sources.
+**Medium priority.** I created a directory called `private/old` and removed search permission on `private`. As an ordinary user I ran `masen --import private/old`. The error said that the name needed a `.yaml.tmpl` suffix. Restoring search permission let masen recognize the directory.
 
-## 5. Correct the manual and starter example
+[importWith](../internal/hostrun/import.go#L28) handles a missing path and discards other errors from `os.Stat`. The comment says that [source.Check](../internal/source/source.go#L33) reports those errors. That function only checks the name.
 
-**Action taken:** done, also the optional last item. The starter entrypoint is now `gh-status`. The comment in the README clone command stays, because a program that can write the source can change your next build.
+Keep the existing missing-path message. Return every other stat error before checking the suffix.
 
-These corrections were not in the review:
+```go
+if err != nil {
+    return failf(env.stderr, "%s", summary.Escape(err.Error()))
+}
+```
 
-- `manual/import-edit.md` had the same error about mounts with the same path.
-- Four texts about browser profiles said "project file" in place of "profile".
-- The example of an entrypoint error in `manual/profiles.md` did not show the path of the project file.
+Test permission denial as an unprivileged user. Expect exit 125, the source path and `permission denied`. Check that the editor never starts and no project file appears.
 
-| Location | Suggested replacement |
-| --- | --- |
-| [Project files](../manual/profiles.md#L48) | “A repeated YAML key is an error. Mounts with the same destination and mode merge, including command-line mounts. Different modes conflict.” Move `use` beside `command` and `description`. |
-| [Starter recipe](../manual/recipes.md#L168) | “`masen true` checks the top level. Use `masen --inspect --entrypoint claude` to check the Claude mounts.” I verified that `masen true` succeeded in a clean home and the named preview reported a missing path. |
-| [VS Code recipe](../manual/recipes.md#L136) | Restore the literal Debian path `/etc/profile`. The text currently says `/etc/project file`. |
-| [Exit 125](../manual/exit-codes.md#L11) | Remove “except a save or no changes”. Keep the existing link to the editing outcomes below the table. |
-| [Install](../README.md#L44) | “Keep the masen and bwrap executables outside the working directory and all writable mounts.” The [installation guide](../manual/install.md#L30) allows the source checkout inside the sandbox. |
-| [GitHub CLI starter](../templates/starter.yaml.tmpl#L83) | Consider `name: gh-status` with `command: [gh, auth, status]` and `use: [git, gh]`. Explain that each entrypoint runs a fixed command. |
+The [edit error](../internal/hostrun/edit.go#L25), [entrypoint error](../internal/hostrun/hostrun.go#L275) and [summary](../internal/summary/summary.go#L50) still suggest `masen --import <file or URL>`. Use `masen --import SOURCE`. Explain that `SOURCE` can be a template, an HTTPS URL or a project directory. Keep the quoted messages and tests together.
 
-The last item is optional. `masen --entrypoint gh auth status` rejects the extra arguments. `masen gh auth status` gets no profile grants. A useful fixed example avoids both surprises. Update the recipe, template and tests together if the name changes.
+## 4. Make YAML errors point to a real line
+
+**Low priority.** A YAML merge at the top level can produce `line 0`. This example reproduced it on import and inspection.
+
+```yaml
+<<:
+  entrypoints:
+    - name: check
+      command: [echo]
+      use: [missing]
+```
+
+The decoder sees the merged entrypoint. [mapValue](../internal/project/variables.go#L158) only looks up direct keys. [checkUse](../internal/project/profiles.go#L89) then gets an empty node.
+
+When the exact line is unavailable, omit the line prefix and retain the entrypoint and missing profile names. Apply the same rule to expansion errors. Test the merged example and keep the exact line for a direct `use` key.
+
+The [mount alias test](../internal/project/variables_test.go#L183) also needs a correction. Both fixtures fail YAML parsing before they test aliases. Replace the first with `mounts: {a: &r ro, b: *r}` and assert `the mode of "b" must be a plain string`. A whole mount mapping can be an alias in another profile. Test that case separately and correct the comment.
+
+## 5. Clarify the starter and manual
+
+- **GitHub CLI.** The [starter](../templates/starter.yaml.tmpl#L83) gives `gh-status` both `git` and `gh`. Its preview failed without `~/.gitconfig` even with `~/.config/gh/` present. In a temporary template, `use: [gh]` passed and still listed both GitHub hosts. Consider this smaller grant after testing a real login. Update the [recipe](../manual/recipes.md#L164) and credential tests if adopted.
+- **Check order.** The [manual](../manual/profiles.md#L108) says masen checks the top level first. With top-level `env: [HOME]` and an invalid profile mount mode, the mode error appears first. Describe both stages in the manual.
+
+> masen first reads the YAML, checks profile references, expands variables and checks mount modes. It then checks grants at the top level, in each profile and in each entrypoint.
 
 ## Verification
 
-**Action taken:** formatting, Go vet, the unit tests, the integration tests and the end-to-end tests passed on `main` after both merges. The Linux builds for amd64 and arm64 and `govulncheck` passed on the last commit of each feature. Nobody tested `gh auth status` with a real login.
+Formatting, vet, unit tests, integration tests and static Linux builds for amd64 and arm64 passed. All 74 top-level end-to-end tests passed on Linux arm64 with bubblewrap 0.12.0. Two ownership subtests skipped because this account cannot change file ownership.
 
-- Formatting, Go vet for all three tag sets, unit tests and integration tests passed. Static Linux builds passed for amd64 and arm64.
-- All 74 top-level end-to-end tests passed on Linux arm64 with bubblewrap 0.12.0. Two ownership subtests skipped because the account could not change file ownership.
-- I tested the CLI with temporary home directories, local templates and a pseudo-terminal. I did not run the race detector, GUI applications or live third-party logins.
-- The usability findings come from command-line trials. No user study took place. I ran the example editor and the profile example. The Go changes are proposals.
+I used temporary homes and projects for the CLI trials. I did not run the race detector, `govulncheck`, GUI applications or a live GitHub login. The proposed changes above remain unimplemented.
