@@ -4,6 +4,18 @@ Reviewed `main` at `572ee89` on 2026-12-22. The [previous review and responses](
 
 **All six previous items are closed.** Fix the URL output first. Then decide whether to reject null list items. That change would affect previously accepted project files. The other changes are small and independent.
 
+## Actions taken
+
+This section and each paragraph that starts with **Action taken** are answers to the review. The other text is the original review, and its links and line numbers refer to `572ee89`. All changes are in the feature `review-fixes-5` (merge `eadbfda`).
+
+| Section | Result |
+| --- | --- |
+| 1. URL values in import errors | Done, and extended to malformed redirects |
+| 2. Null items | Done. masen refuses them |
+| 3. Profile name in mount errors | Done |
+| 4. Terminal test | Done |
+| 5. Import header rule | Done |
+
 ## What I verified
 
 | Previous item | Result |
@@ -18,6 +30,10 @@ Reviewed `main` at `572ee89` on 2026-12-22. The [previous review and responses](
 The [README quick start](../README.md#a-project-file-and-an-entrypoint) printed `hello`. I also used a project path with spaces, a hidden file, a symlink and two profiles. Each preview matched its launch. Only the `rw` profile changed the host file. I found no reason to restructure the CLI or rewrite the quick start.
 
 ## 1. Keep URL credentials and query values out of import errors
+
+**Action taken:** done, with two differences. The error of a refused redirect formats the parsed URL, because a target such as `http:foo?token=X` has no `://`. An opaque URL shows as `<invalid URL>`.
+
+The review did not include a malformed redirect. Its error from `net/http` contained the raw `Location` value. masen now prints `the server sent a redirect with an invalid URL`. It finds this error by the start of its text, and a test fails if Go changes that text.
 
 **Medium priority.** This command needs no network. The wrong suffix stops the import before a download.
 
@@ -51,6 +67,8 @@ func Display(src string) string {
 
 ## 2. Report null items in `env`, `allow` and `ports`
 
+**Action taken:** done as recommended. The changelog lists it as a breaking change. The code calls `ShortTag` on the item without `followAlias`, because the YAML library follows the alias itself. A test covers an alias to a null value. `use` and `command` lists already refused null items.
+
 **Usability and compatibility.** I set both `NULL` and `READY` in the host environment. Import and preview returned 0 for each example.
 
 | YAML | What the preview showed |
@@ -78,6 +96,8 @@ Add the rule to [Format](../manual/profiles.md#format) and [Unreleased](../CHANG
 
 ## 3. Keep the profile name when a mount has the wrong type
 
+**Action taken:** done as suggested. The errors about planted links and unsupported file types come from other functions, and they still do not name the profile.
+
 **Low priority.** The previous fix covers missing paths. With `mounts: {"~/cache/": ro}` in profile `tools`, I created a regular file at `~/cache`. The error lost the profile name. Removing the file brought the name back.
 
 Move the prefix from [missingError](../internal/spec/build.go#L287) to [the caller of resolveSpelling](../internal/spec/build.go#L77). Keep the existing hints. [Origin.String](../internal/spec/types.go#L70) already supplies `profile NAME`.
@@ -99,6 +119,8 @@ masen: profile tools: mount "~/cache/": /home/you/cache is not a directory
 
 ## 4. Simplify the terminal test
 
+**Action taken:** done as suggested. The package passed 20 runs. With the newline fix disabled, the test failed with `"LINE42\r\r\nEN"`.
+
 [readExactly](../internal/term/term_integration_test.go#L387) ignores read errors and waits 100 ms for extra output on every success. The regression inserts a carriage return before the newline.
 
 In [the queued input test](../internal/term/term_integration_test.go#L333), write `"LINE42\nEND"` and expect `"LINE42\r\nEND"`. Set one three-second read deadline and check its error. Replace the polling loop and final read with the following code. Keep the string comparison.
@@ -114,11 +136,15 @@ This checks the bytes through `END`. It passed 20 runs. When I disabled the newl
 
 ## 5. Clarify the import header rule for agents
 
+**Action taken:** done with almost the same wording. The text says "the working directory" and not "directory paths".
+
 [Architecture](ARCHITECTURE.md#L86) says directory paths need no character rule. That applies to variable expansion. [ImportText](../internal/project/import.go#L26) writes the directory into a comment before YAML decoding. Replace the broad statement with this wording.
 
 > masen expands variables after it decodes YAML. During import, masen also writes the working directory into the first comment. This path must be UTF-8 and cannot contain control characters, U+2028 or U+2029.
 
 ## Verification
+
+**Action taken:** formatting, vet, unit tests, integration tests, end-to-end tests and the Linux builds for amd64 and arm64 passed on `main` after the merge. `govulncheck` passed on the feature branch before the merge. It has one finding in a required module, but masen does not appear to call that code. The coverage run and the race detector were not run.
 
 I used Linux arm64, Go 1.27.5 and bubblewrap 0.12.0. Formatting, all three vet checks, unit tests, coverage, integration tests and static Linux builds for amd64 and arm64 passed.
 
