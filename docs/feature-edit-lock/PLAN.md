@@ -25,7 +25,7 @@ A second session is now refused before its editor starts.
 ## Tasks
 
 ### 01-lock-project-file
-- **Status:** to do
+- **Status:** done
 - **Goal:** A second `masen --edit` for the same directory is refused before its editor starts, and no saved text is lost.
 - **Touches:** `internal/project/load.go`, `internal/project/edit.go`, `internal/project/edit_test.go`, `internal/hostrun/edit.go`, `internal/hostrun/edit_integration_test.go`, `e2e/edit_test.go`, `manual/import-edit.md` (*Editing a project file*, *Conflict window*, *Exit codes*), `manual/threat-model.md` (*The configuration, if you mount it*)
 - **Depends on:** none
