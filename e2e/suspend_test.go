@@ -251,17 +251,21 @@ func TestRawProgramKeepsItsModes(t *testing.T) {
 	e := newEnv(t)
 	s := startJobShell(t, e)
 	before := s.ttyModes("BEFORE")
-	s.send(masenBin + " sh -c 'stty raw -echo; echo READY_RAW; head -c1; echo GOT_KEY'\n")
-	s.waitCount("READY_RAW", 2) // the command line of the shell and the output
+	// isig keeps the signal keys: without it, Ctrl-Z is only an input byte. The
+	// echo of the command contains neither RAW_READY nor KEY_k.
+	s.send(masenBin + ` sh -c 'stty raw -echo isig; r=READY; echo RAW_$r; key=$(head -c1); echo KEY_$key'` + "\n")
+	s.waitCount("RAW_READY", 1)
 	s.send(ctrlZ)
 	s.nextPrompt()
+	s.waitStopped("sh head", true)
 	if got := s.ttyModes("STOPPED"); got != before {
 		t.Errorf("terminal modes after Ctrl-Z: %q, want %q", got, before)
 	}
 	s.send("fg\n")
+	s.waitStopped("sh head", false)
 	s.until("the key to reach the program", func() bool {
 		s.send("k") // no Enter: the program is still in raw mode
-		return strings.Contains(s.out.String(), "GOT_KEY")
+		return strings.Contains(s.out.String(), "KEY_k")
 	})
 	s.nextPrompt()
 }
