@@ -63,7 +63,7 @@ A review found hints and errors that send the user to the wrong next step. It al
   - `TestImportStarter` does not call `needOverlay`. It compares complete host names from the network section, and only `claude` shows `api.anthropic.com`.
 
 ### 05-starter-without-gh
-- **Status:** to do
+- **Status:** done
 - **Goal:** Remove the GitHub CLI from the starter template, and from the tests and manual pages that describe the starter.
 - **Touches:** templates/starter.yaml.tmpl, internal/project/starter_template_test.go, e2e/import_test.go, manual/recipes.md, manual/threat-model.md
 - **Depends on:** 03-yaml-lines

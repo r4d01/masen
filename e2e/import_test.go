@@ -129,7 +129,7 @@ func TestImportStarter(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	for _, d := range []string{".local/share/claude", ".config/Code", ".vscode/extensions", ".config/gh"} {
+	for _, d := range []string{".local/share/claude", ".config/Code", ".vscode/extensions"} {
 		if err := os.MkdirAll(filepath.Join(e.Home, d), 0o700); err != nil {
 			t.Fatal(err)
 		}
@@ -143,16 +143,14 @@ func TestImportStarter(t *testing.T) {
 	if err := os.MkdirAll(filepath.Join(e.Home, session), 0o700); err != nil {
 		t.Fatal(err)
 	}
-	// Each entrypoint shows its own hosts, and its own login or socket and not those of the other two.
+	// Each entrypoint shows its own hosts, and its own login or socket and not that of the other.
 	hosts := map[string][]string{
-		"claude":    {"api.anthropic.com", "github.com"},
-		"vscode":    {"marketplace.visualstudio.com", "github.com"},
-		"gh-status": {"api.github.com", "github.com"},
+		"claude": {"api.anthropic.com", "github.com"},
+		"vscode": {"marketplace.visualstudio.com", "github.com"},
 	}
 	own := map[string]string{
-		"claude":    ".claude/.credentials.json",
-		"vscode":    fakeSocket,
-		"gh-status": ".config/gh",
+		"claude": ".claude/.credentials.json",
+		"vscode": fakeSocket,
 	}
 	for name, want := range hosts {
 		d = run(t, e, "--inspect", "--entrypoint", name)
