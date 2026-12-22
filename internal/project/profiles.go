@@ -96,7 +96,7 @@ func (p *File) checkUse(root *yaml.Node) error {
 		uses := mapValue(child(eps, i), "use")
 		for j, name := range ep.Use {
 			if !known[name] {
-				return fmt.Errorf("line %d: entrypoint %q uses profile %q, which is not in profiles", child(uses, j).Line, ep.Name, name)
+				return withLine(child(uses, j).Line, fmt.Errorf("entrypoint %q uses profile %q, which is not in profiles", ep.Name, name))
 			}
 		}
 	}
