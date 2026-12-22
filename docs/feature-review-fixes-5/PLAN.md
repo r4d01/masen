@@ -20,7 +20,7 @@ A fifth review found four small problems. An import error can print a password o
 ## Tasks
 
 ### 01-url-display
-- **Status:** to do
+- **Status:** done
 - **Goal:** Keep credentials, queries and fragments of URLs out of import errors.
 - **Touches:** internal/source/, internal/hostrun/ (import.go, import_integration_test.go), manual/import-edit.md
 - **Depends on:** none
