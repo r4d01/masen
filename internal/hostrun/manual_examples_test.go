@@ -8,7 +8,6 @@ import (
 	"testing"
 
 	"github.com/r4d01/masen/internal/project"
-
 	"github.com/r4d01/masen/internal/spec"
 )
 
