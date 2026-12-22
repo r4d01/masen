@@ -33,7 +33,7 @@ A second review found that an import can lose or copy the wrong settings. It als
   - `--import ../left/link/..` and its absolute form import the project of `right`, also from a working directory that a link reaches.
 
 ### 02-piped-stdin
-- **Status:** to do
+- **Status:** done
 - **Goal:** Give the program a controlling terminal only if stdin is a terminal, so that a prompt with piped stdin fails immediately.
 - **Touches:** internal/sandboxinit/ (sandboxinit.go, integration_test.go), e2e/process_test.go, manual/exit-codes.md
 - **Depends on:** none

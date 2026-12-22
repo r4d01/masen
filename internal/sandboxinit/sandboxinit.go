@@ -8,12 +8,16 @@
 // inherit it. Init also marks every other descriptor above 3 as close-on-exec,
 // so the program gets only 0, 1 and 2.
 //
-// Terminal: when stdin, stdout or stderr is a terminal, init starts a session
-// of its own. The --new-session option of bubblewrap leaves init inside the
-// session of bubblewrap, and init does not lead it. Init makes the terminal the
-// controlling terminal of its session (TIOCSCTTY). It then starts the program
-// as the foreground process group of that terminal. Otherwise the program gets
-// only its own process group.
+// Terminal: only a terminal on stdin becomes the controlling terminal. Then
+// init starts a session of its own. The --new-session option of bubblewrap
+// leaves init inside the session of bubblewrap, and init does not lead it.
+// Init makes the terminal the controlling terminal of its session (TIOCSCTTY).
+// It then starts the program as the foreground process group of that terminal.
+// If stdin is a pipe, a file or /dev/null, the program gets no controlling
+// terminal, and an open of /dev/tty fails at once with ENXIO. So a program
+// cannot wait for a secret that the host relay never sends. A stdout or stderr
+// that is a terminal stays a terminal, but it is not a controlling terminal.
+// The program gets only its own process group.
 //
 // Exit codes: 125 for failures of init, 127 when the program is not found, 126
 // when it cannot be executed, and 128+N when signal N kills it. Otherwise the
@@ -72,15 +76,10 @@ func Main(args []string) int {
 	if err != nil {
 		return fail("%v", err)
 	}
-	tty := -1
-	for fd := 0; fd <= 2; fd++ {
-		if _, err := unix.IoctlGetTermios(fd, unix.TCGETS); err == nil {
-			tty = fd
-			break
-		}
-	}
-	if tty >= 0 {
-		if err := takeTerminal(tty); err != nil {
+	_, err = unix.IoctlGetTermios(0, unix.TCGETS)
+	stdinIsTerminal := err == nil
+	if stdinIsTerminal {
+		if err := takeTerminal(0); err != nil {
 			return fail("controlling terminal: %v", err)
 		}
 	}
@@ -96,7 +95,7 @@ func Main(args []string) int {
 	if err := sb.SendStarted(); err != nil {
 		return fail("%v", err)
 	}
-	return runProgram(sb, prog, tty)
+	return runProgram(sb, prog, stdinIsTerminal)
 }
 
 // parseArgs parses `__init -- <binary> [args...]`.
@@ -154,7 +153,7 @@ func becomeLeader() error {
 	return err
 }
 
-func runProgram(sb *control.Sandbox, prog []string, tty int) int {
+func runProgram(sb *control.Sandbox, prog []string, stdinIsTerminal bool) int {
 	path, err := exec.LookPath(prog[0])
 	if err != nil {
 		return startFailure(prog[0], err)
@@ -169,9 +168,9 @@ func runProgram(sb *control.Sandbox, prog []string, tty int) int {
 			Setpgid: true,
 		},
 	}
-	if tty >= 0 {
+	if stdinIsTerminal {
 		cmd.SysProcAttr.Foreground = true
-		cmd.SysProcAttr.Ctty = tty
+		cmd.SysProcAttr.Ctty = 0
 	}
 	if err := cmd.Start(); err != nil {
 		return startFailure(prog[0], err)
