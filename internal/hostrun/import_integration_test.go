@@ -560,6 +560,9 @@ func TestImportSourceRefusals(t *testing.T) {
 			if want := "masen: " + tt.want + "\n"; msg != want {
 				t.Errorf("stderr = %q, want %q", msg, want)
 			}
+			if len(f.calls()) != 0 {
+				t.Error("the editor started")
+			}
 			f.wantNoProject()
 		})
 	}
