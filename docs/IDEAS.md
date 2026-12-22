@@ -1,6 +1,5 @@
 # Ideas
 
-- Next feature, `edit-lock`: `--edit` locks the project file itself (non-blocking `flock`, held until the session ends) and refuses a second `--edit` with exit code 125. No separate lock file. Parallel imports and the directory source of `--import` take no lock. The conflict check stays for other programs.
 - Credential injection by the proxy: secrets stored on the host, bound to hosts by one rule list shared with the allowlist.
 - Claude Code with a long-lived `claude setup-token` token swapped in by the proxy, so no credentials are mounted.
 - `~/.claude` support through nested modes and `hide` (e.g. settings and hooks `ro`, `.credentials.json` hidden, `projects` `rw`).
