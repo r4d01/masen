@@ -20,7 +20,7 @@ The source is a file whose name ends in `.yaml.tmpl`, a local path or an `https:
 
 - **Only templates.** The name must end in `.yaml.tmpl`, so a saved project file is never imported by mistake. A source with `://` must be an `https://` URL: `http://` and every other scheme are refused, and so is a redirect to anything but `https://`. A download is limited to 1 MiB and 30 seconds, and masen honours `HTTPS_PROXY` and `NO_PROXY`. A local file is limited to 1 MiB too.
 - **Refused as a run is refused.** The directories and files a run refuses are refused here, with the same messages and exit code 125, before anything is read. Nothing is read and no editor starts when the project file already exists, whatever it holds.
-- **The text is copied as it is.** Import expands no variable. The saved project file keeps `${masen.*}` as written, so it still works after you copy it to another directory. The first line is `# masen project file for <directory>`. If the template already starts with a line that begins with `# masen project file for `, masen replaces the text of that line: the project file has the line once. A byte order mark at the start, the line ending and all other bytes stay as they are. LF, CR, CRLF, U+0085, U+2028 and U+2029 end the line.
+- **The text is copied as it is.** Import expands no variable. The saved project file keeps `${masen.*}` as written, so it still works after you copy it to another directory. The first line is `# masen project file for <directory>`. If the template already starts with a line that begins with `# masen project file for `, masen replaces the text of that line: the project file has the line once. A UTF-8 byte order mark at the start, the line ending and all other bytes stay as they are. LF, CR, CRLF, U+0085, U+2028 and U+2029 end the line.
 
 You edit the text before anything is saved. If you leave it as it was, masen asks:
 
@@ -63,6 +63,13 @@ masen: /home/you/src/other has no masen project file; --import needs a directory
 ```
 
 A project file that fails the file checks gives the message of a run, for example when its mode lets the group write. A path that is not a directory or a template is refused with the "is not a project file template" message above.
+
+The new first line is UTF-8. So import refuses text that starts with a UTF-16 byte order mark, in both byte orders, and a working directory path that is not UTF-8. Import refuses them before the editor starts, exits 125 and creates nothing. Convert a UTF-16 source to UTF-8 first. A UTF-8 byte order mark at the start of the source is allowed and stays as it is. These are the messages:
+
+```
+masen: --import needs UTF-8 text. Convert the UTF-16 source first
+masen: --import needs a UTF-8 working directory path
+```
 
 If the working directory has a control character, U+2028 or U+2029 in its path, import exits 125 and creates nothing. masen shows the character as an escape. These characters can end a YAML comment, so a directory name could add grants to the project file:
 
