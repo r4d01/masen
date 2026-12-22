@@ -19,7 +19,7 @@ A fourth review found six small problems. The entrypoint menu fails on a termina
 ## Tasks
 
 ### 01-menu-height
-- **Status:** to do
+- **Status:** done
 - **Goal:** Show the menu when the terminal reports zero rows.
 - **Touches:** internal/menu/ (menu.go, menu_test.go)
 - **Depends on:** none
