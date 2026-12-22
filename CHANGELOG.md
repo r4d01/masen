@@ -20,6 +20,7 @@
   masen now refuses such a path if its target changes. It also refuses a
   missing directory before `..`, a slash after a file, and a link in a
   writable directory before `..`. Use the direct path.
+  masen also refuses `.` or `..` after a directory that you cannot search.
 - `--import` now keeps the full text of a file whose first line ends with a
   carriage return only. Before, it could save only the first line and report
   success, so the working directory could become writable. A file that starts
@@ -39,6 +40,16 @@
 - masen can now finish as a background job if stdin is not a terminal, for
   example `masen true </dev/null &`. Before, it stopped at the end of the run.
   Such a run also no longer discards text that you typed for the next command.
+- If stdin is not a terminal, a run now ends without an extra wait of about
+  0.1 seconds. Its output on the terminal no longer has an extra carriage
+  return on each line.
+- The entrypoint menu now also works on a terminal that reports zero rows.
+  Before, masen stopped with the message that the menu does not fit.
+- The error for a missing mount in a profile now starts with the name of the
+  profile. It tells you to check the path or to update the profile.
+- In the starter template and the Claude Code recipe, the path of the session
+  directory now ends in `/`. If the directory is missing, the error tells you
+  to create it.
 - An executable file that you mount alone with `overlay` now stays executable.
   Before, a start of that file failed with exit code 126.
 - `--import` now refuses text with a UTF-16 byte order mark and a working
