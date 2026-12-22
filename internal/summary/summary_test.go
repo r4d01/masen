@@ -16,26 +16,6 @@ func TestWarningText(t *testing.T) {
 	}
 }
 
-func TestEscape(t *testing.T) {
-	for in, want := range map[string]string{
-		"plain/päth": "plain/päth",
-		"a\x1b[31mb": `a\x1b[31mb`,
-		"a\rb\nc\td": `a\x0db\x0ac\x09d`,
-		"a‮b":        `a\u{202e}b`,
-		"a​b":        `a\u{200b}b`,
-		"a\u0085b":   `a\u{85}b`,
-		"a\xffb":     `a\xffb`,
-		`back\slash`: `back\\slash`,
-		"del\x7f":    `del\x7f`,
-		"\xe2\x82":   `\xe2\x82`,
-		"日本":         "日本",
-	} {
-		if got := Escape(in); got != want {
-			t.Errorf("Escape(%q) = %q, want %q", in, got, want)
-		}
-	}
-}
-
 func TestUseColor(t *testing.T) {
 	if !UseColor(true, "") {
 		t.Error("terminal and NO_COLOR empty/unset must colour")

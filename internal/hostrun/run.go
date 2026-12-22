@@ -13,6 +13,7 @@ import (
 	"time"
 
 	"github.com/r4d01/masen/internal/control"
+	"github.com/r4d01/masen/internal/escape"
 	"github.com/r4d01/masen/internal/forward"
 	"github.com/r4d01/masen/internal/proxy"
 	"github.com/r4d01/masen/internal/spec"
@@ -67,7 +68,7 @@ func runWith(cfg runConfig, env runEnv) int {
 		defer cfg.Forward.Close() // it is safe to repeat
 	}
 	fail := func(err error) int {
-		return failf(env.stderr, "%s", summary.Escape(err.Error()))
+		return failf(env.stderr, "%s", escape.String(err.Error()))
 	}
 
 	host, sbx, err := control.Pair()
@@ -170,7 +171,7 @@ forward:
 	// Serve ends with net.ErrClosed when the channel closed first (the sandbox
 	// ended). It ends with http.ErrServerClosed after our Close.
 	if err := <-serveErr; err != nil && !errors.Is(err, http.ErrServerClosed) && !errors.Is(err, net.ErrClosed) {
-		fmt.Fprintf(env.stderr, "masen: proxy: %s\n", summary.Escape(err.Error()))
+		fmt.Fprintf(env.stderr, "masen: proxy: %s\n", escape.String(err.Error()))
 	}
 	l.Close()
 
