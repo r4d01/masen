@@ -52,8 +52,8 @@
 - The error for a missing mount in a profile now starts with the name of the
   profile. It tells you to check the path or to update the profile.
 - Errors about the path, a symlink or the file type of a mount in a profile now
-  also start with the name of the profile, for example `profile tools: mount
-  "~/cache/": /home/you/cache is not a directory`.
+  also name the profile. An example is `profile tools: mount "~/cache/":
+  /home/you/cache is not a directory`.
 - The errors of `--import` no longer show the user information, the query and
   the fragment of a URL. Before, an error could show a password or a token.
   This also applies to the address of a refused redirect.

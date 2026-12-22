@@ -6,7 +6,7 @@ Reviewed `main` at `572ee89` on 2026-12-22. The [previous review and responses](
 
 ## Actions taken
 
-This section and each paragraph that starts with **Action taken** are answers to the review. The other text is the original review, and its links and line numbers refer to `572ee89`. All changes are in the feature `review-fixes-5` (merge `eadbfda`).
+This section and each paragraph that starts with **Action taken** are answers to the review. The other text is the original review, and its links and line numbers refer to `572ee89`. The changes are in the feature `review-fixes-5` (merge `eadbfda`). Section 3 also names one later change.
 
 | Section | Result |
 | --- | --- |

@@ -867,3 +867,44 @@ func TestProfileNamedInPathErrors(t *testing.T) {
 		t.Errorf("manual/mounts.md does not quote %q", quote)
 	}
 }
+
+// Only a profile is named in a link or file type error. If two sources share a
+// mount, a link error names the source that wrote the path with the link.
+func TestOriginInLinkAndTypeErrors(t *testing.T) {
+	f := pathFixture(t)
+	f.dirs("/home/u/proj/d", "/home/u/private")
+	f.files("/home/u/proj/e")
+	f.link("/home/u/proj/planted", "/home/u/private")
+	f.link("/home/u/proj/self", "d")
+	const linkErr = `mount "planted": /home/u/proj/planted is a symlink to /home/u/private inside the writable directory /home/u/proj; remove the symlink or mount the target path directly`
+	const typeErr = `mount "~/left/notes": dev needs a device node, and this is a regular file; use ro, rw, overlay or hide`
+	link := []MountEntry{me("planted", ModeRO)}
+	dev := []MountEntry{me("~/left/notes", ModeDev)}
+	shared := []Source{
+		{Origin: ProfileOrigin("a"), Mounts: []MountEntry{me("e", ModeRO)}},
+		{Origin: ProfileOrigin("b"), Mounts: []MountEntry{me("self/../e", ModeRO)}},
+	}
+	tests := []struct {
+		name    string
+		sources []Source
+		cli     []MountEntry
+		want    string
+	}{
+		{"link, top level", []Source{{Origin: OriginProject, Mounts: link}}, nil, linkErr},
+		{"link, command line", nil, link, linkErr},
+		{"type, top level", []Source{{Origin: OriginProject, Mounts: dev}}, nil, typeErr},
+		{"type, command line", nil, dev, typeErr},
+		{"link, second profile", shared, nil, `profile b: mount "self/../e": /home/u/proj/self is a symlink to d inside the writable directory /home/u/proj; remove the symlink or mount the target path directly`},
+	}
+	for _, tt := range tests {
+		p, err := PrepareSources(tt.sources, "/home/u", "/home/u/proj")
+		if err != nil {
+			t.Fatal(err)
+		}
+		in := f.input()
+		in.Prepared, in.CLI = p, tt.cli
+		if _, err := Build(in); err == nil || err.Error() != tt.want {
+			t.Errorf("%s: error = %v, want %q", tt.name, err, tt.want)
+		}
+	}
+}
