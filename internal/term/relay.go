@@ -3,8 +3,8 @@
 //
 // If stdin, stdout or stderr is a terminal, Start opens a new pseudo-terminal
 // for each different host terminal and gives its slave side in place of each
-// terminal descriptor. Descriptors
-// that are not terminals pass through unchanged.
+// terminal descriptor. Descriptors that are not terminals pass through
+// unchanged.
 //
 // The caller handles signals. It must defer Stop after Start succeeds. Stop
 // restores the terminal.
@@ -344,14 +344,14 @@ func (r *Relay) stop() {
 	if r.inDone != nil {
 		// Stop never waits for a blocked write. The waits that follow are
 		// bounded: inDone by the write deadline (the poll of the copier wakes
-		// on the wake pipe) and the output copiers by the read deadline below. The flush
-		// below drops undelivered input too.
+		// on the wake pipe) and the output copiers by the read deadline below.
+		// The flush below drops undelivered input too.
 		r.stopInput()
 	}
 	// Output that the program already wrote is still copied: when we close our
 	// slave, the master reports EIO after the buffer is empty. The deadline
-	// limits the wait if another process keeps the slave open.
-	// One deadline for all terminals, so the total wait stays bounded.
+	// limits the wait if another process keeps the slave open. All terminals
+	// have the same deadline, so the total wait stays bounded.
 	for _, p := range r.ptys {
 		_ = p.slave.Close()
 		_ = p.master.SetReadDeadline(start.Add(settleTime))
