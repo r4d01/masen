@@ -19,9 +19,10 @@
 // that is a terminal stays a terminal, but it is not a controlling terminal.
 // The program gets only its own process group.
 //
-// Exit codes: 125 for failures of init, 127 when the program is not found, 126
-// when it cannot be executed, and 128+N when signal N kills it. Otherwise the
-// exit code is the own exit code of the program.
+// Exit codes: 125 for failures of init, 127 when the lookup does not find the
+// program, 126 when the program is found but cannot be started (for example, a
+// script with a missing interpreter), and 128+N when signal N kills it.
+// Otherwise the exit code is the own exit code of the program.
 package sandboxinit
 
 import (
@@ -156,7 +157,7 @@ func becomeLeader() error {
 func runProgram(sb *control.Sandbox, prog []string, stdinIsTerminal bool) int {
 	path, err := exec.LookPath(prog[0])
 	if err != nil {
-		return startFailure(prog[0], err)
+		return lookupFailure(prog[0], err)
 	}
 	cmd := &exec.Cmd{
 		Path:   path,
@@ -173,7 +174,9 @@ func runProgram(sb *control.Sandbox, prog []string, stdinIsTerminal bool) int {
 		cmd.SysProcAttr.Ctty = 0
 	}
 	if err := cmd.Start(); err != nil {
-		return startFailure(prog[0], err)
+		// The lookup found the file. A missing interpreter also gives ENOENT here.
+		fmt.Fprintf(os.Stderr, "masen: %s: %v\n", prog[0], err)
+		return 126
 	}
 	pgid := cmd.Process.Pid
 	go func() {
@@ -209,7 +212,9 @@ func statusCode(ps *os.ProcessState) int {
 	return ps.ExitCode()
 }
 
-func startFailure(name string, err error) int {
+// lookupFailure reports a failed lookup. A missing name or path gives 127. Any
+// other error, such as a missing execute permission or a directory, gives 126.
+func lookupFailure(name string, err error) int {
 	fmt.Fprintf(os.Stderr, "masen: %s: %v\n", name, err)
 	switch {
 	case errors.Is(err, exec.ErrNotFound), errors.Is(err, fs.ErrNotExist):

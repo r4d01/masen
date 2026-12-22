@@ -157,6 +157,8 @@ func TestExitCodes(t *testing.T) {
 	os.WriteFile(plain, []byte("#!/bin/sh\n"), 0o644)
 	noexec := filepath.Join(dir, "noexec")
 	os.WriteFile(noexec, []byte("\x00\x01garbage"), 0o755)
+	script := filepath.Join(dir, "script")
+	os.WriteFile(script, []byte("#!/not-installed/my-python\n"), 0o755)
 	tests := []struct {
 		name string
 		prog []string
@@ -167,6 +169,7 @@ func TestExitCodes(t *testing.T) {
 		{"code", []string{"sh", "-c", "exit 42"}, 42},
 		{"not found", []string{"no-such-program-masen"}, 127},
 		{"not found path", []string{filepath.Join(dir, "missing")}, 127},
+		{"missing interpreter", []string{script}, 126},
 		{"not executable", []string{plain}, 126},
 		{"bad format", []string{noexec}, 126},
 		{"directory", []string{dir}, 126},
