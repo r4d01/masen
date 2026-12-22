@@ -63,7 +63,7 @@ Each task also passes the lint, unit, integration and end-to-end commands.
   - `manual/exit-codes.md` tells what Ctrl-Z, `fg` and `bg` do, and that the proxy and the ports wait during a stop.
 
 ### 03-separate-terminals
-- **Status:** to do
+- **Status:** done
 - **Goal:** Each stream of the program goes to its own host terminal.
 - **Touches:** internal/term/, e2e/, manual/exit-codes.md
 - **Depends on:** 02-suspend-resume

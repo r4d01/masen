@@ -2,8 +2,9 @@
 // file descriptor of the host terminal enters the sandbox.
 //
 // If stdin, stdout or stderr is a terminal, Start opens a new pseudo-terminal
-// and gives its slave side in place of each terminal descriptor. Descriptors
-// that are not terminals pass through unchanged.
+// for each different host terminal and gives its slave side in place of each
+// terminal descriptor. Descriptors that are not terminals pass through
+// unchanged.
 //
 // The caller handles signals. It must defer Stop after Start succeeds. Stop
 // restores the terminal.
@@ -11,6 +12,7 @@ package term
 
 import (
 	"errors"
+	"fmt"
 	"os"
 	"os/signal"
 	"sync"
@@ -26,94 +28,79 @@ import (
 // maximum wait for the output to drain.
 const settleTime = 100 * time.Millisecond
 
-// Relay copies bytes between the host terminal and a pseudo-terminal.
+// hostPTY is one pseudo-terminal and the host terminal that it serves.
+type hostPTY struct {
+	id         uint32   // device number of the host terminal
+	size       *os.File // host terminal that gives the window size
+	out        *os.File // host terminal that receives the output
+	outIsStdin bool     // out is the host stdin, until a stdout or stderr descriptor replaces it
+	master     *os.File
+	slave      *os.File
+	done       chan struct{} // closed when the output copier ends
+}
+
+// Relay copies bytes between the host terminals and their pseudo-terminals.
 type Relay struct {
 	stdin, stdout, stderr *os.File // what to give to the sandbox
 
-	master *os.File
-	slave  *os.File
-	host   *os.File // terminal for window size
-	out    *os.File // terminal that receives the output
-	in     *os.File // host stdin if it is a terminal, otherwise nil
+	ptys  []*hostPTY // one for each different host terminal
+	input *hostPTY   // the pseudo-terminal of the host stdin; nil if stdin is not a terminal
+	in    *os.File   // host stdin if it is a terminal, otherwise nil
 
 	mu    sync.Mutex   // guards state and raw
 	state *xterm.State // the terminal state to restore; nil before raw mode
 	raw   bool         // the host terminal is in raw mode and the input copier runs
 
-	wake            *wakePipe // stops the input copier; nil if there is no terminal input
-	winch           chan os.Signal
-	winchDone       chan struct{}
-	inDone, outDone chan struct{}
-	stopOnce        sync.Once
+	wake      *wakePipe // stops the input copier; nil if there is no terminal input
+	winch     chan os.Signal
+	winchDone chan struct{}
+	inDone    chan struct{}
+	stopOnce  sync.Once
 }
 
 // Start sets up the relay for the given host descriptors. It never reads
 // os.Stdin and the other standard files itself. If none of them is a terminal,
 // the returned relay does nothing and returns the originals.
+//
+// Each different host terminal gets its own pseudo-terminal. Descriptors that
+// are the same terminal share one, so the order of their output stays. If Start
+// fails, it closes what it opened and leaves the host terminal unchanged.
 func Start(stdin, stdout, stderr *os.File) (*Relay, error) {
 	r := &Relay{stdin: stdin, stdout: stdout, stderr: stderr}
-	inTTY, outTTY, errTTY := isTerminal(stdin), isTerminal(stdout), isTerminal(stderr)
-	if !inTTY && !outTTY && !errTTY {
-		return r, nil
-	}
-	switch {
-	case inTTY:
-		r.host = stdin
-	case outTTY:
-		r.host = stdout
-	default:
-		r.host = stderr
-	}
-	switch {
-	case outTTY:
-		r.out = stdout
-	case errTTY:
-		r.out = stderr
-	default:
-		r.out = stdin
-	}
-
-	master, slave, err := OpenPTY()
-	if err != nil {
-		return nil, err
-	}
-	r.master, r.slave = master, slave
-	if err := copyWinsize(r.host, master); err != nil {
-		r.closePTY()
-		return nil, err
-	}
-	if !inTTY {
-		// The host terminal converts the newline. Clear ONLCR on the new
-		// slave only, so that the output has no extra carriage return.
-		if err := clearOnlcr(slave); err != nil {
-			r.closePTY()
+	// The host stdin comes first: its pseudo-terminal is the only one that
+	// keeps ONLCR, because the host terminal is in raw mode and converts nothing.
+	hosts := []*os.File{stdin, stdout, stderr}
+	targets := []**os.File{&r.stdin, &r.stdout, &r.stderr}
+	for i, host := range hosts {
+		if !isTerminal(host) {
+			continue
+		}
+		p, err := r.ptyFor(host, i == 0)
+		if err != nil {
+			r.closePTYs()
 			return nil, err
 		}
+		*targets[i] = p.slave
 	}
-	if inTTY {
+	if len(r.ptys) == 0 {
+		return r, nil
+	}
+	if isTerminal(stdin) {
 		r.in = stdin
+		r.input = r.ptys[0]
 		wake, err := newWakePipe()
 		if err != nil {
-			r.closePTY()
+			r.closePTYs()
 			return nil, err
 		}
 		r.wake = wake
 		st, err := xterm.MakeRaw(int(stdin.Fd()))
 		if err != nil {
 			r.wake.Close()
-			r.closePTY()
+			r.closePTYs()
 			return nil, err
 		}
 		r.state, r.raw = st, true
-	}
-	if inTTY {
-		r.stdin = slave
-	}
-	if outTTY {
-		r.stdout = slave
-	}
-	if errTTY {
-		r.stderr = slave
 	}
 
 	r.winch = make(chan os.Signal, 1)
@@ -121,13 +108,52 @@ func Start(stdin, stdout, stderr *os.File) (*Relay, error) {
 	signal.Notify(r.winch, syscall.SIGWINCH)
 	go r.winchLoop()
 
-	r.outDone = make(chan struct{})
-	go r.copyOut()
-	if inTTY {
+	for _, p := range r.ptys {
+		go r.copyOut(p)
+	}
+	if r.in != nil {
 		r.inDone = make(chan struct{})
 		go r.copyIn()
 	}
 	return r, nil
+}
+
+// ptyFor returns the pseudo-terminal of the host terminal. It opens a new one
+// if no earlier descriptor is the same terminal. A descriptor whose device
+// number is not known is an error, because a wrong guess would split the
+// output of one terminal or break its line ends.
+func (r *Relay) ptyFor(host *os.File, isStdin bool) (*hostPTY, error) {
+	id, err := unix.IoctlGetUint32(int(host.Fd()), unix.TIOCGDEV)
+	if err != nil {
+		return nil, fmt.Errorf("get terminal device number: %w", err)
+	}
+	for _, p := range r.ptys {
+		if p.id == id {
+			// The host stdin may be read-only. Prefer a stdout or stderr
+			// descriptor for the output.
+			if !isStdin && p.outIsStdin {
+				p.out, p.outIsStdin = host, false
+			}
+			return p, nil
+		}
+	}
+	master, slave, err := OpenPTY()
+	if err != nil {
+		return nil, err
+	}
+	p := &hostPTY{id: id, size: host, out: host, outIsStdin: isStdin, master: master, slave: slave, done: make(chan struct{})}
+	r.ptys = append(r.ptys, p)
+	if err := copyWinsize(host, master); err != nil {
+		return nil, err
+	}
+	if !isStdin {
+		// The host terminal converts the newline. Clear ONLCR on the new
+		// slave only, so that the output has no extra carriage return.
+		if err := clearOnlcr(slave); err != nil {
+			return nil, err
+		}
+	}
+	return p, nil
 }
 
 // Stdin returns the descriptor to use as the standard input of the sandbox.
@@ -142,7 +168,9 @@ func (r *Relay) Stderr() *os.File { return r.stderr }
 func (r *Relay) winchLoop() {
 	defer close(r.winchDone)
 	for range r.winch {
-		_ = copyWinsize(r.host, r.master)
+		for _, p := range r.ptys {
+			_ = copyWinsize(p.size, p.master)
+		}
 	}
 }
 
@@ -166,13 +194,13 @@ func copyWinsize(from, to *os.File) error {
 // copyOut copies the output of the pseudo-terminal to the host terminal. It
 // stops when the master is closed, when it reports an error (EIO when all
 // slaves are closed) or when its read deadline passes.
-func (r *Relay) copyOut() {
-	defer close(r.outDone)
+func (r *Relay) copyOut(p *hostPTY) {
+	defer close(p.done)
 	buf := make([]byte, 32*1024)
 	for {
-		n, err := r.master.Read(buf)
+		n, err := p.master.Read(buf)
 		if n > 0 {
-			if _, werr := r.out.Write(buf[:n]); werr != nil {
+			if _, werr := p.out.Write(buf[:n]); werr != nil {
 				return
 			}
 		}
@@ -218,7 +246,7 @@ func (r *Relay) copyIn() {
 		if n == 0 {
 			return
 		}
-		if _, err := r.master.Write(buf[:n]); err != nil {
+		if _, err := r.input.master.Write(buf[:n]); err != nil {
 			return
 		}
 	}
@@ -273,7 +301,7 @@ func (r *Relay) Resume() error {
 		return err
 	}
 	r.state, r.raw = st, true
-	_ = copyWinsize(r.host, r.master)
+	_ = copyWinsize(r.input.size, r.input.master)
 	r.startInput()
 	return nil
 }
@@ -283,7 +311,7 @@ func (r *Relay) Resume() error {
 // the copier must not block. The input that it did not deliver is dropped.
 func (r *Relay) stopInput() {
 	r.wake.Wake()
-	_ = r.master.SetWriteDeadline(time.Now())
+	_ = r.input.master.SetWriteDeadline(time.Now())
 	<-r.inDone
 }
 
@@ -291,7 +319,7 @@ func (r *Relay) stopInput() {
 func (r *Relay) startInput() {
 	var b [1]byte
 	_, _ = unix.Read(r.wake.Fd(), b[:]) // empty the wake pipe; it is non-blocking
-	_ = r.master.SetWriteDeadline(time.Time{})
+	_ = r.input.master.SetWriteDeadline(time.Time{})
 	r.inDone = make(chan struct{})
 	go r.copyIn()
 }
@@ -308,7 +336,7 @@ func (r *Relay) Stop() {
 }
 
 func (r *Relay) stop() {
-	if r.master == nil {
+	if len(r.ptys) == 0 {
 		return
 	}
 	start := time.Now()
@@ -316,16 +344,21 @@ func (r *Relay) stop() {
 	if r.inDone != nil {
 		// Stop never waits for a blocked write. The waits that follow are
 		// bounded: inDone by the write deadline (the poll of the copier wakes
-		// on the wake pipe) and outDone by the read deadline below. The flush
-		// below drops undelivered input too.
+		// on the wake pipe) and the output copiers by the read deadline below.
+		// The flush below drops undelivered input too.
 		r.stopInput()
 	}
 	// Output that the program already wrote is still copied: when we close our
 	// slave, the master reports EIO after the buffer is empty. The deadline
-	// limits the wait if another process keeps the slave open.
-	_ = r.slave.Close()
-	_ = r.master.SetReadDeadline(start.Add(settleTime))
-	<-r.outDone
+	// limits the wait if another process keeps the slave open. All terminals
+	// have the same deadline, so the total wait stays bounded.
+	for _, p := range r.ptys {
+		_ = p.slave.Close()
+		_ = p.master.SetReadDeadline(start.Add(settleTime))
+	}
+	for _, p := range r.ptys {
+		<-p.done
+	}
 	// Flush only a terminal that the relay reads. A background process group
 	// that calls TCFLSH on a terminal that it does not own gets SIGTTOU and
 	// stops. Without terminal input the relay left the host input alone, so
@@ -339,7 +372,9 @@ func (r *Relay) stop() {
 	signal.Stop(r.winch)
 	close(r.winch)
 	<-r.winchDone // bounded: the loop runs one ioctl for each signal and then sees the closed channel
-	_ = r.master.Close()
+	for _, p := range r.ptys {
+		_ = p.master.Close()
+	}
 	r.wake.Close()
 	r.Restore()
 }
@@ -356,7 +391,10 @@ func (r *Relay) Restore() {
 	}
 }
 
-func (r *Relay) closePTY() {
-	_ = r.master.Close()
-	_ = r.slave.Close()
+// closePTYs closes every pseudo-terminal that Start opened.
+func (r *Relay) closePTYs() {
+	for _, p := range r.ptys {
+		_ = p.master.Close()
+		_ = p.slave.Close()
+	}
 }
