@@ -41,7 +41,7 @@ A review found hints and errors that send the user to the wrong next step. It al
   - No message or manual page has `<file or URL>` or `--import TEMPLATE`. `manual/usage.md` says that `SOURCE` is a template file, an HTTPS URL or a directory with a project file.
 
 ### 03-yaml-lines
-- **Status:** to do
+- **Status:** done
 - **Goal:** Never print `line 0`, correct the mount alias test and describe the real check order.
 - **Touches:** internal/project/variables.go, internal/project/profiles.go, internal/project/variables_test.go, internal/project/project_test.go, manual/profiles.md
 - **Depends on:** none

@@ -178,16 +178,15 @@ func TestVariablesAliasInEntrypointsIsRefused(t *testing.T) {
 	}
 }
 
-// The decoder refuses a mount section or a value that is an alias, before the
-// expansion. The lookup of a line does not panic for a missing node.
+// The decoder refuses a mount mode that is an alias, before the expansion. The
+// lookup of a line does not panic for a missing node.
 func TestVariablesAliasInMountsAndMissingNodes(t *testing.T) {
-	for _, text := range []string{
-		"mounts: {a: &r ro, b: *r, ${masen.Foo}: ro}\n",
-		"mounts: &m {${masen.Foo}: ro}\nallow: *m\n",
-	} {
-		if _, err := Parse([]byte(text), Variables{}); err == nil {
-			t.Errorf("%q: no error", text)
-		}
+	_, err := Parse([]byte("mounts: {a: &r ro, b: *r, \"${masen.Foo}\": ro}\n"), Variables{})
+	if err == nil || !strings.Contains(err.Error(), `the mode of "b" must be a plain string`) {
+		t.Errorf("got %v", err)
+	}
+	if _, err := Parse([]byte("mounts: &m {\"${masen.Foo}\": ro}\nallow: *m\n"), Variables{}); err == nil {
+		t.Error("an alias for allow: no error")
 	}
 	var empty *yaml.Node
 	if got := child(empty, 3).Line; got != 0 {
@@ -199,5 +198,37 @@ func TestVariablesAliasInMountsAndMissingNodes(t *testing.T) {
 	}
 	if mapValue(n, "x") != nil || mapValue(nil, "x") != nil {
 		t.Error("no mapping must give nil")
+	}
+}
+
+// A profile can use an alias for its whole mounts mapping. The variables in the
+// mapping are expanded for each use.
+func TestVariablesProfileMountsAlias(t *testing.T) {
+	text := "mounts: &m {\"${masen.WorkingDirectory}/a\": ro}\nprofiles:\n  - name: p\n    mounts: *m\n"
+	p, err := Parse([]byte(text), Variables{WorkingDir: "/work"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := p.Profiles[0].Mounts; len(got) != 1 || got[0].Path != "/work/a" {
+		t.Errorf("profile mounts = %+v", got)
+	}
+}
+
+// An error has the line of its value. If a YAML merge gave the value, the line
+// is unknown and the error has no line.
+func TestErrorsWithAndWithoutLines(t *testing.T) {
+	tests := []struct{ name, text, want string }{
+		{"use", "profiles:\n  - name: git\nentrypoints:\n  - name: a\n    command: [x]\n    use: [nope]\n", "line 6: entrypoint"},
+		{"mount", "mounts:\n  \"${masen.Foo}\": ro\n", "line 2: unknown variable"},
+		{"command", "entrypoints:\n  - name: a\n    command: [x, \"${masen.Foo}\"]\n", "line 3: unknown variable"},
+		{"merged mount", "<<: {mounts: {\"${masen.Foo}/a\": ro}}\n", "unknown variable"},
+		{"merged command", "<<: {entrypoints: [{name: a, command: [\"${masen.Foo}\"]}]}\n", "unknown variable"},
+		{"merged use", "<<: {entrypoints: [{name: a, command: [x], use: [nope]}]}\n", "entrypoint"},
+	}
+	for _, tt := range tests {
+		_, err := Parse([]byte(tt.text), Variables{})
+		if err == nil || !strings.HasPrefix(err.Error(), tt.want) {
+			t.Errorf("%s: got %v, want prefix %q", tt.name, err, tt.want)
+		}
 	}
 }
