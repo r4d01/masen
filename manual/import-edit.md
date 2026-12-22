@@ -64,6 +64,13 @@ masen: /home/you/src/other has no masen project file; --import needs a directory
 
 A project file that fails the file checks gives the message of a run, for example when its mode lets the group write. A path that is not a directory or a template is refused with the "is not a project file template" message above.
 
+The new first line is UTF-8. So import refuses text that starts with a UTF-16 byte order mark, in both byte orders, and a working directory path that is not UTF-8. Import refuses them before the editor starts, exits 125 and creates nothing. Convert a UTF-16 source to UTF-8 first. A UTF-8 byte order mark at the start of the source is allowed and stays as it is:
+
+```
+masen: --import needs UTF-8 text. Convert the UTF-16 source first
+masen: --import needs a UTF-8 working directory path
+```
+
 If the working directory has a control character, U+2028 or U+2029 in its path, import exits 125 and creates nothing. masen shows the character as an escape. These characters can end a YAML comment, so a directory name could add grants to the project file:
 
 ```

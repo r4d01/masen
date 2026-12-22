@@ -93,3 +93,31 @@ func TestImportTextControlCharacters(t *testing.T) {
 		}
 	}
 }
+
+func TestImportTextRefusesMixedEncodings(t *testing.T) {
+	const utf16Message = "--import needs UTF-8 text. Convert the UTF-16 source first"
+	const pathMessage = "--import needs a UTF-8 working directory path"
+	tests := []struct{ name, in, cwd, want string }{
+		{"UTF-16 little endian", "\xff\xfea\x00", "/work", utf16Message},
+		{"UTF-16 big endian", "\xfe\xff\x00a", "/work", utf16Message},
+		{"path with byte 0xff", "a: 1\n", "/work/\xff", pathMessage},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			got, err := ImportText([]byte(tt.in), tt.cwd)
+			if err == nil || err.Error() != tt.want || got != nil {
+				t.Errorf("got %q, %v; want the error %q", got, err, tt.want)
+			}
+		})
+	}
+}
+
+func TestImportTextKeepsUTF8ByteOrderMark(t *testing.T) {
+	got, err := ImportText([]byte("\uFEFFa: 1\n"), "/work")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if want := "\uFEFF# masen project file for /work\na: 1\n"; string(got) != want {
+		t.Errorf("got %q, want %q", got, want)
+	}
+}

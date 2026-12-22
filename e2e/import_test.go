@@ -416,3 +416,63 @@ func TestImportInSandbox(t *testing.T) {
 	}
 	editHostUnchanged(t, e, before, outerBytes)
 }
+
+// importRefusedBeforeEditor imports src in dir with an editor that leaves a
+// marker file. The import must exit 125 with the message, start no editor and
+// create no file.
+func importRefusedBeforeEditor(t *testing.T, e *testEnv, dir, src, message string) {
+	t.Helper()
+	before := listing(t, e.Home)
+	sd, tmp, marks := t.TempDir(), t.TempDir(), t.TempDir()
+	marker := filepath.Join(marks, "editor-started")
+	env := []string{"EDITOR=" + editScript(t, sd, "touch "+marker), "TMPDIR=" + tmp}
+	r := importRun(t, e, dir, env, "y\n", "--import", src)
+	if r.Code != 125 || r.Stderr != "masen: "+message+"\n" {
+		t.Errorf("exit %d, stderr %q", r.Code, r.Stderr)
+	}
+	editEmpty(t, marks)
+	editEmpty(t, tmp)
+	sameListing(t, e.Home, before)
+}
+
+func TestImportRefusesUTF16(t *testing.T) {
+	const message = "--import needs UTF-8 text. Convert the UTF-16 source first"
+	for name, text := range map[string]string{
+		"little endian": "\xff\xfea\x00:\x00 \x001\x00\\n\x00",
+		"big endian":    "\xfe\xff\x00a\x00:\x00 \x001\x00\\n",
+	} {
+		t.Run(name, func(t *testing.T) {
+			e := newEnv(t)
+			src := filepath.Join(t.TempDir(), "utf16.yaml.tmpl")
+			if err := os.WriteFile(src, []byte(text), 0o600); err != nil {
+				t.Fatal(err)
+			}
+			importRefusedBeforeEditor(t, e, e.WorkDir, src, message)
+		})
+	}
+}
+
+func TestImportRefusesNonUTF8Directory(t *testing.T) {
+	e := newEnv(t)
+	dir := filepath.Join(e.Home, "a\xffb")
+	if err := os.Mkdir(dir, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	importRefusedBeforeEditor(t, e, dir, importStarter(t), "--import needs a UTF-8 working directory path")
+}
+
+func TestManualQuotesEncodingRefusals(t *testing.T) {
+	b, err := os.ReadFile("../manual/import-edit.md")
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, want := range []string{
+		"masen: --import needs UTF-8 text. Convert the UTF-16 source first",
+		"masen: --import needs a UTF-8 working directory path",
+		"UTF-8 byte order mark",
+	} {
+		if !strings.Contains(string(b), want) {
+			t.Errorf("manual/import-edit.md does not quote %q", want)
+		}
+	}
+}
