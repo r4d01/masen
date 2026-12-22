@@ -42,6 +42,13 @@ A host terminal can stop its output. This is the case after Ctrl-S on a terminal
 
 If the terminal stops its output during the run, the program waits, as without masen. If stdin is a terminal, masen puts it in raw mode, so Ctrl-S goes to the program and not to the host terminal.
 
+A host terminal can also close during the run, for example if the terminal window closes. masen then closes its side of the related pseudo-terminal. The program loses its terminal as it does without masen: its reads and writes fail. It gets `SIGHUP` if the terminal is its controlling terminal.
+
+- **How masen finds a closed terminal:** the terminal on stdin reports a hangup or the end of input, or a write to a terminal fails with the error `EIO`. Other write errors do not count, because a read-only terminal on stdin fails every write although it is open.
+- **Other terminals:** they continue to work. If only the stdout terminal closes, the program gets a write error and its input still works.
+- **During Ctrl-Z:** masen does not wait for the foreground of a closed terminal. It resumes the program, and the program loses its terminal too.
+- **A program that ignores `SIGHUP`:** it continues to run if it does not use the terminal, as without masen.
+
 The host terminal never enters the sandbox, so `TIOCSTI` input injection reaches only the sandbox's own terminal.
 
 With piped stdin, prompts and other text through `/dev/tty` do not work. There is also no key input, no job control and no `SIGWINCH` signal. A program can still write a prompt to stderr and read the answer from stdin, but the answer is then the piped data. To keep these functions, put the data in a file and keep terminal stdin. Do not use `masen PROGRAM < data.txt`, because stdin is then a file. Use `masen sh -c 'PROGRAM < data.txt'` instead.

@@ -216,11 +216,12 @@ func needOverlay(t *testing.T) {
 	}
 }
 
-// openPTY opens a pseudo-terminal pair. Both sides block. The caller
-// closes them.
+// openPTY opens a pseudo-terminal pair. The slave blocks. The master does not
+// block in the kernel, so a Close of the master ends a read that waits in
+// another goroutine, and the master really closes. The caller closes both.
 func openPTY(t *testing.T) (master, slave *os.File) {
 	t.Helper()
-	mfd, err := unix.Open("/dev/ptmx", unix.O_RDWR|unix.O_NOCTTY|unix.O_CLOEXEC, 0)
+	mfd, err := unix.Open("/dev/ptmx", unix.O_RDWR|unix.O_NOCTTY|unix.O_CLOEXEC|unix.O_NONBLOCK, 0)
 	if err != nil {
 		t.Fatalf("open /dev/ptmx: %v", err)
 	}

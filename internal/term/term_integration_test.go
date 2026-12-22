@@ -462,3 +462,133 @@ func TestRelayInputDuringSuspendWaitsForResume(t *testing.T) {
 	// the host terminal and reaches the program after Resume.
 	readUntil(t, r.Stdin(), "late")
 }
+
+// hungUp waits until the pseudo-terminal slave reports a hangup. It polls and
+// does not read, so a slave that is still open never blocks the test.
+func hungUp(t *testing.T, slave *os.File) bool {
+	t.Helper()
+	fds := []unix.PollFd{{Fd: int32(slave.Fd())}}
+	deadline := time.Now().Add(5 * time.Second)
+	for time.Now().Before(deadline) {
+		if _, err := unix.Poll(fds, 50); err != nil && err != unix.EINTR {
+			t.Fatal(err)
+		}
+		if fds[0].Revents&unix.POLLHUP != 0 {
+			return true
+		}
+	}
+	return false
+}
+
+// notHungUp checks that the slave keeps its terminal for a short time.
+func notHungUp(slave *os.File) bool {
+	fds := []unix.PollFd{{Fd: int32(slave.Fd())}}
+	_, _ = unix.Poll(fds, 200)
+	return fds[0].Revents&unix.POLLHUP == 0
+}
+
+func TestRelayClosedStdinTerminalHangsUpTheProgramTerminal(t *testing.T) {
+	hm, hs := fakeHost(t)
+	r, err := Start(hs, pipePair(t), pipePair(t))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer r.Stop()
+	if !notHungUp(r.Stdin()) {
+		t.Fatal("the program lost its terminal before the host terminal closed")
+	}
+	hm.Close()
+	if !hungUp(t, r.Stdin()) {
+		t.Fatal("the program terminal stayed open after the host terminal closed")
+	}
+	// The window size copy and Stop must cope with the closed master.
+	_ = syscall.Kill(os.Getpid(), syscall.SIGWINCH)
+	r.Stop()
+}
+
+func TestRelayClosedOutputTerminalHangsUpTheProgramTerminal(t *testing.T) {
+	hm, hs := fakeHost(t)
+	r, err := Start(pipePair(t), hs, hs)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer r.Stop()
+	hm.Close()
+	if _, err := r.Stdout().WriteString("x"); err != nil {
+		t.Fatal(err)
+	}
+	if !hungUp(t, r.Stdout()) {
+		t.Fatal("the program terminal stayed open after the host terminal closed")
+	}
+}
+
+func TestRelayClosedStdoutTerminalKeepsTheInputTerminal(t *testing.T) {
+	inM, inS := fakeHost(t)
+	outM, outS := fakeHost(t)
+	r, err := Start(inS, outS, outS)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer r.Stop()
+	outM.Close()
+	if _, err := r.Stdout().WriteString("x"); err != nil {
+		t.Fatal(err)
+	}
+	if !hungUp(t, r.Stdout()) {
+		t.Fatal("the stdout terminal of the program stayed open")
+	}
+	if !notHungUp(r.Stdin()) {
+		t.Fatal("the stdin terminal of the program closed with the other terminal")
+	}
+	if _, err := inM.WriteString("typed\n"); err != nil {
+		t.Fatal(err)
+	}
+	readUntil(t, r.Stdin(), "typed")
+}
+
+// The host stdin can be a read-only terminal. A write to it fails with EBADF
+// although the terminal is open, and this must not close the terminal.
+func TestRelayReadOnlyStdinTerminalStaysOpen(t *testing.T) {
+	inM, inS := fakeHost(t)
+	_, outS := fakeHost(t)
+	ro, err := os.OpenFile(inS.Name(), os.O_RDONLY|syscall.O_NOCTTY, 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { ro.Close() })
+	r, err := Start(ro, outS, outS)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer r.Stop()
+	if _, err := r.Stdin().WriteString("x"); err != nil { // output of the stdin terminal
+		t.Fatal(err)
+	}
+	if !notHungUp(r.Stdin()) {
+		t.Fatal("a write error of a read-only terminal closed the terminal")
+	}
+	if _, err := inM.WriteString("typed\n"); err != nil {
+		t.Fatal(err)
+	}
+	readUntil(t, r.Stdin(), "typed")
+}
+
+func TestRelayInputClosedDuringSuspend(t *testing.T) {
+	hm, hs := fakeHost(t)
+	r, err := Start(hs, pipePair(t), pipePair(t))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer r.Stop()
+	r.Suspend()
+	if r.InputClosed() {
+		t.Fatal("an open terminal is reported as closed")
+	}
+	hm.Close()
+	if !r.InputClosed() {
+		t.Fatal("a closed terminal is not reported")
+	}
+	if !hungUp(t, r.Stdin()) {
+		t.Fatal("the program terminal stayed open")
+	}
+}
