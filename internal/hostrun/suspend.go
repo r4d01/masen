@@ -56,7 +56,7 @@ func suspend(relay *term.Relay, l *control.Listener, sigs <-chan os.Signal, wait
 			// on in the other order. Wait for a signal, or masen would stop
 			// again and keep the SIGTERM pending.
 			sig, _ = settle(sigs)
-			if sig == nil && !relay.Foreground() {
+			if sig == nil && !relay.Foreground() && !relay.InputClosed() {
 				stop = unix.SIGTTOU
 				continue
 			}
@@ -82,7 +82,8 @@ func resumeRaw(relay *term.Relay, l *control.Listener) {
 
 // runInBackground resumes the program, leaves the terminal in its normal mode
 // and waits until the program ends or masen is in the foreground. Then it sets
-// raw mode. It forwards signals meanwhile. It never stops masen, so a program
+// raw mode. It also ends if the terminal on stdin closes, because the
+// foreground never returns then. It forwards signals meanwhile. It never stops masen, so a program
 // with a slow shutdown can end the run. It polls for the foreground, because a
 // shell sends no SIGCONT for fg if it believes that the job runs.
 func runInBackground(relay *term.Relay, l *control.Listener, sigs <-chan os.Signal, waited <-chan struct{}) {
@@ -103,6 +104,9 @@ func runInBackground(relay *term.Relay, l *control.Listener, sigs <-chan os.Sign
 			if relay.Foreground() {
 				resumeRaw(relay, l)
 				return
+			}
+			if relay.InputClosed() {
+				return // no shell can give the terminal back; the program lost it too
 			}
 		}
 	}

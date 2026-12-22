@@ -439,3 +439,27 @@ func TestCtrlZWithShellOnOtherTerminal(t *testing.T) {
 	other.WriteString(ctrlD)
 	s.nextPrompt()
 }
+
+// The shell ends while the job is stopped, and the terminal closes. No shell
+// can give the terminal back, and the program ignores SIGHUP. masen must
+// resume the program and end when the program loses its terminal.
+func TestClosedTerminalDuringSuspend(t *testing.T) {
+	e := newEnv(t)
+	s := startJobShell(t, e)
+	s.send(masenBin + ` sh -c 'trap "" HUP; while read l; do echo "got-$l"; done'` + "\n")
+	pid := s.masenPID()
+	t.Cleanup(func() { syscall.Kill(-pid, syscall.SIGKILL) })
+	s.converse("one")
+	s.master.WriteString(ctrlZ)
+	s.nextPrompt() // the shell shows the stopped job
+	syscall.Kill(s.pid, syscall.SIGKILL)
+	s.master.Close()
+	s.until("the end of masen", func() bool {
+		for _, p := range readProcs(t) {
+			if p.pid == pid && p.state != 'Z' {
+				return false
+			}
+		}
+		return true
+	})
+}

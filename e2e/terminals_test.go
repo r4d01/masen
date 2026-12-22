@@ -438,3 +438,102 @@ func TestFullStderrPipeGetsRefusals(t *testing.T) {
 		t.Errorf("no refusals list in the stderr pipe: %q", text.String())
 	}
 }
+
+// closedTerminalLimit is much more than the 125 ms that a run needs after the
+// terminal closed, and much less than the time of a run that never ends.
+const closedTerminalLimit = 8 * time.Second
+
+// waitEnd waits for the end of a run that started with startOnTerminal or a
+// similar helper.
+func waitEnd(t *testing.T, done <-chan error, what string) {
+	t.Helper()
+	select {
+	case <-done:
+	case <-time.After(closedTerminalLimit):
+		t.Fatalf("masen did not end within %v after %s", closedTerminalLimit, what)
+	}
+}
+
+// startReady starts masen on a terminal and returns when the program is ready.
+// The program creates the file "ready" and then runs the rest of the script.
+// The terminal must not close earlier, because masen then sees no terminal.
+func startReady(t *testing.T, e *testEnv, cmd *exec.Cmd) (master *os.File, done chan error) {
+	t.Helper()
+	master, _, done = startOnTerminal(t, cmd)
+	waitForFile(t, filepath.Join(e.WorkDir, "ready"))
+	return master, done
+}
+
+// The program waits for input. If the terminal closes, the program must not
+// wait for ever, although masen has no controlling terminal.
+func TestClosedTerminalWithoutControllingTerminal(t *testing.T) {
+	e := newEnv(t)
+	cmd := masenOnTerminalCmd(e, "sh", "-c", `touch ready; read l; echo ended >ended`)
+	cmd.SysProcAttr = &syscall.SysProcAttr{Setsid: true}
+	master, done := startReady(t, e, cmd)
+	master.Close()
+	waitEnd(t, done, "the terminal closed")
+}
+
+// A program that ignores SIGHUP loses its terminal, so its read fails.
+func TestClosedTerminalProgramIgnoresSIGHUP(t *testing.T) {
+	e := newEnv(t)
+	cmd := masenOnTerminalCmd(e, "sh", "-c", `trap '' HUP; touch ready; while read l; do :; done; echo ended >ended`)
+	master, done := startReady(t, e, cmd)
+	master.Close()
+	waitEnd(t, done, "the terminal closed")
+	if _, err := os.Stat(filepath.Join(e.WorkDir, "ended")); err != nil {
+		t.Errorf("the program did not end its loop: %v", err)
+	}
+}
+
+// Stdin is a pipe and only the stdout terminal closes. The program writes
+// without end, so it ends only if a write fails.
+func TestClosedStdoutTerminalWithPipedStdin(t *testing.T) {
+	e := newEnv(t)
+	cmd := masenOnTerminalCmd(e, "sh", "-c", `touch ready; while echo xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx; do :; done; echo ended >ended`)
+	cmd.Stdin = openIdlePipe(t)
+	master, done := startReady(t, e, cmd)
+	master.Close()
+	waitEnd(t, done, "the terminal closed")
+}
+
+// Stdout and stderr are files and only the stdin terminal closes.
+func TestClosedStdinTerminalWithOutputFiles(t *testing.T) {
+	e := newEnv(t)
+	master, slave := openPTY(t)
+	t.Cleanup(func() { master.Close(); slave.Close() })
+	log, err := os.Create(filepath.Join(t.TempDir(), "log"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { log.Close() })
+	cmd := masenOnTerminalCmd(e, "sh", "-c", `touch ready; read l`)
+	cmd.Stdin, cmd.Stdout, cmd.Stderr = slave, log, log
+	cmd.SysProcAttr = &syscall.SysProcAttr{Setsid: true, Setctty: true, Ctty: 0}
+	if err := cmd.Start(); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { syscall.Kill(-cmd.Process.Pid, syscall.SIGKILL) })
+	slave.Close()
+	done := make(chan error, 1)
+	go func() { done <- cmd.Wait() }()
+	waitForFile(t, filepath.Join(e.WorkDir, "ready"))
+	master.Close()
+	waitEnd(t, done, "the terminal closed")
+}
+
+// Only the stdout terminal closes. The program gets a write error and reads
+// its input from the stdin terminal.
+func TestClosedStdoutTerminalKeepsInput(t *testing.T) {
+	e := newEnv(t)
+	r := startTerminalRun(t, e, false, true, true,
+		`touch ready; while echo xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx; do :; done; read go; echo "$go" >answer`)
+	r.waitReady()
+	r.out.Close()
+	r.finish(0) // sends "go" on the stdin terminal
+	got, err := os.ReadFile(filepath.Join(e.WorkDir, "answer"))
+	if err != nil || strings.TrimSpace(string(got)) != "go" {
+		t.Errorf("answer %q, %v; want the line from the stdin terminal", got, err)
+	}
+}
