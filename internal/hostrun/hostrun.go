@@ -193,7 +193,7 @@ func main(args []string, d deps) int {
 		}
 		summary.Print(d.stderr, summary.Info{ProjectPath: res.Path, ProjectFound: res.Found, Entrypoint: entrypoint, WorkDir: cwd, Spec: sp}, color)
 		if entrypoint == "" {
-			summary.PrintPlan(d.stderr, planEntries(res.File.Entrypoints), color)
+			summary.PrintPlan(d.stderr, planEntries(res.File.Entrypoints), len(opts.mounts)+len(opts.ports) > 0, color)
 		} else {
 			summary.PrintNothingRan(d.stderr)
 		}
@@ -238,7 +238,7 @@ func entrypointNames(eps []project.Entrypoint) string {
 	}
 	list := strings.Join(names, ", ")
 	if len(eps) > maxListedNames {
-		list += "\nTo see all names, run masen --inspect"
+		list += "\nTo see all names, run masen --inspect or masen --edit"
 	}
 	return list
 }

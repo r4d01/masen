@@ -103,6 +103,14 @@ No ports opened. No program started.
 
 The line `...` stands for the summary. If there is only one entrypoint, the line `To preview an entrypoint` has its name in place of `NAME`. Without entrypoints, there is no label and no such line.
 
+If the command has `--mount` or `--port`, the line is different, so that the options stay in the next preview:
+
+```
+To preview an entrypoint with the same options, add --entrypoint NAME to your command
+```
+
+Add `--entrypoint NAME` to the same command. With one entrypoint, the line has its name in place of `NAME`.
+
 `masen --inspect --entrypoint NAME` prints the same summary as a run of that entrypoint, with the line `Entrypoint: NAME`. It does not list the entrypoints. It ends with the line `No ports opened. No program started.`
 
 It shows no entrypoint arguments and no environment values. The ports in the `Ports:` section are planned: masen did not test if the host ports are free. `--inspect` shows no menu, opens no port and starts no program. Use `masen true` to test that the sandbox starts.
