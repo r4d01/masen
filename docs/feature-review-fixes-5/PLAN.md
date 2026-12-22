@@ -44,7 +44,7 @@ A fifth review found four small problems. An import error can print a password o
   - "Format" in the manual gives the rule and quotes the message, and a test checks the quote.
 
 ### 03-profile-in-path-errors
-- **Status:** to do
+- **Status:** done
 - **Goal:** Name the profile in each error of `resolveSpelling`.
 - **Touches:** internal/spec/ (build.go, build_test.go), manual/mounts.md
 - **Depends on:** none
