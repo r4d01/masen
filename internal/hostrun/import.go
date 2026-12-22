@@ -50,7 +50,7 @@ func importWith(cfg editConfig, src string, env editEnv) int {
 	}
 	var template []byte
 	if directory {
-		template, err = dirProject(cfg.Home, src)
+		template, err = dirProject(cfg.Home, cfg.Cwd, src)
 		if err != nil {
 			return failf(env.stderr, "%s", summary.Escape(err.Error()))
 		}
@@ -86,11 +86,14 @@ func dirSource(src string) (bool, error) {
 
 // dirProject returns the text of the project file of the directory dir. The file
 // checks are the checks of a run. A directory without a project file is an error.
-func dirProject(home, dir string) ([]byte, error) {
-	abs, err := filepath.Abs(dir)
-	if err == nil {
-		abs, err = filepath.EvalSymlinks(abs)
+// A relative dir starts at the physical working directory cwd. The path is not
+// cleaned before it is resolved, so each link is resolved before the ".." that
+// follows it, as the operating system does.
+func dirProject(home, cwd, dir string) ([]byte, error) {
+	if !filepath.IsAbs(dir) {
+		dir = cwd + "/" + dir
 	}
+	abs, err := filepath.EvalSymlinks(dir)
 	if err != nil {
 		return nil, err
 	}
