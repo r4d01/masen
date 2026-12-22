@@ -18,7 +18,7 @@ const lineEnds = "\r\n\u0085\u2028\u2029"
 
 // ImportText returns the template with the first line "# masen project file for
 // <physicalCwd>". It replaces only the text of a first line that starts with
-// "# masen project file for ". A byte order mark at the start, the line ending
+// "# masen project file for ". A UTF-8 byte order mark at the start, the line ending
 // and all bytes after it stay as they are. The variables stay as written.
 // The header is UTF-8, so ImportText refuses a UTF-16 byte order mark and a
 // path that is not UTF-8: a mix of encodings would give an invalid file.
