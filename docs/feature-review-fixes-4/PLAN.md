@@ -68,7 +68,7 @@ A fourth review found six small problems. The entrypoint menu fails on a termina
   - Each row of `TestReplacedDefaults` has an explicit destination.
 
 ### 05-background-test
-- **Status:** to do
+- **Status:** done
 - **Goal:** Make the background job test independent of the home directory of the caller.
 - **Touches:** e2e/process_test.go, e2e/harness_test.go
 - **Depends on:** none
