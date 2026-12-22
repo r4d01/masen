@@ -245,6 +245,8 @@ func TestMalformedClosesChannel(t *testing.T) {
 		"conn long":       {[]byte{msgConn, 1}, []int{a}},
 		"started with fd": {[]byte{msgStarted}, []int{a}},
 		"signal to host":  {encodeSignal(unix.SIGINT), nil},
+		"stopped with fd": {[]byte{msgStopped}, []int{a}},
+		"stopped long":    {[]byte{msgStopped, 1}, nil},
 		"type zero":       {[]byte{0}, nil},
 	}
 	for name, tt := range tests {
@@ -460,4 +462,32 @@ func TestHostRefusesInbound(t *testing.T) {
 	r := newRig(t)
 	r.sendRaw(t, encodeInbound(80), int(a.Fd()))
 	waitClosed(t, r.l.Done(), "channel close")
+}
+
+func TestStoppedReports(t *testing.T) {
+	r := newRig(t)
+	for i := 1; i <= 3; i++ {
+		if err := r.s.SendStopped(); err != nil {
+			t.Fatal(err)
+		}
+		waitClosed(t, r.l.Stopped(), "stopped")
+		if r.l.Stops() != i {
+			t.Fatalf("Stops = %d, want %d", r.l.Stops(), i)
+		}
+	}
+}
+
+func TestStoppedReportsMergeInChannel(t *testing.T) {
+	r := newRig(t)
+	for i := 0; i < 5; i++ {
+		if err := r.s.SendStopped(); err != nil {
+			t.Fatal(err)
+		}
+	}
+	// A malformed packet ends the channel after the host read the five reports.
+	r.sendRaw(t, []byte{99})
+	waitClosed(t, r.l.Done(), "done")
+	if r.l.Stops() != 5 {
+		t.Fatalf("Stops = %d, want 5", r.l.Stops())
+	}
 }
