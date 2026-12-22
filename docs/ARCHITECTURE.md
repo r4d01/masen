@@ -48,7 +48,7 @@ Third-party modules are limited to `go.yaml.in/yaml/v3`, `golang.org/x/term` and
 - `internal/source`: reads an import source from a file or an `https://` URL. For a directory, `hostrun` reads that directory's project file through `project`, with the same file checks as a run, and refuses a directory without a project file.
 - `internal/sandboxinit`: the `__init` role.
 - `internal/connect`: the `__connect` role.
-- `templates/starter.yaml.tmpl`: the complete, advanced starter (Claude, VS Code, Git, GitHub CLI); tests load it with its variables expanded and check the result, not prose or comment order.
+- `templates/starter.yaml.tmpl`: the complete, advanced starter (Claude, VS Code, Git); tests load it with its variables expanded and check the result, not prose or comment order.
 - `README.md`: a short quick start with one minimal, credential-free template. The user manual lives in `manual/`, one page per topic (usage, install, project files and profiles, mounts, ports, network, entrypoints, import and edit, exit codes and errors, threat model, recipes), apart from the agent files in `docs/`; tests parse their examples.
 - `Makefile`: `build` uses the static release flags; `test` runs unit tests without `-race`.
 
