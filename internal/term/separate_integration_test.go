@@ -3,7 +3,9 @@
 package term
 
 import (
+	"errors"
 	"os"
+	"os/exec"
 	"strings"
 	"syscall"
 	"testing"
@@ -252,51 +254,106 @@ func openFDs(t *testing.T) int {
 	return len(entries)
 }
 
+// setFDLimit sets the soft limit for open descriptors.
+func setFDLimit(t *testing.T, limit unix.Rlimit) {
+	t.Helper()
+	if err := unix.Setrlimit(unix.RLIMIT_NOFILE, &limit); err != nil {
+		t.Fatal(err)
+	}
+}
+
+// fillFDs opens descriptors until the limit is reached, and returns them. It
+// also fills the gaps between the open descriptors.
+func fillFDs(t *testing.T) []int {
+	t.Helper()
+	var fillers []int
+	for {
+		fd, err := unix.FcntlInt(0, unix.F_DUPFD_CLOEXEC, 0)
+		if errors.Is(err, unix.EMFILE) {
+			return fillers
+		}
+		if err != nil {
+			t.Fatal(err)
+		}
+		fillers = append(fillers, fd)
+	}
+}
+
+func closeFDs(fds []int) {
+	for _, fd := range fds {
+		_ = unix.Close(fd)
+	}
+}
+
+// The test changes the descriptor limit and fills the descriptor table, so it
+// runs in its own process.
 func TestRelayStartFailureClosesEverythingAndKeepsTerminal(t *testing.T) {
+	const childEnv = "MASEN_START_FAILURE_CHILD"
+	if os.Getenv(childEnv) != "" {
+		checkStartFailures(t)
+		return
+	}
+	cmd := exec.Command(os.Args[0], "-test.v", "-test.run=^"+t.Name()+"$")
+	cmd.Env = append(os.Environ(), childEnv+"=1")
+	out, err := cmd.CombinedOutput()
+	if err != nil {
+		t.Fatalf("child: %v\n%s", err, out)
+	}
+	if !strings.Contains(string(out), "--- PASS: "+t.Name()) {
+		t.Fatalf("the child did not run the test:\n%s", out)
+	}
+}
+
+// checkStartFailures calls Start with 0, 1, 2 and more free descriptors, so that
+// each step of Start that opens a descriptor fails.
+func checkStartFailures(t *testing.T) {
+	// Three pseudo-terminal pairs and the two ends of the wake pipe.
+	const needed = 3*2 + 2
+
 	_, inS := fakeHost(t)
 	_, outS := fakeHost(t)
 	_, errS := fakeHost(t)
 	before := termios(t, inS)
-	fds := openFDs(t)
+
+	// The first Start lets the Go runtime open the descriptors that it keeps.
+	r, err := Start(inS, outS, errS)
+	if err != nil {
+		t.Fatal(err)
+	}
+	r.Stop()
+
 	var old unix.Rlimit
 	if err := unix.Getrlimit(unix.RLIMIT_NOFILE, &old); err != nil {
 		t.Fatal(err)
 	}
-	defer func() { _ = unix.Setrlimit(unix.RLIMIT_NOFILE, &old) }()
-	highest := 0
-	entries, _ := os.ReadDir("/proc/self/fd")
-	for _, e := range entries {
-		var n int
-		for _, c := range e.Name() {
-			n = n*10 + int(c-'0')
+	fds := openFDs(t)
+	low := unix.Rlimit{Cur: uint64(fds + needed), Max: old.Max}
+
+	for free := 0; free <= needed; free++ {
+		setFDLimit(t, low)
+		fillers := fillFDs(t)
+		if len(fillers) < needed {
+			t.Fatalf("only %d descriptors are free below the limit", len(fillers))
 		}
-		if n > highest {
-			highest = n
-		}
-	}
-	failed := 0
-	// A growing limit makes Start fail at each step that opens a descriptor.
-	for limit := highest + 1; limit <= highest+12; limit++ {
-		lim := unix.Rlimit{Cur: uint64(limit), Max: old.Max}
-		if err := unix.Setrlimit(unix.RLIMIT_NOFILE, &lim); err != nil {
-			t.Fatal(err)
-		}
+		closeFDs(fillers[:free])
 		r, err := Start(inS, outS, errS)
-		_ = unix.Setrlimit(unix.RLIMIT_NOFILE, &old)
-		if err == nil {
+		closeFDs(fillers[free:])
+		setFDLimit(t, old)
+
+		if free == needed {
+			if err != nil {
+				t.Fatalf("%d free descriptors: Start failed: %v", free, err)
+			}
 			r.Stop()
-			continue
+		} else if !errors.Is(err, unix.EMFILE) {
+			t.Fatalf("%d free descriptors: Start returned %v, want %v", free, err, unix.EMFILE)
 		}
-		failed++
 		if got := termios(t, inS); got != before {
-			t.Fatalf("limit %d: the failed Start changed the stdin terminal", limit)
+			t.Errorf("%d free descriptors: the stdin terminal has other modes", free)
 		}
 		if got := openFDs(t); got != fds {
-			t.Fatalf("limit %d: %d descriptors open, want %d", limit, got, fds)
+			t.Errorf("%d free descriptors: %d descriptors open, want %d", free, got, fds)
 		}
-	}
-	if failed == 0 {
-		t.Fatal("no limit made Start fail")
 	}
 }
 
