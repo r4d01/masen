@@ -70,19 +70,24 @@ func Build(in Input) (Spec, error) {
 	roots := []string{cwd, cwdSrc}
 	resolved := make([]hostMount, len(entries))
 	for i, e := range entries {
-		src, fi, links, err := resolve(f, e.Dest)
-		if err != nil {
-			var ne notExistError
-			if errors.As(err, &ne) {
-				return Spec{}, fmt.Errorf("mount %q: %v; %s", e.Path, err, missingHint(e))
+		var src string
+		var fi fs.FileInfo
+		var checks []spellingLinks
+		for j, sp := range e.Spellings {
+			s, info, links, err := resolveSpelling(f, e, sp)
+			if err != nil {
+				return Spec{}, err
 			}
-			return Spec{}, fmt.Errorf("mount %q: %v", e.Path, err)
+			if j == 0 {
+				src, fi = s, info
+			}
+			checks = append(checks, spellingLinks{sp, links})
 		}
 		if e.Mode == ModeRW {
 			roots = append(roots, e.Dest, src)
 		}
 		resolved[i] = hostMount{
-			entry: e, info: fi, links: links,
+			entry: e, info: fi, checks: checks,
 			mount: Mount{
 				Dest: e.Dest, Source: src, Mode: e.Mode, Origin: e.Origin,
 				Dir: fi.IsDir(), Socket: fi.Mode()&fs.ModeSocket != 0,
@@ -90,8 +95,10 @@ func Build(in Input) (Spec, error) {
 		}
 	}
 	for _, r := range resolved {
-		if err := checkLinks(fmt.Sprintf("mount %q", r.entry.Path), r.entry.Dest, r.links, roots); err != nil {
-			return Spec{}, err
+		for _, c := range r.checks {
+			if err := checkLinks(fmt.Sprintf("mount %q", c.spelling.Path), r.entry.Dest, c.links, roots); err != nil {
+				return Spec{}, err
+			}
 		}
 	}
 
@@ -136,12 +143,46 @@ func Build(in Input) (Spec, error) {
 }
 
 // hostMount is one mount entry with the host file that it resolved to and the
-// symlinks that the resolution met.
+// symlinks that the resolution of each spelling met.
 type hostMount struct {
-	entry ResolvedMount
-	info  fs.FileInfo
-	links []link
-	mount Mount
+	entry  ResolvedMount
+	info   fs.FileInfo
+	checks []spellingLinks
+	mount  Mount
+}
+
+// spellingLinks is the symlinks that the resolution of one spelling met.
+type spellingLinks struct {
+	spelling Spelling
+	links    []link
+}
+
+// resolveSpelling resolves one spelling of a mount on the host. If the
+// spelling has "..", it also resolves the clean destination. The two must give
+// the same file, because the mount binds the clean destination. The links
+// are those of both resolutions.
+func resolveSpelling(f fsys, e ResolvedMount, sp Spelling) (string, fs.FileInfo, []link, error) {
+	src, fi, links, err := resolve(f, sp.Abs)
+	if err != nil {
+		var ne notExistError
+		if errors.As(err, &ne) {
+			return "", nil, nil, fmt.Errorf("mount %q: %v; %s", sp.Path, err, missingHint(sp))
+		}
+		return "", nil, nil, fmt.Errorf("mount %q: %v", sp.Path, err)
+	}
+	if !hasDotDot(sp.Abs) {
+		return src, fi, links, nil
+	}
+	direct, _, directLinks, err := resolve(f, e.Dest)
+	var ne notExistError
+	var nd notDirError
+	if errors.As(err, &ne) || errors.As(err, &nd) || (err == nil && direct != src) {
+		return "", nil, nil, fmt.Errorf("mount %q changes target after cleaning. Use the direct path", sp.Path)
+	}
+	if err != nil {
+		return "", nil, nil, fmt.Errorf("mount %q: %v", sp.Path, err)
+	}
+	return src, fi, append(links, directLinks...), nil
 }
 
 func defaultMounts(f fsys, home, cwd, cwdSrc, masen string) ([]Mount, error) {
@@ -241,9 +282,9 @@ func selfBinds(mounts []Mount) []Mount {
 }
 
 // missingHint tells how to fix a mount whose source is missing. The fix
-// depends on the origin of the entry. It suggests a directory only when the path
-// in the entry ends in a slash.
-func missingHint(e ResolvedMount) string {
+// depends on the origin of the spelling. It suggests a directory only when the
+// path ends in a slash.
+func missingHint(e Spelling) string {
 	create := "create it"
 	if strings.HasSuffix(e.Path, "/") {
 		create = "create the directory"

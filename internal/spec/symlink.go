@@ -21,6 +21,12 @@ type notExistError string
 
 func (e notExistError) Error() string { return string(e) + " does not exist" }
 
+// notDirError reports a component that is not a directory, but that the path
+// uses as one.
+type notDirError string
+
+func (e notDirError) Error() string { return string(e) + " is not a directory" }
+
 // maxLinks is the number of symlinks that one resolution can follow (as Linux).
 const maxLinks = 40
 
@@ -39,13 +45,16 @@ func parts(p string, orig bool) []part {
 	return out
 }
 
-// resolve walks the absolute, clean path p component by component. It uses
-// only Lstat and Readlink on paths that are already resolved. It returns the
-// final resolved path, its Lstat result and each symlink that it met, also those
+// resolve walks the absolute path p component by component, as the system
+// does: "..", "." and empty components (a double or trailing slash) all need a
+// directory before them. p can have ".." and need not be clean. It uses only
+// Lstat and Readlink on paths that are already resolved. It returns the final
+// resolved path, its Lstat result and each symlink that it met, also those
 // inside targets and in chains.
 func resolve(f fsys, p string) (string, fs.FileInfo, []link, error) {
 	var links []link
 	resolved, lit := "/", "/"
+	isDir := true // resolved is a directory
 	rest := parts(p, true)
 	hops := 0
 	for len(rest) > 0 {
@@ -53,6 +62,9 @@ func resolve(f fsys, p string) (string, fs.FileInfo, []link, error) {
 		rest = rest[1:]
 		if c.orig {
 			lit = path.Join(lit, c.name)
+		}
+		if !isDir {
+			return "", nil, nil, notDirError(resolved)
 		}
 		switch c.name {
 		case "", ".":
@@ -70,7 +82,7 @@ func resolve(f fsys, p string) (string, fs.FileInfo, []link, error) {
 			return "", nil, nil, err
 		}
 		if fi.Mode()&fs.ModeSymlink == 0 {
-			resolved = next
+			resolved, isDir = next, fi.IsDir()
 			continue
 		}
 		if hops++; hops > maxLinks {
