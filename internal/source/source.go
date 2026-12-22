@@ -35,15 +35,45 @@ func Check(src string) error {
 	if strings.Contains(src, "://") {
 		u, err := url.Parse(src)
 		if err != nil || !strings.EqualFold(u.Scheme, "https") || u.Host == "" {
-			return fmt.Errorf("--import takes a local file or an https:// URL, not %s", src)
+			return fmt.Errorf("--import takes a local file or an https:// URL, not %s", Display(src))
 		}
 		name = u.Path
 	}
 	if !strings.HasSuffix(name, suffix) {
-		return fmt.Errorf("%s is not a project file template: --import takes a .yaml.tmpl file", src)
+		return fmt.Errorf("%s is not a project file template: --import takes a .yaml.tmpl file", Display(src))
 	}
 	return nil
 }
+
+// Display returns src in a form that is safe to print. For a URL it omits the
+// user information, the query and the fragment, which can hold a password or a
+// token. A malformed URL gives "<invalid URL>". A source without "://" is a
+// local path and stays as it is.
+func Display(src string) string {
+	if !strings.Contains(src, "://") {
+		return src
+	}
+	u, err := url.Parse(src)
+	if err != nil {
+		return "<invalid URL>"
+	}
+	return displayURL(u)
+}
+
+// displayURL prints u without the user information, the query and the fragment.
+func displayURL(u *url.URL) string {
+	safe := *u
+	safe.User = nil
+	safe.RawQuery = ""
+	safe.ForceQuery = false
+	safe.Fragment = ""
+	safe.RawFragment = ""
+	return safe.String()
+}
+
+// badRedirectPrefix starts the error of net/http for a Location header that is
+// not a URL. That error holds the raw header value, so fetch replaces it.
+const badRedirectPrefix = "failed to parse Location header"
 
 // Reader reads import sources. The zero Reader is the production setting.
 type Reader struct {
@@ -95,7 +125,7 @@ func (r Reader) client() *http.Client {
 		Timeout:   timeout,
 		CheckRedirect: func(req *http.Request, via []*http.Request) error {
 			if req.URL.Scheme != "https" {
-				return fmt.Errorf("redirect to %s refused: --import fetches only https:// URLs", req.URL)
+				return fmt.Errorf("redirect to %s refused: --import fetches only https:// URLs", displayURL(req.URL))
 			}
 			if len(via) >= maxRedirects {
 				return fmt.Errorf("stopped after %d redirects", maxRedirects)
@@ -111,6 +141,9 @@ func (r Reader) fetch(src string) ([]byte, error) {
 		var uerr *url.Error
 		if errors.As(err, &uerr) {
 			err = uerr.Err
+		}
+		if strings.HasPrefix(err.Error(), badRedirectPrefix) {
+			err = errors.New("the server sent a redirect with an invalid URL")
 		}
 		return nil, err
 	}

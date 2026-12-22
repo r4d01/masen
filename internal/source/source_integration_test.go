@@ -97,6 +97,23 @@ func TestReadURL(t *testing.T) {
 	}
 }
 
+func TestReadURLRedirectErrorsOmitSecrets(t *testing.T) {
+	for _, tt := range []struct{ location, want string }{
+		{"http://u:PASSWORD@example.com/x?token=SECRET#FRAG", "redirect to http://example.com/x refused: --import fetches only https:// URLs"},
+		{"http:foo?token=SECRET", "redirect to http:foo refused: --import fetches only https:// URLs"},
+		{"http://[::1?token=SECRET", "the server sent a redirect with an invalid URL"},
+	} {
+		rd, base := tlsReader(t, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			w.Header().Set("Location", tt.location)
+			w.WriteHeader(http.StatusFound)
+		}), 0)
+		_, err := rd.Read(base + "/a.yaml.tmpl")
+		if err == nil || err.Error() != tt.want {
+			t.Errorf("Location %q: err = %v, want %q", tt.location, err, tt.want)
+		}
+	}
+}
+
 func TestReadURLRefusesEleventhRedirect(t *testing.T) {
 	n := 0
 	rd, srvURL := tlsReader(t, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
