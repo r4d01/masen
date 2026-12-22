@@ -42,7 +42,7 @@ If the host terminal closes, some programs continue to run without a terminal.
 - **Changelog:** masen now ends within about 2 seconds after the program if the terminal output is paused. A slow terminal loses less output at the end of a run.
 
 ### 03-closed-terminal
-- **Status:** to do
+- **Status:** done
 - **Goal:** If a host terminal closes, the program loses its terminal too, so it does not wait forever.
 - **Touches:** `internal/term/relay.go`, `internal/term/term_integration_test.go`, `internal/hostrun/suspend.go`, `e2e/terminals_test.go`, `e2e/suspend_test.go`, `manual/exit-codes.md` (*Terminal sessions*)
 - **Depends on:** 02-bounded-stop
