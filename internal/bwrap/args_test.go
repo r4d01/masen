@@ -445,9 +445,9 @@ func TestOverlayFilePerms(t *testing.T) {
 	if n != 1 {
 		t.Errorf("--perms appears %d times, want 1: %q", n, argv)
 	}
-	for _, p := range []string{exe, plain} {
-		if st, _ := os.Stat(p); st.Mode().Perm() == 0o600 {
-			t.Errorf("host mode of %s changed", p)
+	for p, want := range map[string]os.FileMode{exe: 0o755, plain: 0o644} {
+		if st, _ := os.Stat(p); st.Mode().Perm() != want {
+			t.Errorf("host mode of %s = %v, want %v", p, st.Mode().Perm(), want)
 		}
 	}
 }

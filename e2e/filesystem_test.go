@@ -238,9 +238,6 @@ func TestFSMountModesFile(t *testing.T) {
 	for _, via := range fsVia {
 		for _, mode := range []string{"ro", "rw", "overlay", "hide"} {
 			t.Run(via+"/"+mode, func(t *testing.T) {
-				if mode == "overlay" {
-					needOverlay(t)
-				}
 				e := newEnv(t)
 				_, file := fsOutside(t, e)
 				opts := fsArgs(t, e, via, fsEntry{file, mode})
@@ -661,7 +658,6 @@ func TestFSSymlinkChain(t *testing.T) {
 }
 
 func TestFSOverlayFileExecutable(t *testing.T) {
-	needOverlay(t)
 	for _, tc := range []struct {
 		name string
 		mode os.FileMode
