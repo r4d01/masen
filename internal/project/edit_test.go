@@ -5,6 +5,7 @@ import (
 	"os"
 	"path/filepath"
 	"sort"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -492,5 +493,209 @@ func TestSaveFailureBeforePublishingKeepsProject(t *testing.T) {
 	}
 	if b, _ := os.ReadFile(p); string(b) != "env: [A]\n" || len(listing(t, dir)) != 1 {
 		t.Errorf("project file %q, files %v", b, listing(t, dir))
+	}
+}
+
+const lockedMessage = "the project file is locked, probably by another masen --edit. Fix: finish that session; if it is stopped, resume it with fg"
+
+func TestLockForEditBusy(t *testing.T) {
+	home, dir := setup(t)
+	p := filepath.Join(dir, FileName("/x"))
+	write(t, p, "allow: [a.com]\n", 0o600)
+	first, err := LockForEdit(home, "/x")
+	if err != nil || !first.Exists || string(first.Data) != "allow: [a.com]\n" {
+		t.Fatalf("first lock: %+v, %v", first, err)
+	}
+	_, err = LockForEdit(home, "/x")
+	if err == nil || err.Error() != p+": "+lockedMessage {
+		t.Fatalf("second lock: %v", err)
+	}
+	if err := first.Unlock(); err != nil {
+		t.Fatal(err)
+	}
+	second, err := LockForEdit(home, "/x")
+	if err != nil {
+		t.Fatalf("lock after Unlock: %v", err)
+	}
+	second.Unlock()
+}
+
+func TestLockForEditMissingFileTakesNoLock(t *testing.T) {
+	home, dir := setup(t)
+	o, err := LockForEdit(home, "/x")
+	if err != nil || o.Exists || o.Path != filepath.Join(dir, FileName("/x")) {
+		t.Fatalf("got %+v, %v", o, err)
+	}
+	if err := o.Unlock(); err != nil {
+		t.Errorf("Unlock without a lock: %v", err)
+	}
+}
+
+// A refused file never stays locked.
+func TestLockForEditRefusalReleasesFile(t *testing.T) {
+	home, dir := setup(t)
+	p := filepath.Join(dir, FileName("/x"))
+	write(t, p, "# "+strings.Repeat("x", maxSize-1), 0o600)
+	_, err := LockForEdit(home, "/x")
+	wantRefusal(t, err, "larger than 1048576 bytes")
+	write(t, p, "", 0o600)
+	o, err := LockForEdit(home, "/x")
+	if err != nil {
+		t.Fatalf("lock after a refusal: %v", err)
+	}
+	o.Unlock()
+}
+
+func TestLockForEditKeepsTheChecksOfReadForEdit(t *testing.T) {
+	home, dir := setup(t)
+	p := filepath.Join(dir, FileName("/x"))
+	write(t, p, "", 0o664)
+	_, err := LockForEdit(home, "/x")
+	wantRefusal(t, err, p, "chmod go-w "+p)
+	write(t, p, "", 0o600)
+	_, err = lockForEdit(home, "/x", os.Geteuid()+1, unix.Flock)
+	wantRefusal(t, err, "chown $USER")
+}
+
+// A save of another session replaces the path between the open and the lock.
+func TestLockForEditRefusesReplacedFile(t *testing.T) {
+	home, dir := setup(t)
+	p := filepath.Join(dir, FileName("/x"))
+	write(t, p, "old\n", 0o600)
+	replace := func(fd, how int) error {
+		write(t, p+".new", "new\n", 0o600)
+		if err := os.Rename(p+".new", p); err != nil {
+			t.Fatal(err)
+		}
+		return unix.Flock(fd, how)
+	}
+	_, err := lockForEdit(home, "/x", os.Geteuid(), replace)
+	wantRefusal(t, err, p, "the project file changed while being checked", "check the file and run masen again")
+	// The file of the refused attempt is closed: the new file locks.
+	o, err := LockForEdit(home, "/x")
+	if err != nil || string(o.Data) != "new\n" {
+		t.Fatalf("lock of the new file: %+v, %v", o, err)
+	}
+	o.Unlock()
+}
+
+func TestLockForEditRefusesRemovedFile(t *testing.T) {
+	home, dir := setup(t)
+	p := filepath.Join(dir, FileName("/x"))
+	write(t, p, "old\n", 0o600)
+	_, err := lockForEdit(home, "/x", os.Geteuid(), func(fd, how int) error {
+		os.Remove(p)
+		return unix.Flock(fd, how)
+	})
+	wantRefusal(t, err, "the project file changed while being checked")
+}
+
+func TestLockForEditOtherLockError(t *testing.T) {
+	home, dir := setup(t)
+	p := filepath.Join(dir, FileName("/x"))
+	write(t, p, "", 0o600)
+	_, err := lockForEdit(home, "/x", os.Geteuid(), func(int, int) error { return unix.EOPNOTSUPP })
+	want := p + ": cannot lock the project file: operation not supported. Fix: change the project file directly with your editor"
+	if err == nil || err.Error() != want {
+		t.Fatalf("got %v, want %q", err, want)
+	}
+	if strings.Contains(err.Error(), "locked, probably") {
+		t.Error("another error is reported as busy")
+	}
+	// The failed attempt left nothing locked.
+	o, err := LockForEdit(home, "/x")
+	if err != nil {
+		t.Fatal(err)
+	}
+	o.Unlock()
+}
+
+func TestLockForEditRetriesAfterEINTR(t *testing.T) {
+	home, dir := setup(t)
+	write(t, filepath.Join(dir, FileName("/x")), "a: b\n", 0o600)
+	calls := 0
+	o, err := lockForEdit(home, "/x", os.Geteuid(), func(fd, how int) error {
+		calls++
+		if calls < 3 {
+			return unix.EINTR
+		}
+		return unix.Flock(fd, how)
+	})
+	if err != nil || calls != 3 {
+		t.Fatalf("calls %d, error %v", calls, err)
+	}
+	o.Unlock()
+}
+
+// The editor child must not get the descriptor.
+func TestLockedFileIsCloseOnExec(t *testing.T) {
+	home, dir := setup(t)
+	write(t, filepath.Join(dir, FileName("/x")), "", 0o600)
+	o, err := LockForEdit(home, "/x")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer o.Unlock()
+	flags, err := unix.FcntlInt(o.file.Fd(), unix.F_GETFD, 0)
+	if err != nil || flags&unix.FD_CLOEXEC == 0 {
+		t.Errorf("close-on-exec not set: flags %d, %v", flags, err)
+	}
+}
+
+// Save replaces the path with a new file. The lock stays on the old file until
+// Unlock, and the next session reads the saved text.
+func TestLockSurvivesSave(t *testing.T) {
+	home, dir := setup(t)
+	p := filepath.Join(dir, FileName("/x"))
+	write(t, p, "old\n", 0o600)
+	o, err := LockForEdit(home, "/x")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := Save(home, o, []byte("saved\n")); err != nil {
+		t.Fatal(err)
+	}
+	// A new open of the old file, by a second descriptor, must find the lock.
+	again, err := os.Open("/proc/self/fd/" + strconv.Itoa(int(o.file.Fd())))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer again.Close()
+	if err := unix.Flock(int(again.Fd()), unix.LOCK_EX|unix.LOCK_NB); !errors.Is(err, unix.EWOULDBLOCK) {
+		t.Errorf("the lock on the old file is gone after the save: %v", err)
+	}
+	next, err := LockForEdit(home, "/x")
+	if err != nil || string(next.Data) != "saved\n" {
+		t.Fatalf("next session: %+v, %v", next, err)
+	}
+	next.Unlock()
+	o.Unlock()
+}
+
+// manual/import-edit.md quotes both lock messages as masen prints them.
+func TestManualQuotesLockMessages(t *testing.T) {
+	b, err := os.ReadFile("../../manual/import-edit.md")
+	if err != nil {
+		t.Fatal(err)
+	}
+	home, dir := setup(t)
+	p := filepath.Join(dir, FileName("/x"))
+	write(t, p, "", 0o600)
+	held, err := LockForEdit(home, "/x")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer held.Unlock()
+	_, busy := LockForEdit(home, "/x")
+	_, other := lockForEdit(home, "/x", os.Geteuid(), func(int, int) error { return unix.EOPNOTSUPP })
+	const sample = "/home/you/.config/masen/project-0123456789abcdef0123456789abcdef.yaml"
+	for _, err := range []error{busy, other} {
+		if err == nil {
+			t.Fatal("no lock error")
+		}
+		want := "masen: " + strings.Replace(err.Error(), p, sample, 1) + "\n"
+		if !strings.Contains(string(b), want) {
+			t.Errorf("manual/import-edit.md does not quote %q", want)
+		}
 	}
 }

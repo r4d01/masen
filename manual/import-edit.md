@@ -114,6 +114,21 @@ masen: no project file for /home/you/src/myproject; create one with masen --impo
 
 An existing project file is opened even when its content is invalid, so you can fix it. The refusals of a run apply here too (same message, exit 125, no editor).
 
+**The lock.** `--edit` locks the project file before it reads the text, and keeps the lock until it ends. A second `masen --edit` for the same directory exits 125 before its editor starts:
+
+```
+masen: /home/you/.config/masen/project-0123456789abcdef0123456789abcdef.yaml: the project file is locked, probably by another masen --edit. Fix: finish that session; if it is stopped, resume it with fg
+```
+
+- A session that Ctrl-Z stopped keeps the lock. Resume it with `fg`.
+- The lock ends when the session ends, also after `SIGTERM` or `kill -9`. An editor that still runs after `kill -9` changes only its own copy, and masen never saves it.
+- A run, `--inspect` and `--import` do not lock and do not wait for the lock.
+- If the file system cannot lock the file, `--edit` refuses, because it cannot protect your text. Change the project file directly with your editor:
+
+```
+masen: /home/you/.config/masen/project-0123456789abcdef0123456789abcdef.yaml: cannot lock the project file: operation not supported. Fix: change the project file directly with your editor
+```
+
 **The editor.** masen uses `$VISUAL`, else `$EDITOR`, else `vi`; blank values are skipped. The value is split on white space and no shell is involved, so `VISUAL="code --wait"` works, while quotes and `$` mean nothing. An editor path that contains a space needs a wrapper script or a symlink. The path of the editing copy is added as the last argument. The editor runs on the host, outside the sandbox, with masen's terminal and environment. If it is not found:
 
 ```
@@ -178,7 +193,7 @@ masen: cannot read the editing copy: open /tmp/masen-edit-1234567890/project-012
 
 The editing directory stays in these cases and after `kill -9`: a conflict, a text over 1 MiB, a failed save and a draft that masen cannot read.
 
-**Conflict window.** masen compares the project file with what you opened just before it writes the new text to a temporary file, syncs it and puts it in place. A change made by another program between that comparison and the moment the new file is in place is overwritten without a conflict.
+**Conflict window.** masen compares the project file with what you opened just before it writes the new text to a temporary file, syncs it and puts it in place. Another `masen --edit` cannot change the file in this time, because of the lock. A program that does not know the lock can. Its change between that comparison and the moment the new file is in place is overwritten without a conflict.
 
 If the project file is in place but masen could not open or sync its directory, the project file may be lost in a crash. masen prints the directory and the error, and exits 125. The new text is in the project file, so there is no separate copy. If the text also fails a check, the usual `; saved` line follows it:
 
@@ -200,8 +215,10 @@ Both commands return one of these exit codes. See also [exit-codes.md](exit-code
 | Saved and a check failed | 125 | In the project file. Run `masen --edit` to fix it |
 | The config directory could not be synced | 125 | In the project file. A crash can lose it |
 | Conflict, text over 1 MiB, a draft masen cannot read, or a write failed before the project file was in place | 125 | In the draft at the printed path. The existing project file is not changed |
-| The editor failed, or masen refused to start | 125 | No project file change. No copy is kept |
+| The editor failed, or masen refused to start (also when another `--edit` holds the lock) | 125 | No project file change. No copy is kept |
 
 ## Inside the sandbox
 
-The config directory is not in the sandbox unless you mount it, and then only `ro` or `overlay`. So `masen --edit` run inside the sandbox can't change your project files: a save to a `ro` directory fails, and with `overlay` or no mount the project file stays in memory and is gone after the run. An import there fetches through masen's proxy and allowlist.
+The config directory is not in the sandbox unless you mount it, and then only `ro` or `overlay`. So `masen --edit` run inside the sandbox can't change your project files: a save to a `ro` directory fails, and with `overlay` or no mount the project file stays in memory and is gone after the run.
+
+A program in the sandbox can lock a project file that you mount `ro`, and so block `masen --edit` on the host while the program runs. With `overlay` this is not possible, because the program locks only its own copy. An import there fetches through masen's proxy and allowlist.
