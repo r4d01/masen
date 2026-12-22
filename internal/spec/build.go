@@ -166,7 +166,7 @@ func resolveSpelling(f fsys, e ResolvedMount, sp Spelling) (string, fs.FileInfo,
 	if err != nil {
 		var ne notExistError
 		if errors.As(err, &ne) {
-			return "", nil, nil, fmt.Errorf("mount %q: %v; %s", sp.Path, err, missingHint(sp))
+			return "", nil, nil, missingError(sp, err)
 		}
 		return "", nil, nil, fmt.Errorf("mount %q: %v", sp.Path, err)
 	}
@@ -281,16 +281,27 @@ func selfBinds(mounts []Mount) []Mount {
 	return out
 }
 
-// missingHint tells how to fix a mount whose source is missing. The fix
+// missingError is the error for a mount whose source is missing. The text
 // depends on the origin of the spelling. It suggests a directory only when the
-// path ends in a slash.
-func missingHint(e Spelling) string {
-	create := "create it"
-	if strings.HasSuffix(e.Path, "/") {
-		create = "create the directory"
+// path ends in a slash. A profile error starts with the name of the profile.
+func missingError(sp Spelling, err error) error {
+	dir := strings.HasSuffix(sp.Path, "/")
+	switch {
+	case sp.Origin.kind == kindProfile:
+		fix := "Check the path"
+		if dir {
+			fix = "Create the directory"
+		}
+		return fmt.Errorf("profile %s: mount %q: %v. %s or update the profile with masen --edit", sp.Origin.profile, sp.Path, err, fix)
+	case sp.Origin == OriginCLI:
+		return fmt.Errorf("mount %q: %v; %s, or fix or drop this --mount", sp.Path, err, createText(dir))
 	}
-	if e.Origin == OriginCLI {
-		return create + ", or fix or drop this --mount"
+	return fmt.Errorf("mount %q: %v; %s, or fix the entry with masen --edit", sp.Path, err, createText(dir))
+}
+
+func createText(dir bool) string {
+	if dir {
+		return "create the directory"
 	}
-	return create + ", or fix the entry with masen --edit"
+	return "create it"
 }

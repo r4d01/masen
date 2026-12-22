@@ -75,6 +75,14 @@ A configured path that does not exist is an error:
 masen: mount "~/x": /home/you/x does not exist; create it, or fix the entry with masen --edit
 ```
 
+If the entry is in a profile, the message starts with the name of the profile. If two sources write the same path, it names the first source:
+
+```
+masen: profile vscode: mount "~/x": /home/you/x does not exist. Check the path or update the profile with masen --edit
+```
+
+For a path with a trailing `/`, the message ends with `Create the directory or update the profile with masen --edit`.
+
 For `--mount` the ending is `; create it, or fix or drop this --mount`. A path written with a trailing `/` ends in `; create the directory, or fix ...` instead of `create it`; files and sockets never get that text. Example:
 
 ```

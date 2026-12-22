@@ -94,7 +94,7 @@ func TestStarterTemplateImports(t *testing.T) {
 				t.Errorf("first line is not the directory line:\n%s", text)
 			}
 			p := parseChecked(t, text, directory)
-			want := "~/.claude/projects/" + claudeName(directory)
+			want := "~/.claude/projects/" + claudeName(directory) + "/"
 			i := slices.IndexFunc(p.Profiles, func(q project.Profile) bool { return q.Name == "claude" })
 			if i < 0 {
 				t.Fatal("no profile claude")
