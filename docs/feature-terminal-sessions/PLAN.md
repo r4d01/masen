@@ -48,7 +48,7 @@ Each task also passes the lint, unit, integration and end-to-end commands.
   - Init sends no report if stdin is not a terminal.
 
 ### 02-suspend-resume
-- **Status:** to do
+- **Status:** done
 - **Goal:** Ctrl-Z returns control to the shell, and `fg` resumes the program.
 - **Touches:** internal/term/, internal/hostrun/, e2e/, manual/exit-codes.md
 - **Depends on:** 01-report-stop
