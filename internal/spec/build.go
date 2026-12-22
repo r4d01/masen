@@ -76,6 +76,9 @@ func Build(in Input) (Spec, error) {
 		for j, sp := range e.Spellings {
 			s, info, links, err := resolveSpelling(f, e, sp)
 			if err != nil {
+				if sp.Origin.kind == kindProfile {
+					err = fmt.Errorf("profile %s: %w", sp.Origin.profile, err)
+				}
 				return Spec{}, err
 			}
 			if j == 0 {
@@ -283,7 +286,7 @@ func selfBinds(mounts []Mount) []Mount {
 
 // missingError is the error for a mount whose source is missing. The text
 // depends on the origin of the spelling. It suggests a directory only when the
-// path ends in a slash. A profile error starts with the name of the profile.
+// path ends in a slash. The caller adds the name of the profile.
 func missingError(sp Spelling, err error) error {
 	dir := strings.HasSuffix(sp.Path, "/")
 	switch {
@@ -292,7 +295,7 @@ func missingError(sp Spelling, err error) error {
 		if dir {
 			fix = "Create the directory"
 		}
-		return fmt.Errorf("profile %s: mount %q: %v. %s or update the profile with masen --edit", sp.Origin.profile, sp.Path, err, fix)
+		return fmt.Errorf("mount %q: %v. %s or update the profile with masen --edit", sp.Path, err, fix)
 	case sp.Origin == OriginCLI:
 		return fmt.Errorf("mount %q: %v; %s, or fix or drop this --mount", sp.Path, err, createText(dir))
 	}

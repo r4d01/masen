@@ -1107,6 +1107,20 @@ func TestEntrypointErrorPrefixIsInTheManual(t *testing.T) {
 	}
 }
 
+func TestNullGrantItemIsInTheManual(t *testing.T) {
+	page, err := os.ReadFile("../../manual/profiles.md")
+	if err != nil {
+		t.Fatal(err)
+	}
+	e := newEnv(t)
+	e.project(t, "profiles:\n  - name: p\n    allow:\n      - a\n      -\n")
+	e.wantErr(t, e.main("--inspect"), "masen: "+e.projectFile()+": line 5: null item in a grant list. Remove the item or quote the name\n")
+	msg := "null item in a grant list. Remove the item or quote the name"
+	if !strings.Contains(string(page), msg) {
+		t.Errorf("manual/profiles.md does not quote %q", msg)
+	}
+}
+
 func TestConflictInEntrypointRefusedBeforeRun(t *testing.T) {
 	e := newEnv(t)
 	e.project(t, "mounts:\n  /data: ro\nprofiles:\n  - name: wide\n    mounts:\n      /data: rw\nentrypoints:\n  - name: ok\n    command: ['true']\n  - name: bad\n    command: ['true']\n    use: [wide]\n")

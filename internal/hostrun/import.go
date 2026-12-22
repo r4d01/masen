@@ -58,7 +58,7 @@ func importWith(cfg editConfig, src string, env editEnv) int {
 		template, err = env.readSource(src)
 	}
 	if err != nil {
-		return failf(env.stderr, "cannot read %s: %s; %s not created", summary.Escape(src), summary.Escape(err.Error()), summary.Escape(orig.Path))
+		return failf(env.stderr, "cannot read %s: %s; %s not created", summary.Escape(source.Display(src)), summary.Escape(err.Error()), summary.Escape(orig.Path))
 	}
 	text, err := project.ImportText(template, cfg.Cwd)
 	if err != nil {

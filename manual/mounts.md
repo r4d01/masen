@@ -113,6 +113,12 @@ A component that is not a directory is also an error. A trailing slash, `/.` or 
 masen: mount "../left/notes/": /home/you/left/notes is not a directory
 ```
 
+In a profile, the message starts with the name of the profile:
+
+```
+masen: profile tools: mount "~/cache/": /home/you/cache is not a directory
+```
+
 A `.` or `..` after a directory that you cannot search is refused too, as the system refuses it. The directory needs the search permission (the `x` mode). A path that ends at the directory, also with a trailing slash, does not need this permission. A missing component before `..` gives the message of a missing path (see above). If two entries have the same clean path and the same mode, masen checks the spelling of each entry. The error names the entry that is wrong.
 
 ## Same path twice

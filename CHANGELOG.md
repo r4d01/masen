@@ -21,6 +21,10 @@
   missing directory before `..`, a slash after a file, and a link in a
   writable directory before `..`. Use the direct path.
   masen also refuses `.` or `..` after a directory that you cannot search.
+- Breaking: masen now refuses a null item in `env`, `allow` and `ports`, for
+  example `NULL`, `~` or a bare `-`. Before, it ignored the item without a
+  message. The error gives the line. Remove the item, or quote a literal name
+  such as `"NULL"`.
 - `--import` now keeps the full text of a file whose first line ends with a
   carriage return only. Before, it could save only the first line and report
   success, so the working directory could become writable. A file that starts
@@ -47,6 +51,12 @@
   Before, masen stopped with the message that the menu does not fit.
 - The error for a missing mount in a profile now starts with the name of the
   profile. It tells you to check the path or to update the profile.
+- Other errors about the path of a mount in a profile now also start with the
+  name of the profile, for example `profile tools: mount "~/cache/":
+  /home/you/cache is not a directory`.
+- The errors of `--import` no longer show the user information, the query and
+  the fragment of a URL. Before, an error could show a password or a token.
+  This also applies to the address of a refused redirect.
 - In the starter template and the Claude Code recipe, the path of the session
   directory now ends in `/`. If the directory is missing, the error tells you
   to create it.
