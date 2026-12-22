@@ -270,20 +270,23 @@ func openPty(t *testing.T, rows, cols uint16) (master, slave *os.File) {
 
 func TestHeightBoundary(t *testing.T) {
 	// Three rows and the footer make four lines, and they need a screen of five
-	// lines.
+	// lines. Zero rows mean an unknown height, so the menu shows.
 	for _, tc := range []struct {
 		height uint16
 		fits   bool
-	}{{4, false}, {5, true}} {
+	}{{0, true}, {4, false}, {5, true}} {
 		master, slave := openPty(t, tc.height, 80)
 		before, err := term.GetState(int(slave.Fd()))
 		if err != nil {
 			t.Fatal(err)
 		}
-		master.WriteString(enter) // lets a menu that is shown in error return
-		_, err = Choose(slave, slave, items)
+		master.WriteString(down + enter) // lets a menu that is shown in error return
+		i, err := Choose(slave, slave, items)
 		if got := errors.Is(err, ErrDoesNotFit); got == tc.fits {
 			t.Errorf("height %d: err = %v, fits = %v", tc.height, err, tc.fits)
+		}
+		if tc.fits && (err != nil || i != 1) {
+			t.Errorf("height %d: chose %d, err = %v; want 1", tc.height, i, err)
 		}
 		after, _ := term.GetState(int(slave.Fd()))
 		if !reflect.DeepEqual(before, after) {

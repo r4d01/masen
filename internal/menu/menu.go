@@ -72,11 +72,13 @@ func row(mark string, it Item) string {
 // clears the menu before it returns. SIGINT, SIGTERM, SIGHUP and SIGQUIT end the
 // menu with Interrupted. Ctrl-C typed as a key is a cancel.
 func Choose(in, out *os.File, items []Item) (int, error) {
-	width := 0 // no cutting and no height check when the size is unknown
+	// Zero columns mean that the width is unknown, and zero rows mean that the
+	// height is unknown. Then there is no cutting and no height check.
+	width := 0
 	if w, h, err := term.GetSize(int(out.Fd())); err == nil {
 		// Every line ends in a newline, so the newline of the footer must not scroll
 		// the screen.
-		if len(items)+1 > h-1 {
+		if h > 0 && len(items)+1 > h-1 {
 			return 0, ErrDoesNotFit
 		}
 		for _, it := range items {
