@@ -9,8 +9,11 @@ import (
 	"os/exec"
 	"path/filepath"
 	"regexp"
+	"strconv"
 	"strings"
+	"syscall"
 	"testing"
+	"time"
 )
 
 // editRun runs masen in dir with EDITOR and TMPDIR set. The only other variables are
@@ -248,4 +251,331 @@ func TestEditInSandboxNoMount(t *testing.T) {
 		t.Errorf("stderr %q", r.Stderr)
 	}
 	editHostUnchanged(t, e, before, ob)
+}
+
+const editLockedMessage = ": the project file is locked, probably by another masen --edit. Fix: finish that session; if it is stopped, resume it with fg\n"
+
+// editProc is a masen --edit that runs in the background in its own process group.
+type editProc struct {
+	cmd    *exec.Cmd
+	stderr fileText // a file, so that a process that outlives masen cannot hold up Wait
+	done   chan error
+}
+
+// fileText is the text of a file.
+type fileText string
+
+func (f fileText) String() string {
+	b, _ := os.ReadFile(string(f))
+	return string(b)
+}
+
+// startEdit starts masen --edit in the working directory. The test ends the
+// process group when it ends.
+func startEdit(t *testing.T, e *testEnv, env ...string) *editProc {
+	t.Helper()
+	errFile, err := os.Create(filepath.Join(t.TempDir(), "stderr"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer errFile.Close()
+	p := &editProc{stderr: fileText(errFile.Name()), done: make(chan error, 1)}
+	p.cmd = exec.Command(masenBin, "--edit")
+	p.cmd.Dir = e.WorkDir
+	p.cmd.Env = append([]string{"HOME=" + e.Home, "PATH=" + os.Getenv("PATH"), "NO_COLOR=1"}, env...)
+	p.cmd.Stderr = errFile
+	p.cmd.SysProcAttr = &syscall.SysProcAttr{Setpgid: true}
+	if err := p.cmd.Start(); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { syscall.Kill(-p.cmd.Process.Pid, syscall.SIGKILL) })
+	go func() { p.done <- p.cmd.Wait() }()
+	return p
+}
+
+// exited reports whether the process has ended. Once it has, code is its exit code.
+func (p *editProc) exited() (code int, ok bool) {
+	select {
+	case err := <-p.done:
+		p.done <- err
+		if ee, isExit := err.(*exec.ExitError); isExit {
+			return ee.ExitCode(), true
+		}
+		if err != nil {
+			return -1, true
+		}
+		return 0, true
+	default:
+		return 0, false
+	}
+}
+
+func (p *editProc) wait(t *testing.T) int {
+	t.Helper()
+	deadline := time.Now().Add(waitLimit)
+	for {
+		if code, ok := p.exited(); ok {
+			return code
+		}
+		if time.Now().After(deadline) {
+			t.Fatalf("masen --edit did not end; stderr %q", p.stderr.String())
+		}
+		time.Sleep(5 * time.Millisecond)
+	}
+}
+
+// holdingEditor is an editor that writes its process id and its open files into
+// dir, then creates dir/started and waits for dir/go.
+func holdingEditor(t *testing.T, dir, text string) string {
+	t.Helper()
+	return editScript(t, dir, `printf '%s\n' "$$" > '`+dir+`/pid'
+for l in /proc/$$/fd/*; do readlink "$l"; done > '`+dir+`/fds'
+printf '`+text+`\n' >> "$last"
+touch '`+dir+`/started'
+while [ ! -e '`+dir+`/go' ]; do sleep 0.02; done`)
+}
+
+// secondEdit runs a second masen --edit with an editor that only records its start.
+// It fails the test if the editor started.
+func secondEdit(t *testing.T, e *testEnv) result {
+	t.Helper()
+	sd, tmp := t.TempDir(), t.TempDir()
+	ed := editScript(t, sd, "exit 0")
+	r := editRun(t, e, e.WorkDir, []string{"EDITOR=" + ed, "TMPDIR=" + tmp}, "--edit")
+	if _, err := os.Stat(filepath.Join(sd, "record")); err == nil {
+		t.Error("the editor of the second session started")
+	}
+	editEmpty(t, tmp)
+	return r
+}
+
+// wantLocked checks that a second --edit is refused with the lock message.
+func wantLocked(t *testing.T, e *testEnv) {
+	t.Helper()
+	r := secondEdit(t, e)
+	if r.Code != 125 || r.Stdout != "" || r.Stderr != "masen: "+e.projectPath()+editLockedMessage {
+		t.Errorf("second edit: exit %d, stdout %q, stderr %q", r.Code, r.Stdout, r.Stderr)
+	}
+}
+
+// wantEditWorks checks that --edit saves a change.
+func wantEditWorks(t *testing.T, e *testEnv, text string) {
+	t.Helper()
+	sd, tmp := t.TempDir(), t.TempDir()
+	ed := editScript(t, sd, `printf '`+text+`\n' >> "$last"`)
+	r := editRun(t, e, e.WorkDir, []string{"EDITOR=" + ed, "TMPDIR=" + tmp}, "--edit")
+	if r.Code != 0 || !strings.Contains(r.Stderr, "saved "+e.projectPath()) {
+		t.Fatalf("edit after the lock: exit %d, stderr %q", r.Code, r.Stderr)
+	}
+	if got, _ := os.ReadFile(e.projectPath()); !strings.Contains(string(got), text) {
+		t.Errorf("project file lacks %q: %q", text, got)
+	}
+}
+
+func TestEditSecondSessionRefused(t *testing.T) {
+	e := newEnv(t)
+	e.writeProject(t, "")
+	sd, tmp := t.TempDir(), t.TempDir()
+	first := startEdit(t, e, "EDITOR="+holdingEditor(t, sd, "# first"), "TMPDIR="+tmp)
+	waitForFile(t, filepath.Join(sd, "started"))
+
+	wantLocked(t, e)
+
+	// A run, --inspect and an import of the locked directory take no lock.
+	if r := run(t, e, "true"); r.Code != 0 {
+		t.Errorf("run: exit %d, stderr %q", r.Code, r.Stderr)
+	}
+	if r := run(t, e, "--inspect"); r.Code != 0 {
+		t.Errorf("--inspect: exit %d, stderr %q", r.Code, r.Stderr)
+	}
+	other := filepath.Join(e.Home, "other")
+	if err := os.Mkdir(other, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	isd := t.TempDir()
+	imp := editScript(t, isd, `printf '# imported\n' >> "$last"`)
+	r := editRun(t, e, other, []string{"EDITOR=" + imp, "TMPDIR=" + t.TempDir()}, "--import", e.WorkDir)
+	if r.Code != 0 || !strings.Contains(r.Stderr, "saved ") {
+		t.Errorf("import: exit %d, stderr %q", r.Code, r.Stderr)
+	}
+	// The editor did not get the descriptor of the project file.
+	fds, _ := os.ReadFile(filepath.Join(sd, "fds"))
+	if strings.Contains(string(fds), filepath.Base(e.projectPath())) {
+		t.Errorf("the editor has the project file open:\n%s", fds)
+	}
+
+	if err := os.WriteFile(filepath.Join(sd, "go"), nil, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if code := first.wait(t); code != 0 {
+		t.Fatalf("first edit: exit %d, stderr %q", code, first.stderr.String())
+	}
+	wantEditWorks(t, e, "# after")
+	if got, _ := os.ReadFile(e.projectPath()); !strings.Contains(string(got), "# first") {
+		t.Errorf("the text of the first session is lost: %q", got)
+	}
+}
+
+// The lock ends with the session, however the session ends.
+func TestEditLockEndsWithSession(t *testing.T) {
+	cases := []struct {
+		name string
+		end  func(t *testing.T, p *editProc, sd string)
+		code int
+	}{
+		{"cancel", func(t *testing.T, p *editProc, sd string) {
+			// Only the editor ends, by a signal.
+			pid, _ := strconv.Atoi(strings.TrimSpace(readFile(t, filepath.Join(sd, "pid"))))
+			syscall.Kill(pid, syscall.SIGKILL)
+		}, 125},
+		{"SIGTERM", func(t *testing.T, p *editProc, sd string) {
+			syscall.Kill(p.cmd.Process.Pid, syscall.SIGTERM)
+		}, 125},
+		{"kill -9", func(t *testing.T, p *editProc, sd string) {
+			syscall.Kill(p.cmd.Process.Pid, syscall.SIGKILL)
+		}, -1},
+	}
+	for _, c := range cases {
+		t.Run(c.name, func(t *testing.T) {
+			e := newEnv(t)
+			e.writeProject(t, "")
+			sd, tmp := t.TempDir(), t.TempDir()
+			p := startEdit(t, e, "EDITOR="+holdingEditor(t, sd, "# lost"), "TMPDIR="+tmp)
+			waitForFile(t, filepath.Join(sd, "started"))
+			wantLocked(t, e)
+			c.end(t, p, sd)
+			if code := p.wait(t); code != c.code {
+				t.Errorf("exit %d, want %d; stderr %q", code, c.code, p.stderr.String())
+			}
+			if c.name == "kill -9" {
+				// The editor still runs after kill -9. It has no lock, and it
+				// changes only its copy.
+				pid, _ := strconv.Atoi(strings.TrimSpace(readFile(t, filepath.Join(sd, "pid"))))
+				if syscall.Kill(pid, 0) != nil {
+					t.Fatal("the editor ended with masen; the test needs a running editor")
+				}
+			}
+			wantEditWorks(t, e, "# next")
+			if got := readFile(t, e.projectPath()); strings.Contains(got, "# lost") {
+				t.Errorf("an ended session saved its text: %q", got)
+			}
+		})
+	}
+}
+
+func readFile(t *testing.T, path string) string {
+	t.Helper()
+	b, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return string(b)
+}
+
+func TestEditStoppedSessionKeepsLock(t *testing.T) {
+	e := newEnv(t)
+	e.writeProject(t, "")
+	sd, tmp := t.TempDir(), t.TempDir()
+	ed := holdingEditor(t, sd, "# stopped")
+	s := startJobShell(t, e)
+	s.send("EDITOR=" + ed + " TMPDIR=" + tmp + " " + masenBin + " --edit\n")
+	waitForFile(t, filepath.Join(sd, "started"))
+	s.send(ctrlZ)
+	s.nextPrompt()
+	s.waitStopped("masen", true)
+
+	wantLocked(t, e)
+
+	if err := os.WriteFile(filepath.Join(sd, "go"), nil, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	s.send("fg\n")
+	s.nextPrompt()
+	s.until("the saved line", func() bool { return strings.Contains(s.out.String(), "saved "+e.projectPath()) })
+	if got := readFile(t, e.projectPath()); !strings.Contains(got, "# stopped") {
+		t.Errorf("fg did not complete the session: %q", got)
+	}
+	wantEditWorks(t, e, "# next")
+}
+
+// Two sessions that save at the same moment: the second is refused before its
+// editor starts, so no saved text is lost. Many rounds.
+func TestEditTwoSessionsSavingTogether(t *testing.T) {
+	e := newEnv(t)
+	e.writeProject(t, "")
+	const rounds = 40
+	for round := 0; round < rounds; round++ {
+		sd, tmp := t.TempDir(), t.TempDir()
+		type session struct {
+			name string
+			proc *editProc
+		}
+		all := []session{{name: "A"}, {name: "B"}}
+		for i := range all {
+			// Start the sessions in the other order in each second round.
+			s := &all[i]
+			if round%2 == 1 {
+				s = &all[len(all)-1-i]
+			}
+			script := filepath.Join(sd, "editor-"+s.name+".sh")
+			body := "#!/bin/sh\nfor last; do :; done\nprintf '# " + s.name + strconv.Itoa(round) + "\\n' >> \"$last\"\n" +
+				"touch '" + filepath.Join(sd, "ready-"+s.name) + "'\n" +
+				"while [ ! -e '" + filepath.Join(sd, "go") + "' ]; do sleep 0.01; done\n"
+			if err := os.WriteFile(script, []byte(body), 0o700); err != nil {
+				t.Fatal(err)
+			}
+			s.proc = startEdit(t, e, "EDITOR="+script, "TMPDIR="+tmp)
+		}
+		waitSettled(t, sd, all[0].proc, all[1].proc)
+		if err := os.WriteFile(filepath.Join(sd, "go"), nil, 0o600); err != nil {
+			t.Fatal(err)
+		}
+		winners := 0
+		for _, s := range all {
+			code := s.proc.wait(t)
+			ready := fileExists(filepath.Join(sd, "ready-"+s.name))
+			switch {
+			case code == 0:
+				winners++
+				if !ready {
+					t.Errorf("round %d: %s saved without an editor", round, s.name)
+				}
+			case code == 125 && !ready && s.proc.stderr.String() == "masen: "+e.projectPath()+editLockedMessage:
+			default:
+				t.Fatalf("round %d: %s exit %d, editor started %v, stderr %q", round, s.name, code, ready, s.proc.stderr.String())
+			}
+		}
+		final := readFile(t, e.projectPath())
+		if winners != 1 {
+			t.Fatalf("round %d: %d sessions saved, want 1", round, winners)
+		}
+		for _, s := range all {
+			if code, _ := s.proc.exited(); code == 0 && !strings.Contains(final, "# "+s.name+strconv.Itoa(round)+"\n") {
+				t.Fatalf("round %d: the saved text of %s is lost:\n%s", round, s.name, final)
+			}
+		}
+	}
+}
+
+func fileExists(path string) bool {
+	_, err := os.Stat(path)
+	return err == nil
+}
+
+// waitSettled waits until both editors started, or one session ended. Then the
+// test can let the editors go.
+func waitSettled(t *testing.T, sd string, a, b *editProc) {
+	t.Helper()
+	deadline := time.Now().Add(waitLimit)
+	for {
+		_, aDone := a.exited()
+		_, bDone := b.exited()
+		if aDone || bDone || (fileExists(filepath.Join(sd, "ready-A")) && fileExists(filepath.Join(sd, "ready-B"))) {
+			return
+		}
+		if time.Now().After(deadline) {
+			t.Fatal("the sessions did not settle")
+		}
+		time.Sleep(2 * time.Millisecond)
+	}
 }
