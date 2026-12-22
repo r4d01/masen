@@ -76,12 +76,10 @@ func Main(args []string) int {
 	if err != nil {
 		return fail("%v", err)
 	}
-	tty := -1
-	if _, err := unix.IoctlGetTermios(0, unix.TCGETS); err == nil {
-		tty = 0
-	}
-	if tty >= 0 {
-		if err := takeTerminal(tty); err != nil {
+	_, err = unix.IoctlGetTermios(0, unix.TCGETS)
+	stdinIsTerminal := err == nil
+	if stdinIsTerminal {
+		if err := takeTerminal(0); err != nil {
 			return fail("controlling terminal: %v", err)
 		}
 	}
@@ -97,7 +95,7 @@ func Main(args []string) int {
 	if err := sb.SendStarted(); err != nil {
 		return fail("%v", err)
 	}
-	return runProgram(sb, prog, tty)
+	return runProgram(sb, prog, stdinIsTerminal)
 }
 
 // parseArgs parses `__init -- <binary> [args...]`.
@@ -155,7 +153,7 @@ func becomeLeader() error {
 	return err
 }
 
-func runProgram(sb *control.Sandbox, prog []string, tty int) int {
+func runProgram(sb *control.Sandbox, prog []string, stdinIsTerminal bool) int {
 	path, err := exec.LookPath(prog[0])
 	if err != nil {
 		return startFailure(prog[0], err)
@@ -170,9 +168,9 @@ func runProgram(sb *control.Sandbox, prog []string, tty int) int {
 			Setpgid: true,
 		},
 	}
-	if tty >= 0 {
+	if stdinIsTerminal {
 		cmd.SysProcAttr.Foreground = true
-		cmd.SysProcAttr.Ctty = tty
+		cmd.SysProcAttr.Ctty = 0
 	}
 	if err := cmd.Start(); err != nil {
 		return startFailure(prog[0], err)

@@ -33,7 +33,7 @@ The terminal on stdin decides what the program gets.
 
 The host terminal never enters the sandbox, so `TIOCSTI` input injection reaches only the sandbox's own terminal.
 
-With piped stdin the program has no prompts, no key input, no text through `/dev/tty`, no job control and no `SIGWINCH` signal. To keep these functions, put the data in a file and keep terminal stdin. Do not use `masen PROGRAM < data.txt`, because stdin is then a file. Use `masen sh -c 'PROGRAM < data.txt'` instead.
+With piped stdin, prompts through `/dev/tty` do not work. There is also no key input, no job control and no `SIGWINCH` signal. A program can still write a prompt to stderr and read the answer from stdin, but the answer is then the piped data. To keep these functions, put the data in a file and keep terminal stdin. Do not use `masen PROGRAM < data.txt`, because stdin is then a file. Use `masen sh -c 'PROGRAM < data.txt'` instead.
 
 ## Reserved names
 

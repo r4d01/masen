@@ -457,8 +457,14 @@ func startOnTerminal(t *testing.T, cmd *exec.Cmd) (master *os.File, out *procBuf
 	}
 	slave.Close()
 	done = make(chan error, 1)
-	go func() { done <- cmd.Wait() }()
-	t.Cleanup(func() { cmd.Process.Kill() })
+	go func() {
+		err := cmd.Wait()
+		// The slave sides are closed, so the copier ends. Report the end of the
+		// command only after it, so that the caller reads all the output.
+		<-copied
+		done <- err
+	}()
+	t.Cleanup(func() { syscall.Kill(-cmd.Process.Pid, syscall.SIGKILL) })
 	return master, out, done
 }
 
@@ -571,37 +577,35 @@ func processGone(pid int) bool {
 // and Ctrl-C ends the whole pipeline although the producer writes nothing.
 func TestProcPipelineTerminalAndInterrupt(t *testing.T) {
 	e := newEnv(t)
-	pidFile := filepath.Join(e.WorkDir, "producer.pid")
-	script := `sh -c 'echo $$ > producer.pid; exec sleep 60' | "$MASEN" sh -c 'echo R:up; cat'`
+	const arg = "62.8765"
+	script := `sh -c 'echo $$ > producer.pid; exec sleep 60' | "$MASEN" sh -c 'echo R:up; sleep ` + arg + ` & wait'`
 	cmd := exec.Command("sh", "-c", script)
 	cmd.Dir = e.WorkDir
 	cmd.Env = []string{"HOME=" + e.Home, "PATH=" + os.Getenv("PATH"), "NO_COLOR=1", "MASEN=" + masenBin}
-	master, slave := openPTY(t)
-	t.Cleanup(func() { master.Close(); slave.Close() })
-	before, err := unix.IoctlGetTermios(int(master.Fd()), unix.TCGETS)
+	cmd.Stdin = openIdlePipe(t) // not used: only the pipeline inside has stdin
+	master, out, done := startOnTerminal(t, cmd)
+
+	// A new terminal has the default settings that the host terminal must keep.
+	refMaster, _ := openPTY(t)
+	t.Cleanup(func() { refMaster.Close() })
+	want, err := unix.IoctlGetTermios(int(refMaster.Fd()), unix.TCGETS)
 	if err != nil {
 		t.Fatal(err)
 	}
-	out := &procBuf{}
-	go io.Copy(out, master)
-	cmd.Stdin, cmd.Stdout, cmd.Stderr = slave, slave, slave
-	cmd.SysProcAttr = &syscall.SysProcAttr{Setsid: true, Setctty: true, Ctty: 1}
-	if err := cmd.Start(); err != nil {
-		t.Fatal(err)
+	checkSettings := func(when string) {
+		t.Helper()
+		got, err := unix.IoctlGetTermios(int(master.Fd()), unix.TCGETS)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if *got != *want {
+			t.Errorf("terminal settings changed %s:\nwant %+v\ngot  %+v", when, want, got)
+		}
 	}
-	done := make(chan error, 1)
-	go func() { done <- cmd.Wait() }()
-	t.Cleanup(func() { syscall.Kill(-cmd.Process.Pid, syscall.SIGKILL) })
 
 	procAwait(t, "the program", 30*time.Second, func() bool { return strings.Contains(out.String(), "R:up") })
-	during, err := unix.IoctlGetTermios(int(master.Fd()), unix.TCGETS)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if *during != *before {
-		t.Errorf("terminal settings changed during the run:\nbefore %+v\nduring %+v", before, during)
-	}
-	raw, err := os.ReadFile(pidFile)
+	checkSettings("during the run")
+	raw, err := os.ReadFile(filepath.Join(e.WorkDir, "producer.pid"))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -619,12 +623,6 @@ func TestProcPipelineTerminalAndInterrupt(t *testing.T) {
 		t.Fatalf("Ctrl-C did not end the pipeline: %q", out.String())
 	}
 	procAwait(t, "the producer to end", 10*time.Second, func() bool { return processGone(producer) })
-	procAwait(t, "the sandbox to end", 10*time.Second, func() bool { return len(procLiveSleeps("60")) == 0 })
-	after, err := unix.IoctlGetTermios(int(master.Fd()), unix.TCGETS)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if *after != *before {
-		t.Errorf("terminal settings changed after the run:\nbefore %+v\nafter %+v", before, after)
-	}
+	procAwait(t, "the sandboxed program to end", 10*time.Second, func() bool { return len(procLiveSleeps(arg)) == 0 })
+	checkSettings("after the run")
 }
