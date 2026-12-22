@@ -1,4 +1,5 @@
-package summary
+// Package escape makes text safe to print on a terminal.
+package escape
 
 import (
 	"fmt"
@@ -7,11 +8,11 @@ import (
 	"unicode/utf8"
 )
 
-// Escape makes s safe to print on a terminal. Printable runes stay. ASCII
+// String makes s safe to print on a terminal. Printable runes stay. ASCII
 // control bytes and invalid UTF-8 bytes become \xNN. Other non-printable or
 // format runes (U+202E, U+200B, C1 controls, ...) become \u{...}. The backslash
-// becomes \\, so the output is not ambiguous.
-func Escape(s string) string {
+// becomes \\, so the output is not ambiguous. The result has no line break.
+func String(s string) string {
 	var b strings.Builder
 	for i := 0; i < len(s); {
 		r, n := utf8.DecodeRuneInString(s[i:])

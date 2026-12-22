@@ -53,7 +53,7 @@ func Args(s spec.Spec, cwd string, program []string) ([]string, []*os.File, erro
 			for _, f := range b.files {
 				f.Close()
 			}
-			return nil, nil, fmt.Errorf("mount %s: %w", m.Dest, err)
+			return nil, nil, spec.NameProfile(m.Origin, fmt.Errorf("mount %s: %w", m.Dest, err))
 		}
 	}
 

@@ -7,9 +7,9 @@ import (
 	"path/filepath"
 	"strings"
 
+	"github.com/r4d01/masen/internal/escape"
 	"github.com/r4d01/masen/internal/project"
 	"github.com/r4d01/masen/internal/source"
-	"github.com/r4d01/masen/internal/summary"
 )
 
 // importProject runs masen --import and returns the exit code of masen.
@@ -28,41 +28,41 @@ func importWith(cfg editConfig, src string, env editEnv) int {
 	directory, err := dirSource(src)
 	if errors.Is(err, os.ErrNotExist) {
 		// The name can be a directory that the user mistyped.
-		return failf(env.stderr, "%s does not exist; --import needs a .yaml.tmpl template file, an https:// URL or a directory that has a project file", summary.Escape(src))
+		return failf(env.stderr, "%s does not exist; --import needs a .yaml.tmpl template file, an https:// URL or a directory that has a project file", escape.String(src))
 	}
 	if err != nil {
-		return failf(env.stderr, "%s", summary.Escape(err.Error()))
+		return failf(env.stderr, "%s", escape.String(err.Error()))
 	}
 	if !directory {
 		if err := source.Check(src); err != nil {
-			return failf(env.stderr, "%s", summary.Escape(err.Error()))
+			return failf(env.stderr, "%s", escape.String(err.Error()))
 		}
 	}
 	orig, err := project.ReadForEdit(cfg.Home, cfg.Cwd)
 	if err != nil {
-		return failf(env.stderr, "%s", summary.Escape(err.Error()))
+		return failf(env.stderr, "%s", escape.String(err.Error()))
 	}
 	if orig.Exists {
-		return failf(env.stderr, "%s already exists; edit it with masen --edit, or remove it to import again", summary.Escape(orig.Path))
+		return failf(env.stderr, "%s already exists; edit it with masen --edit, or remove it to import again", escape.String(orig.Path))
 	}
 	if err := project.CheckOverlap(cfg.Home, cfg.Cwd, nil); err != nil {
-		return failf(env.stderr, "%s", summary.Escape(err.Error()))
+		return failf(env.stderr, "%s", escape.String(err.Error()))
 	}
 	var template []byte
 	if directory {
 		template, err = dirProject(cfg.Home, cfg.Cwd, src)
 		if err != nil {
-			return failf(env.stderr, "%s", summary.Escape(err.Error()))
+			return failf(env.stderr, "%s", escape.String(err.Error()))
 		}
 	} else {
 		template, err = env.readSource(src)
 	}
 	if err != nil {
-		return failf(env.stderr, "cannot read %s: %s; %s not created", summary.Escape(source.Display(src)), summary.Escape(err.Error()), summary.Escape(orig.Path))
+		return failf(env.stderr, "cannot read %s: %s; %s not created", escape.String(source.Display(src)), escape.String(err.Error()), escape.String(orig.Path))
 	}
 	text, err := project.ImportText(template, cfg.Cwd)
 	if err != nil {
-		return failf(env.stderr, "%s", summary.Escape(err.Error()))
+		return failf(env.stderr, "%s", escape.String(err.Error()))
 	}
 	s, stop := newSession(cfg, env, orig)
 	defer stop()

@@ -3,6 +3,8 @@ package summary
 import (
 	"fmt"
 	"io"
+
+	"github.com/r4d01/masen/internal/escape"
 )
 
 const (
@@ -57,11 +59,11 @@ func PrintRefusals(w io.Writer, r Refusals, color bool) {
 	st := style{color}
 	fmt.Fprintln(w, st.bold("Refused requests:"))
 	for _, e := range list {
-		target := Escape(e.Host)
+		target := escape.String(e.Host)
 		if e.Port != 0 {
 			target = fmt.Sprintf("%s:%d", target, e.Port)
 		}
-		printEntry(w, fmt.Sprintf("%s %s", Escape(e.Method), target), Escape(e.Reason), e.Count)
+		printEntry(w, fmt.Sprintf("%s %s", escape.String(e.Method), target), escape.String(e.Reason), e.Count)
 	}
 	if r.Dropped > 0 {
 		printEntry(w, "- exposed ports", droppedReason, r.Dropped)

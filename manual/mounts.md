@@ -13,7 +13,7 @@
 | your home directory path | an empty, writable, in-memory directory, discarded after the run |
 | `/run/masen/masen` | masen itself, read-only |
 
-Everything else is invisible until you mount it. The program has its own user, PID, IPC, UTS, cgroup and network namespaces. Its environment is empty except `TERM`, `COLORTERM`, `LANG`, `LANGUAGE`, `LC_*`, `TZ`, `PATH`, `USER`, `LOGNAME`, `SHELL` and `NO_COLOR` (if set on the host), the variables you name under `env`, and the ones masen sets: `HOME`, `MASEN=1`, and the proxy variables (`HTTP_PROXY`, `HTTPS_PROXY`, `NO_PROXY`, `NODE_USE_ENV_PROXY=1` and lowercase forms). No host sockets (SSH agent, gpg-agent, D-Bus, X11/Wayland, Docker/Podman) are reachable unless you mount them.
+Everything else is invisible until you mount it. The program has its own user, PID, IPC, UTS, cgroup and network namespaces. Its environment is empty except `TERM`, `COLORTERM`, `LANG`, `LANGUAGE`, `LC_*`, `TZ`, `PATH`, `USER`, `LOGNAME`, `SHELL` and `NO_COLOR` (if set on the host), the variables you name under `env`, and the ones masen sets: `HOME`, `PWD` (the working directory), `MASEN=1`, and the proxy variables (`HTTP_PROXY`, `HTTPS_PROXY`, `NO_PROXY`, `NODE_USE_ENV_PROXY=1` and lowercase forms). No host sockets (SSH agent, gpg-agent, D-Bus, X11/Wayland, Docker/Podman) are reachable unless you mount them.
 
 Risk: the working directory is writable and includes `.git`. The program can change history, hooks and config there. Use `.: ro` or `.: overlay` to prevent that.
 
@@ -118,6 +118,14 @@ If the mount is in a profile, each error about its path, a symlink or the file t
 ```
 masen: profile tools: mount "~/cache/": /home/you/cache is not a directory
 ```
+
+The error for an `overlay` file that masen cannot open also names the profile. It uses the path of the mount, not the quoted spelling:
+
+```
+masen: profile tools: mount /home/you/notes: open /home/you/notes: permission denied
+```
+
+A mount in the top level or in `--mount` gives the same message without the profile name.
 
 A `.` or `..` after a directory that you cannot search is refused too, as the system refuses it. The directory needs the search permission (the `x` mode). A path that ends at the directory, also with a trailing slash, does not need this permission. A missing component before `..` gives the message of a missing path (see above). If two entries have the same clean path and the same mode, masen checks the spelling of each entry. The error names the entry that is wrong.
 

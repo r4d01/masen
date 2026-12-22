@@ -48,7 +48,7 @@ The file must be exactly one YAML document. These are errors, and masen does not
 - a repeated YAML key, for example two `mounts:` keys at one level (`mapping key "mounts" already defined at line 1`);
 - two mount entries for the same path with different modes. masen expands `~`, resolves relative paths and cleans the paths first, so `~/x` and `/home/you/x` are the same path. Entries with the same path and the same mode merge. This is also true for the same path in the project file and on the command line;
 - a null item in `env`, `allow` or `ports`, such as `~`, `null` or a bare `-`. masen reports `line 4: null item in a grant list. Remove the item or quote the name`. Remove the item. Quote a literal name such as `"NULL"`;
-- an `env` entry naming a variable masen sets itself: `HOME`, `MASEN`, `HTTP_PROXY`, `HTTPS_PROXY`, `http_proxy`, `https_proxy`, `NO_PROXY`, `no_proxy`, `NODE_USE_ENV_PROXY`.
+- an `env` entry naming a variable masen sets itself: `HOME`, `PWD`, `MASEN`, `HTTP_PROXY`, `HTTPS_PROXY`, `http_proxy`, `https_proxy`, `NO_PROXY`, `no_proxy`, `NODE_USE_ENV_PROXY`.
 
 A name under `env` that is not set on the host is skipped and shown as `(unset)` in the summary.
 

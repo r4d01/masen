@@ -13,6 +13,8 @@ import (
 	"strconv"
 	"strings"
 	"time"
+
+	"github.com/r4d01/masen/internal/escape"
 )
 
 // proxyAddr is the production relay address in the sandbox.
@@ -44,26 +46,26 @@ func run(args []string, stdin io.Reader, stdout, stderr io.Writer, proxy string)
 
 	conn, err := net.DialTimeout("tcp", proxy, 10*time.Second)
 	if err != nil {
-		fmt.Fprintf(stderr, "masen: cannot reach the proxy: %s\n", escape(err.Error()))
+		fmt.Fprintf(stderr, "masen: cannot reach the proxy: %s\n", escape.String(err.Error()))
 		return 1
 	}
 	defer conn.Close()
 
 	_ = conn.SetDeadline(time.Now().Add(handshakeTimeout))
 	if _, err := fmt.Fprintf(conn, "CONNECT %s HTTP/1.1\r\nHost: %s\r\n\r\n", target, target); err != nil {
-		fmt.Fprintf(stderr, "masen: proxy: %s\n", escape(err.Error()))
+		fmt.Fprintf(stderr, "masen: proxy: %s\n", escape.String(err.Error()))
 		return 1
 	}
 	br := bufio.NewReader(conn)
 	resp, err := http.ReadResponse(br, &http.Request{Method: http.MethodConnect})
 	if err != nil {
-		fmt.Fprintf(stderr, "masen: bad answer from the proxy: %s\n", escape(err.Error()))
+		fmt.Fprintf(stderr, "masen: bad answer from the proxy: %s\n", escape.String(err.Error()))
 		return 1
 	}
 	if resp.StatusCode != http.StatusOK {
 		reason, _ := bufio.NewReader(io.LimitReader(resp.Body, maxReason)).ReadString('\n')
 		reason = strings.TrimSpace(reason)
-		fmt.Fprintf(stderr, "masen: %s: %s\n", escape(resp.Status), escape(reason))
+		fmt.Fprintf(stderr, "masen: %s: %s\n", escape.String(resp.Status), escape.String(reason))
 		return 1
 	}
 	_ = conn.SetDeadline(time.Time{})
@@ -76,7 +78,7 @@ func run(args []string, stdin io.Reader, stdout, stderr io.Writer, proxy string)
 		}
 	}()
 	if _, err := io.Copy(stdout, br); err != nil {
-		fmt.Fprintf(stderr, "masen: tunnel: %s\n", escape(err.Error()))
+		fmt.Fprintf(stderr, "masen: tunnel: %s\n", escape.String(err.Error()))
 		return 1
 	}
 	return 0
@@ -103,19 +105,4 @@ func checkTarget(host, port string) error {
 		return fmt.Errorf("invalid port")
 	}
 	return nil
-}
-
-// escape replaces non-printable ASCII bytes with \xNN. It is a smaller copy of
-// summary.Escape, because connect does not import summary.
-func escape(s string) string {
-	var b strings.Builder
-	for i := 0; i < len(s); i++ {
-		c := s[i]
-		if c < 0x20 || c >= 0x7f {
-			fmt.Fprintf(&b, `\x%02x`, c)
-		} else {
-			b.WriteByte(c)
-		}
-	}
-	return b.String()
 }

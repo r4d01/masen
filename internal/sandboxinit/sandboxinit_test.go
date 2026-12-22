@@ -1,6 +1,7 @@
 package sandboxinit
 
 import (
+	"errors"
 	"io"
 	"os"
 	"os/exec"
@@ -76,5 +77,19 @@ func TestStatusCode(t *testing.T) {
 				t.Errorf("statusCode = %d, want %d", got, tc.want)
 			}
 		})
+	}
+}
+
+func TestLaunchErrorStaysOnOneLine(t *testing.T) {
+	var b strings.Builder
+	launchError(&b, "bad\nname", errors.New("fork/exec bad\nname: no such file"))
+	want := "masen: bad\\x0aname: fork/exec bad\\x0aname: no such file\n"
+	if b.String() != want {
+		t.Fatalf("got %q, want %q", b.String(), want)
+	}
+	b.Reset()
+	launchError(&b, "missing", errors.New(`exec: "missing": executable file not found in $PATH`))
+	if want := "masen: missing: exec: \"missing\": executable file not found in $PATH\n"; b.String() != want {
+		t.Fatalf("got %q, want %q", b.String(), want)
 	}
 }

@@ -15,11 +15,12 @@ var safeEnv = []string{"TERM", "COLORTERM", "LANG", "LANGUAGE", "TZ", "PATH", "U
 
 const proxyURL = "http://127.0.0.1:3128"
 
-// masenEnv returns the variables that masen sets, with HOME.
-func masenEnv(home string) []EnvVar {
+// masenEnv returns the variables that masen sets, with HOME and PWD.
+func masenEnv(home, cwd string) []EnvVar {
 	set := func(n, v string) EnvVar { return EnvVar{Name: n, Value: v} }
 	return []EnvVar{
 		set("HOME", home),
+		set("PWD", cwd),
 		set("MASEN", "1"),
 		set("HTTP_PROXY", proxyURL), set("HTTPS_PROXY", proxyURL),
 		set("http_proxy", proxyURL), set("https_proxy", proxyURL),
@@ -60,9 +61,9 @@ func CheckEnvName(name string) error {
 }
 
 // checkReservedEnv refuses project file env names that masen sets itself.
-func checkReservedEnv(keys []EnvName, home string) error {
+func checkReservedEnv(keys []EnvName, home, cwd string) error {
 	masen := map[string]bool{}
-	for _, v := range masenEnv(home) {
+	for _, v := range masenEnv(home, cwd) {
 		masen[v.Name] = true
 	}
 	for _, k := range keys {
@@ -73,8 +74,8 @@ func checkReservedEnv(keys []EnvName, home string) error {
 	return nil
 }
 
-func buildEnv(env []string, keys []EnvName, home string) (vars []EnvVar, unset []EnvName) {
-	masen := masenEnv(home)
+func buildEnv(env []string, keys []EnvName, home, cwd string) (vars []EnvVar, unset []EnvName) {
+	masen := masenEnv(home, cwd)
 	seen := map[string]bool{}
 	for _, v := range masen {
 		seen[v.Name] = true

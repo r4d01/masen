@@ -63,3 +63,62 @@ func TestInspectWithoutProject(t *testing.T) {
 		t.Fatalf("exit %d\nstderr: %s", r.Code, r.Stderr)
 	}
 }
+
+func TestInspectShowsPWDOnce(t *testing.T) {
+	e := newEnv(t)
+	e.writeProject(t, "env: [MY_VAR]\n")
+	r := run(t, e, "--inspect")
+	if r.Code != 0 {
+		t.Fatalf("exit %d\nstderr: %s", r.Code, r.Stderr)
+	}
+	_, vars, _ := strings.Cut(r.Stderr, "Environment (names only):\n")
+	vars, _, _ = strings.Cut(vars, "\n")
+	if n := strings.Count(vars, "PWD"); n != 1 || strings.Contains(vars, "PWD (") {
+		t.Errorf("PWD shown %d times, or with a source:\n%s", n, vars)
+	}
+}
+
+func TestPWDIsTheWorkingDirectory(t *testing.T) {
+	e := newEnv(t)
+	for name, host := range map[string][]string{
+		"without a host value": nil,
+		"with a host value":    {"PWD=/elsewhere"},
+	} {
+		r := procRunEnv(t, e, host, "printenv", "PWD")
+		if r.Code != 0 || r.Stdout != e.WorkDir+"\n" {
+			t.Errorf("%s: exit %d, stdout %q, want %q\nstderr: %s", name, r.Code, r.Stdout, e.WorkDir, r.Stderr)
+		}
+	}
+}
+
+func TestPWDIsPhysicalInSymlinkedDirectory(t *testing.T) {
+	e := newEnv(t)
+	link := filepath.Join(filepath.Dir(e.WorkDir), "link")
+	if err := os.Symlink(e.WorkDir, link); err != nil {
+		t.Fatal(err)
+	}
+	e.WorkDir = link
+	r := procRunEnv(t, e, []string{"PWD=" + link}, "sh", "-c", "printenv PWD; pwd -P")
+	physical, _ := filepath.EvalSymlinks(link)
+	if want := physical + "\n" + physical + "\n"; r.Code != 0 || r.Stdout != want {
+		t.Errorf("exit %d, stdout %q, want %q\nstderr: %s", r.Code, r.Stdout, want, r.Stderr)
+	}
+}
+
+func TestPWDRefusedInEnv(t *testing.T) {
+	e := newEnv(t)
+	want := "masen: " + e.projectPath() + ": env name \"PWD\" is set by masen itself and can't be listed in the project file\n"
+	for name, body := range map[string]string{
+		"top level":      "env: [PWD]\n",
+		"unused profile": "profiles:\n  - name: p\n    env: [PWD]\n",
+	} {
+		e.writeProject(t, body)
+		r := run(t, e, "--inspect")
+		if r.Code != 125 || !strings.Contains(r.Stderr, "env name \"PWD\" is set by masen itself and can't be listed in the project file") {
+			t.Errorf("%s: exit %d\nstderr: %q\nwant containing: %q", name, r.Code, r.Stderr, want)
+		}
+		if r := run(t, e, "true"); r.Code != 125 {
+			t.Errorf("%s run: exit %d\nstderr: %s", name, r.Code, r.Stderr)
+		}
+	}
+}

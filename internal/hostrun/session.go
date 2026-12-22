@@ -15,9 +15,9 @@ import (
 	"golang.org/x/sys/unix"
 	"golang.org/x/term"
 
+	"github.com/r4d01/masen/internal/escape"
 	"github.com/r4d01/masen/internal/project"
 	"github.com/r4d01/masen/internal/source"
-	"github.com/r4d01/masen/internal/summary"
 )
 
 // session is the editing copy of --edit and --import: the editor, the checks
@@ -47,7 +47,7 @@ func (s *session) say(format string, a ...any) {
 }
 
 func (s *session) abort(sig os.Signal) int {
-	return failf(s.env.stderr, "received %s; %s not changed", signalName(sig), summary.Escape(s.orig.Path))
+	return failf(s.env.stderr, "received %s; %s not changed", signalName(sig), escape.String(s.orig.Path))
 }
 
 // pending returns a signal that arrived at a step boundary.
@@ -91,7 +91,7 @@ func yes(line string) bool {
 func (s *session) edit(initial []byte) int {
 	dir, err := os.MkdirTemp("", "masen-edit-")
 	if err != nil {
-		return failf(s.env.stderr, "cannot create the editing directory: %s", summary.Escape(err.Error()))
+		return failf(s.env.stderr, "cannot create the editing directory: %s", escape.String(err.Error()))
 	}
 	keep := false
 
@@ -107,7 +107,7 @@ func (s *session) edit(initial []byte) int {
 
 	copyPath := filepath.Join(dir, filepath.Base(s.orig.Path))
 	if err := writeCopy(copyPath, initial); err != nil {
-		return failf(s.env.stderr, "cannot write the editing copy: %s", summary.Escape(err.Error()))
+		return failf(s.env.stderr, "cannot write the editing copy: %s", escape.String(err.Error()))
 	}
 
 	if code := s.runEditor(copyPath); code != 0 {
@@ -119,14 +119,14 @@ func (s *session) edit(initial []byte) int {
 	data, err := readCopy(copyPath)
 	if errors.Is(err, errUnreadableCopy) {
 		keep = true
-		return failf(s.env.stderr, "%s; not saved, your text is in %s", summary.Escape(err.Error()), summary.Escape(copyPath))
+		return failf(s.env.stderr, "%s; not saved, your text is in %s", escape.String(err.Error()), escape.String(copyPath))
 	}
 	if err != nil {
-		return failf(s.env.stderr, "%s; %s not changed", summary.Escape(err.Error()), summary.Escape(s.orig.Path))
+		return failf(s.env.stderr, "%s; %s not changed", escape.String(err.Error()), escape.String(s.orig.Path))
 	}
 	if err := project.CheckSize(data); err != nil {
 		keep = true
-		return failf(s.env.stderr, "%s: %s; not saved, your text is in %s", summary.Escape(s.orig.Path), summary.Escape(err.Error()), summary.Escape(copyPath))
+		return failf(s.env.stderr, "%s: %s; not saved, your text is in %s", escape.String(s.orig.Path), escape.String(err.Error()), escape.String(copyPath))
 	}
 	if bytes.Equal(data, initial) {
 		accept := false
@@ -138,7 +138,7 @@ func (s *session) edit(initial []byte) int {
 			accept = yes(line)
 		}
 		if !accept {
-			s.say("no changes, %s not saved", summary.Escape(s.orig.Path))
+			s.say("no changes, %s not saved", escape.String(s.orig.Path))
 			return 0
 		}
 	}
@@ -169,14 +169,14 @@ func (s *session) runEditor(copyPath string) int {
 		Stderr: s.env.stderr,
 	}
 	if err := cmd.Start(); err != nil {
-		return failf(s.env.stderr, "cannot start editor %q: %s", argv[0], summary.Escape(err.Error()))
+		return failf(s.env.stderr, "cannot start editor %q: %s", argv[0], escape.String(err.Error()))
 	}
 	got, status := waitEditor(cmd, s.sigs)
 	if got != nil {
 		return s.abort(got)
 	}
 	if status != 0 {
-		return failf(s.env.stderr, "editor exited with status %d; %s not changed", status, summary.Escape(s.orig.Path))
+		return failf(s.env.stderr, "editor exited with status %d; %s not changed", status, escape.String(s.orig.Path))
 	}
 	return 0
 }
@@ -197,20 +197,20 @@ func (s *session) save(data []byte, copyPath string) (code int, kept bool) {
 	case errors.As(err, &syncErr):
 		// The new project file is in place. Report the sync error, then the first check
 		// error, if there is one, so that the user sees both.
-		code := failf(s.env.stderr, "%s; %s saved, but may not survive a crash", summary.Escape(syncErr.Error()), summary.Escape(s.orig.Path))
+		code := failf(s.env.stderr, "%s; %s saved, but may not survive a crash", escape.String(syncErr.Error()), escape.String(s.orig.Path))
 		if err := s.checkText(data); err != nil {
-			failf(s.env.stderr, "%s: %s; saved", summary.Escape(s.orig.Path), summary.Escape(err.Error()))
+			failf(s.env.stderr, "%s: %s; saved", escape.String(s.orig.Path), escape.String(err.Error()))
 		}
 		return code, false
 	case errors.As(err, &conflict):
-		return failf(s.env.stderr, "%s changed while you were editing; your text is in %s", summary.Escape(s.orig.Path), summary.Escape(copyPath)), true
+		return failf(s.env.stderr, "%s changed while you were editing; your text is in %s", escape.String(s.orig.Path), escape.String(copyPath)), true
 	default:
-		return failf(s.env.stderr, "%s; not saved, your text is in %s", summary.Escape(err.Error()), summary.Escape(copyPath)), true
+		return failf(s.env.stderr, "%s; not saved, your text is in %s", escape.String(err.Error()), escape.String(copyPath)), true
 	}
 	if err := s.checkText(data); err != nil {
-		return failf(s.env.stderr, "%s: %s; saved", summary.Escape(s.orig.Path), summary.Escape(err.Error())), false
+		return failf(s.env.stderr, "%s: %s; saved", escape.String(s.orig.Path), escape.String(err.Error())), false
 	}
-	fmt.Fprintf(s.env.stderr, "saved %s\n", summary.Escape(s.orig.Path))
+	fmt.Fprintf(s.env.stderr, "saved %s\n", escape.String(s.orig.Path))
 	return 0, false
 }
 

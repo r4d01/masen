@@ -25,12 +25,20 @@
   example `NULL`, `~` or a bare `-`. Before, it ignored the item without a
   message. The error gives the line. Remove the item, or quote a literal name
   such as `"NULL"`.
+- Breaking: masen now refuses `PWD` in `env`, because it always sets `PWD` to
+  the working directory. Before, the entry had no effect, and the summary could
+  show `PWD` as unset. Remove the name with `masen --edit`. The summary now
+  always shows `PWD`.
 - Ctrl-Z now stops a run and returns control to the shell, and `fg` resumes
   it. Before, the terminal did not react, also not to Ctrl-C. After `bg`, the
   run stops again, because masen needs the terminal.
 - If stdout and stderr are different terminals, each terminal now gets only its
   own output. Before, all output went to the stdout terminal. If stdin is a
   different terminal, text for `/dev/tty` now goes to the stdin terminal.
+- The error for an `overlay` file that masen cannot open now names the profile
+  of the mount.
+- The error for a program that cannot start now stays on one line, also if the
+  program name contains a newline.
 - `--import` now keeps the full text of a file whose first line ends with a
   carriage return only. Before, it could save only the first line and report
   success, so the working directory could become writable. A file that starts

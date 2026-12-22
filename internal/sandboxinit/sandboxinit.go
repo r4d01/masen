@@ -32,6 +32,7 @@ package sandboxinit
 import (
 	"errors"
 	"fmt"
+	"io"
 	"io/fs"
 	"net"
 	"os"
@@ -40,6 +41,7 @@ import (
 	"syscall"
 
 	"github.com/r4d01/masen/internal/control"
+	"github.com/r4d01/masen/internal/escape"
 	"golang.org/x/sys/unix"
 )
 
@@ -179,7 +181,7 @@ func runProgram(sb *control.Sandbox, prog []string, stdinIsTerminal bool) int {
 	}
 	if err := cmd.Start(); err != nil {
 		// The lookup found the file. A missing interpreter also gives ENOENT here.
-		fmt.Fprintf(os.Stderr, "masen: %s: %v\n", prog[0], err)
+		launchError(os.Stderr, prog[0], err)
 		return 126
 	}
 	pgid := cmd.Process.Pid
@@ -238,10 +240,17 @@ func statusCode(ws unix.WaitStatus) int {
 	return ws.ExitStatus()
 }
 
+// launchError writes a one-line message about a program that cannot start.
+// The name and the system error can hold a newline or a control character,
+// and the error can repeat the path, so both are escaped.
+func launchError(w io.Writer, name string, err error) {
+	fmt.Fprintf(w, "masen: %s: %s\n", escape.String(name), escape.String(err.Error()))
+}
+
 // lookupFailure reports a failed lookup. A missing name or path gives 127. Any
 // other error, such as a missing execute permission or a directory, gives 126.
 func lookupFailure(name string, err error) int {
-	fmt.Fprintf(os.Stderr, "masen: %s: %v\n", name, err)
+	launchError(os.Stderr, name, err)
 	switch {
 	case errors.Is(err, exec.ErrNotFound), errors.Is(err, fs.ErrNotExist):
 		return 127

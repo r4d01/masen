@@ -8,8 +8,8 @@ import (
 	"strconv"
 	"strings"
 
+	"github.com/r4d01/masen/internal/escape"
 	"github.com/r4d01/masen/internal/spec"
-	"github.com/r4d01/masen/internal/summary"
 )
 
 // usageText is the output of --help.
@@ -286,5 +286,5 @@ func usageError(stderr io.Writer, err error) int {
 	if errors.As(err, &u) {
 		hint = u.hint
 	}
-	return failf(stderr, "%s. %s", summary.Escape(err.Error()), hint)
+	return failf(stderr, "%s. %s", escape.String(err.Error()), hint)
 }
