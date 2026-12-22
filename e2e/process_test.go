@@ -5,6 +5,7 @@ package e2e
 import (
 	"bytes"
 	"context"
+	"io"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -15,6 +16,8 @@ import (
 	"syscall"
 	"testing"
 	"time"
+
+	"golang.org/x/sys/unix"
 )
 
 // procBuf is a buffer. The test can read it while masen writes to it.
@@ -231,7 +234,7 @@ func procKV(out string) map[string]string {
 // PID 1 of the sandbox.
 const procTerminalScript = `
 if test -t 0; then echo R:stdin_tty=yes; else echo R:stdin_tty=no; fi
-if : </dev/tty 2>/dev/null; then echo R:devtty=yes; else echo R:devtty=no; fi
+if ( : </dev/tty ) 2>/dev/null; then echo R:devtty=yes; else echo R:devtty=no; fi
 set -- $(sed 's/.*) //' /proc/$$/stat)
 echo R:pid=$$
 echo R:pgrp=$3
@@ -414,5 +417,214 @@ func TestProcRunRefusals(t *testing.T) {
 			sameListing(t, e.WorkDir, before)
 			sameListing(t, e.Home, homeBefore)
 		})
+	}
+}
+
+// openIdlePipe returns the read end of a pipe that holds no data and whose
+// write end stays open until the test ends. A read of the pipe blocks.
+func openIdlePipe(t *testing.T) *os.File {
+	t.Helper()
+	r, w, err := os.Pipe()
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { r.Close(); w.Close() })
+	return r
+}
+
+// startOnTerminal starts a command that leads a session whose controlling
+// terminal is the slave, with the slave as stdout and stderr. The slave is also
+// stdin if cmd.Stdin is nil. It returns the master side. A goroutine collects
+// the output of the terminal.
+func startOnTerminal(t *testing.T, cmd *exec.Cmd) (master *os.File, out *procBuf, done chan error) {
+	t.Helper()
+	master, slave := openPTY(t)
+	t.Cleanup(func() { master.Close() })
+	out = &procBuf{}
+	copied := make(chan struct{})
+	go func() {
+		defer close(copied)
+		io.Copy(out, master) // ends with EIO when all slave sides close
+	}()
+	cmd.Stdout, cmd.Stderr = slave, slave
+	if cmd.Stdin == nil {
+		cmd.Stdin = slave
+	}
+	cmd.SysProcAttr = &syscall.SysProcAttr{Setsid: true, Setctty: true, Ctty: 1}
+	if err := cmd.Start(); err != nil {
+		slave.Close()
+		t.Fatalf("starting %v: %v", cmd.Args, err)
+	}
+	slave.Close()
+	done = make(chan error, 1)
+	go func() { done <- cmd.Wait() }()
+	t.Cleanup(func() { cmd.Process.Kill() })
+	return master, out, done
+}
+
+func masenOnTerminalCmd(e *testEnv, args ...string) *exec.Cmd {
+	cmd := exec.Command(masenBin, args...)
+	cmd.Dir = e.WorkDir
+	cmd.Env = []string{"HOME=" + e.Home, "PATH=" + os.Getenv("PATH"), "NO_COLOR=1"}
+	return cmd
+}
+
+// With piped stdin and a terminal on stdout and stderr, the program has no
+// controlling terminal, and /dev/tty fails. The terminal stays a terminal.
+func TestProcPipedStdinLayout(t *testing.T) {
+	e := newEnv(t)
+	before := listing(t, e.WorkDir)
+	var r result
+	out := withPTY(t, func(slave *os.File) {
+		r = runOptsIn(t, e, runOpts{Stdin: openIdlePipe(t), Stdout: slave, Stderr: slave}, "sh", "-c",
+			procTerminalScript+`
+if test -t 1; then echo R:stdout_tty=yes; else echo R:stdout_tty=no; fi
+exec 5</proc/$$/fd/1
+set -- $(sed 's/.*) //' /proc/$$/stat)
+echo R:ttynr_after_open=$5
+`)
+	})
+	if r.Code != 0 {
+		t.Fatalf("exit code %d\nterminal output: %q", r.Code, out)
+	}
+	kv := procKV(out)
+	if kv["stdin_tty"] != "no" || kv["stdout_tty"] != "yes" {
+		t.Errorf("stdin_tty=%q stdout_tty=%q, want no and yes: %q", kv["stdin_tty"], kv["stdout_tty"], out)
+	}
+	if kv["devtty"] != "no" {
+		t.Errorf("/dev/tty opens: %q", out)
+	}
+	if kv["ttynr"] != "0" || kv["ttynr_after_open"] != "0" {
+		t.Errorf("tty_nr %q before and %q after the open of stdout, want 0", kv["ttynr"], kv["ttynr_after_open"])
+	}
+	if kv["pgrp"] != kv["pid"] {
+		t.Errorf("program pgrp %s, want its own pid %s", kv["pgrp"], kv["pid"])
+	}
+	sameListing(t, e.WorkDir, before)
+}
+
+// winchScript prints R:winch for each SIGWINCH. It waits until the terminal
+// has the size 33 rows by 77 columns, and then it ends.
+const winchScript = `trap 'echo R:winch' WINCH
+echo R:ready
+i=0
+until test "$(stty size <&2)" = "33 77"; do
+	sleep 0.05
+	i=$((i+1)); test $i -lt 400 || { echo R:timeout; exit 1; }
+done
+sleep 0.3
+echo R:end
+`
+
+// runWinch runs the script on a terminal, resizes the terminal after the
+// program is ready, and returns the terminal output. A nil stdin means that the
+// terminal is stdin.
+func runWinch(t *testing.T, stdin *os.File) string {
+	t.Helper()
+	cmd := masenOnTerminalCmd(newEnv(t), "sh", "-c", winchScript)
+	if stdin != nil {
+		cmd.Stdin = stdin
+	}
+	master, out, done := startOnTerminal(t, cmd)
+	procAwait(t, "the program", 30*time.Second, func() bool { return strings.Contains(out.String(), "R:ready") })
+	if err := unix.IoctlSetWinsize(int(master.Fd()), unix.TIOCSWINSZ, &unix.Winsize{Row: 33, Col: 77}); err != nil {
+		t.Fatal(err)
+	}
+	if err := <-done; err != nil {
+		t.Fatalf("masen: %v\noutput: %q", err, out.String())
+	}
+	return out.String()
+}
+
+// A terminal on stdin gives the program the signal for a new window size. With
+// piped stdin, the program gets the new size but no signal, because it has no
+// controlling terminal.
+func TestProcWindowSizeSignal(t *testing.T) {
+	t.Run("terminal stdin", func(t *testing.T) {
+		out := runWinch(t, nil)
+		if !strings.Contains(out, "R:end") || !strings.Contains(out, "R:winch") {
+			t.Errorf("want the new size and a signal with terminal stdin: %q", out)
+		}
+	})
+	t.Run("piped stdin", func(t *testing.T) {
+		out := runWinch(t, openIdlePipe(t))
+		if !strings.Contains(out, "R:end") {
+			t.Fatalf("the program did not see the new size: %q", out)
+		}
+		if strings.Contains(out, "R:winch") {
+			t.Errorf("window size signal with piped stdin: %q", out)
+		}
+	})
+}
+
+// processGone reports whether the process ended. A zombie counts as ended.
+func processGone(pid int) bool {
+	b, err := os.ReadFile("/proc/" + strconv.Itoa(pid) + "/stat")
+	if err != nil {
+		return true
+	}
+	i := bytes.LastIndexByte(b, ')')
+	return i >= 0 && len(b) > i+2 && b[i+2] == 'Z'
+}
+
+// In a pipeline on a terminal, masen leaves the terminal settings as they are,
+// and Ctrl-C ends the whole pipeline although the producer writes nothing.
+func TestProcPipelineTerminalAndInterrupt(t *testing.T) {
+	e := newEnv(t)
+	pidFile := filepath.Join(e.WorkDir, "producer.pid")
+	script := `sh -c 'echo $$ > producer.pid; exec sleep 60' | "$MASEN" sh -c 'echo R:up; cat'`
+	cmd := exec.Command("sh", "-c", script)
+	cmd.Dir = e.WorkDir
+	cmd.Env = []string{"HOME=" + e.Home, "PATH=" + os.Getenv("PATH"), "NO_COLOR=1", "MASEN=" + masenBin}
+	master, slave := openPTY(t)
+	t.Cleanup(func() { master.Close(); slave.Close() })
+	before, err := unix.IoctlGetTermios(int(master.Fd()), unix.TCGETS)
+	if err != nil {
+		t.Fatal(err)
+	}
+	out := &procBuf{}
+	go io.Copy(out, master)
+	cmd.Stdin, cmd.Stdout, cmd.Stderr = slave, slave, slave
+	cmd.SysProcAttr = &syscall.SysProcAttr{Setsid: true, Setctty: true, Ctty: 1}
+	if err := cmd.Start(); err != nil {
+		t.Fatal(err)
+	}
+	done := make(chan error, 1)
+	go func() { done <- cmd.Wait() }()
+	t.Cleanup(func() { syscall.Kill(-cmd.Process.Pid, syscall.SIGKILL) })
+
+	procAwait(t, "the program", 30*time.Second, func() bool { return strings.Contains(out.String(), "R:up") })
+	during, err := unix.IoctlGetTermios(int(master.Fd()), unix.TCGETS)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if *during != *before {
+		t.Errorf("terminal settings changed during the run:\nbefore %+v\nduring %+v", before, during)
+	}
+	raw, err := os.ReadFile(pidFile)
+	if err != nil {
+		t.Fatal(err)
+	}
+	producer, err := strconv.Atoi(strings.TrimSpace(string(raw)))
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	if _, err := master.Write([]byte{3}); err != nil {
+		t.Fatal(err)
+	}
+	select {
+	case <-done:
+	case <-time.After(30 * time.Second):
+		t.Fatalf("Ctrl-C did not end the pipeline: %q", out.String())
+	}
+	procAwait(t, "the producer to end", 10*time.Second, func() bool { return processGone(producer) })
+	procAwait(t, "the sandbox to end", 10*time.Second, func() bool { return len(procLiveSleeps("60")) == 0 })
+	after, err := unix.IoctlGetTermios(int(master.Fd()), unix.TCGETS)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if *after != *before {
+		t.Errorf("terminal settings changed after the run:\nbefore %+v\nafter %+v", before, after)
 	}
 }
