@@ -18,6 +18,18 @@ mkdir -p ~/.local/bin
 install -m 0755 masen ~/.local/bin/masen
 ```
 
+Check that `~/.local/bin` is on your `PATH`:
+
+```sh
+command -v masen
+```
+
+If that prints nothing, add this line to the startup file of your shell and open a new shell:
+
+```sh
+export PATH="$HOME/.local/bin:$PATH"
+```
+
 Release builds for both targets:
 
 ```sh

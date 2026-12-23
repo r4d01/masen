@@ -22,7 +22,7 @@ The proxy checks the destination of each request, not its content.
 
 ## What masen does not protect
 
-- **Anything you mount or pass.** Mounting `$HOME`, `~/.ssh`, credentials, a socket or a device exposes it. A block device exposes the whole disk or partition. Even a `ro` socket still lets the program do what the socket allows: an SSH agent still signs, the Docker socket still controls the host.
+- **Anything you mount or pass.** What to mount is your decision and your responsibility: masen does not refuse a mount because of its content. Mounting `$HOME`, `~/.ssh`, credentials, a socket or a device exposes it. A block device exposes the whole disk or partition. Even a `ro` socket still lets the program do what the socket allows: an SSH agent still signs, the Docker socket still controls the host.
 - **Data sent to allowed hosts.** An allowed host or tunnel can carry any data out, including everything the program can read.
 - **Anything in the working directory.** The program can read, change or delete it. Commit or back up first.
 - **Code in the working directory that later runs on the host:** git hooks (also in submodules), `.git/config` settings such as `core.hooksPath` or `core.fsmonitor`, `.envrc`, build files (`Makefile`, `package.json` scripts), editor tasks. Review the changes (`git diff`, plus `.git/hooks/` and `.git/config`, which `git diff` does not show) before running anything of the working directory on the host. The same goes for anything mounted `rw`.

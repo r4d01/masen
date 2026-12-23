@@ -203,11 +203,11 @@ func stopSelf(pid int, stop unix.Signal, sigs <-chan os.Signal, waited <-chan st
 }
 
 // suspendRedirected handles Ctrl-Z if stdin is not a terminal. It stops the
-// program first and then masen, so that the program cannot change files while
-// the job is stopped. The program cannot ignore SIGSTOP, so masen stops after
-// reportWait even if no report comes. A signal during the wait does not stop
-// masen: masen forwards it and resumes the program, so that the signal can end
-// the run.
+// process group of the program first and then masen. The program cannot ignore
+// SIGSTOP, so masen stops after reportWait even if no report comes. A process
+// in a different process group can continue. A signal during the wait does not
+// stop masen: masen forwards it and resumes the program, so that the signal
+// can end the run.
 //
 // masen stops only itself, because the other programs of the pipeline got the
 // Ctrl-Z too. It sends SIGTTOU and not SIGTSTP, because masen catches SIGTSTP
