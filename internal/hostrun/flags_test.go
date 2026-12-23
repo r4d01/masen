@@ -231,3 +231,11 @@ func TestMountModeErrorIsQuoted(t *testing.T) {
 		t.Errorf("manual/exit-codes.md does not quote %q", want)
 	}
 }
+
+func TestParseFlagsEditBadValue(t *testing.T) {
+	_, err := parseFlags([]string{"--edit=x"})
+	const want = `invalid boolean value "x" for -edit: strconv.ParseBool: parsing "x": invalid syntax`
+	if err == nil || err.Error() != want {
+		t.Errorf("parseFlags(--edit=x) error = %v, want %q", err, want)
+	}
+}
