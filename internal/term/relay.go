@@ -258,8 +258,8 @@ func copyWinsize(from, to *os.File) error {
 // stops when the master is closed, when it reports an error (EIO when all
 // slaves are closed) or when its read deadline passes. If the host terminal
 // reports EIO, it is closed, and the copier hangs up the master. Another write
-// error does not count, because the host stdin can be a read-only terminal. If
-// out is nil, the copier reads and drops the output.
+// error ends the copier, but the master stays open and the program keeps its
+// terminal. If out is nil, the copier reads and drops the output.
 func (r *Relay) copyOut(p *hostPTY) {
 	defer close(p.done)
 	if p.writer != nil {

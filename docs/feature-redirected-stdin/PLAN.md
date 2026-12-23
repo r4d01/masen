@@ -50,7 +50,7 @@ If stdin is a read-only terminal and both outputs are redirected, prompts to `/d
 - **Changelog:** With redirected stdin, `SIGCONT` to masen now resumes a program that stopped itself.
 
 ### 03-read-only-stdin
-- **Status:** to do
+- **Status:** done
 - **Goal:** Prompts to `/dev/tty` show, and large writes complete, if stdin is a read-only terminal and both outputs are redirected.
 - **Touches:** `internal/term/relay.go`, `internal/term/term_integration_test.go`, `manual/exit-codes.md` (*Terminal sessions*)
 - **Depends on:** 02-forward-cont

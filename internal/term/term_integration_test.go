@@ -719,13 +719,12 @@ func TestRelayReadOnlyStdinWithTerminalOutputOpensNoWriter(t *testing.T) {
 	old := openWriter
 	openWriter = func(*os.File) (*os.File, error) { opened = true; return nil, os.ErrPermission }
 	t.Cleanup(func() { openWriter = old })
-	m, ro := readOnlyHost(t)
+	_, ro := readOnlyHost(t)
 	rw, err := os.OpenFile(ro.Name(), os.O_RDWR|syscall.O_NOCTTY, 0)
 	if err != nil {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { rw.Close() })
-	_ = m
 	r, err := Start(ro, rw, rw)
 	if err != nil {
 		t.Fatal(err)
