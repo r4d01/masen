@@ -40,6 +40,15 @@
   run stops again, because masen needs the terminal.
   If the terminal on stdin is not the controlling terminal of masen, no shell
   can resume the run. The program then continues at once and keeps its input.
+- Ctrl-Z now also stops the program if stdin is a pipe, a file or `/dev/null`.
+  Before, only masen stopped. The program continued and could change files after
+  the shell showed the prompt. `fg` resumes the run. After `bg`, such a run
+  continues in the background.
+- If stdin is not a terminal, `SIGCONT` to masen now resumes a program that
+  stopped itself. Before, the program stayed stopped.
+- If stdin is a read-only terminal and you redirect stdout and stderr, for
+  example `masen PROGRAM </dev/tty >run.log 2>&1`, prompts to `/dev/tty` now
+  show. Before, they were lost, and a large write blocked the program.
 - If stdout and stderr are different terminals, each terminal now gets only its
   own output. Before, all output went to the stdout terminal. If stdin is a
   different terminal, text for `/dev/tty` now goes to the stdin terminal.

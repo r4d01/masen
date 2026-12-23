@@ -22,7 +22,7 @@ All of masen's own output (warning, summary, refusals, errors) goes to stderr, s
 
 ## Signals
 
-In a run, `SIGINT`, `SIGTERM`, `SIGHUP` and `SIGQUIT` sent to masen are forwarded to the program. In the entrypoint menu they end masen by that signal. If a launcher ignored the signal, masen cannot end by it and the exit code is 128 plus the signal number. `SIGQUIT` always gives exit code 131. `--edit` and `--import` handle them as described in [import-edit.md](import-edit.md).
+In a run, `SIGINT`, `SIGTERM`, `SIGHUP` and `SIGQUIT` sent to masen are forwarded to the program. In the entrypoint menu they end masen by that signal. If a launcher ignored the signal, masen cannot end by it and the exit code is 128 plus the signal number. `SIGQUIT` always gives exit code 131. If stdin is not a terminal, masen also forwards `SIGCONT`, so that it resumes a program that stopped itself. `--edit` and `--import` handle them as described in [import-edit.md](import-edit.md).
 
 ## Terminal sessions
 
@@ -32,6 +32,8 @@ masen allocates one pseudo-terminal for each host terminal. Streams that use the
 
 - **Stdin is a terminal:** masen gives the program the slave side of the pseudo-terminal of stdin as its controlling terminal. Only this terminal is in raw mode and sends input. The program runs as its foreground process group. So `/dev/tty`, password prompts and job control work. Window size changes are copied, and the program gets the signal `SIGWINCH`. When the program exits, masen waits briefly, discards pending input (answers to escape-sequence queries and anything typed ahead, so none reaches your shell) and restores the terminal.
 - **Stdin is a pipe, a file or `/dev/null`:** the program gets no controlling terminal. An open of `/dev/tty` fails at once, so a prompt cannot wait for a secret. A stdout or stderr that is a terminal stays a terminal, and masen copies its size. Two such terminals get two pseudo-terminals. The host terminal stays in its normal mode, so Ctrl-C ends the whole pipeline as usual. masen does not discard the pending input of the terminal, because it did not read it. The next reader gets that input, also late replies of the terminal. So masen can also finish as a background job.
+
+If stdin is a read-only terminal (for example `masen PROGRAM </dev/tty`) and neither stdout nor stderr is that terminal, masen opens the terminal again for writing. The text that the program writes to `/dev/tty` then shows on the terminal, also if you redirect stdout and stderr. If masen cannot open the terminal, or the new descriptor is another terminal, the run starts and masen drops this output without a message. Input still works.
 
 A host terminal can stop its output. This is the case after Ctrl-S on a terminal that is not in raw mode, for example the stdout terminal if stdin is a pipe, a file or another terminal. It is also the case if the program behind the terminal does not read. At the end of a run, masen then uses these limits:
 
@@ -44,14 +46,14 @@ If the terminal stops its output during the run, the program waits, as without m
 
 A host terminal can also close during the run, for example if the terminal window closes. masen then closes its side of the related pseudo-terminal. The program loses its terminal as it does without masen: its reads and writes fail. It gets `SIGHUP` if the terminal is its controlling terminal.
 
-- **How masen finds a closed terminal:** the terminal on stdin reports a hangup or the end of input, or a write to a terminal fails with the error `EIO`. Other write errors do not count, because a read-only terminal on stdin fails every write although it is open.
+- **How masen finds a closed terminal:** the terminal on stdin reports a hangup or the end of input, or a write to a terminal fails with the error `EIO`. After another write error, the program keeps its terminal.
 - **Other terminals:** they continue to work. If only the stdout terminal closes, the program gets a write error and its input still works.
 - **During Ctrl-Z:** masen does not wait for the foreground of a closed terminal. It resumes the program, and the program loses its terminal too.
 - **A program that ignores `SIGHUP`:** it continues to run if it does not use the terminal, as without masen.
 
 The host terminal never enters the sandbox, so `TIOCSTI` input injection reaches only the sandbox's own terminal.
 
-With piped stdin, prompts and other text through `/dev/tty` do not work. There is also no key input, no job control and no `SIGWINCH` signal. A program can still write a prompt to stderr and read the answer from stdin, but the answer is then the piped data. To keep these functions, put the data in a file and keep terminal stdin. Do not use `masen PROGRAM < data.txt`, because stdin is then a file. Use `masen sh -c 'PROGRAM < data.txt'` instead.
+With piped stdin, prompts and other text through `/dev/tty` do not work. There is also no key input and no `SIGWINCH` signal. Ctrl-Z works, but with the limits in the next section. A program can still write a prompt to stderr and read the answer from stdin, but the answer is then the piped data. To keep these functions, put the data in a file and keep terminal stdin. Do not use `masen PROGRAM < data.txt`, because stdin is then a file. Use `masen sh -c 'PROGRAM < data.txt'` instead.
 
 ## Ctrl-Z, `fg` and `bg`
 
@@ -64,7 +66,20 @@ If stdin is a terminal, Ctrl-Z works as without masen.
 - **Stdin is not the controlling terminal of masen:** no shell can give the terminal back. This is the case if a launcher starts masen with `setsid` and no controlling terminal, or if the shell works on another terminal. masen does not stop. It resumes the program at once and keeps raw mode.
 - **No shell can resume masen:** this is the case if masen leads an orphaned process group. masen waits briefly and then resumes the program.
 
-The proxy and the exposed ports do not answer while masen is stopped. If stdin is not a terminal, masen does no job control for the program.
+The proxy and the exposed ports do not answer while masen is stopped.
+
+### If stdin is a pipe, a file or `/dev/null`
+
+masen stops the program first and then itself, so that the program cannot change files while the job is stopped.
+
+- **Ctrl-Z:** masen stops the program and waits a maximum of 500 ms for it to stop. Then masen stops itself. A program that stopped itself before is already stopped, so masen stops after the 500 ms.
+- **`fg` and `bg`:** masen resumes the program. After `bg`, the program continues in the background, because masen does not need the terminal.
+- **Signal while masen waits:** masen does not stop. It forwards the signal and resumes the program, so that `SIGTERM` can end the run.
+- **Pipeline:** only masen stops. The other programs of the pipeline get Ctrl-Z from the terminal. A program that ignores it continues.
+- **A program that stops itself:** it stays stopped, as without masen.
+- **No shell can resume masen:** the stop has no effect, and the program continues.
+- **`SIGTSTP` ignored at the start of masen:** masen keeps ignoring it, so Ctrl-Z does not stop masen or the program.
+- **Stopped job:** the shell can show it as `Stopped (tty output)`.
 
 ## Reserved names
 

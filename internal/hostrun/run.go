@@ -102,6 +102,15 @@ func runWith(cfg runConfig, env runEnv) int {
 		host.Close()
 		return fail(err)
 	}
+	// With stdin that is not a terminal, masen does the job control itself.
+	tstp := make(chan os.Signal, 1)
+	redirected := relay.InputRedirected()
+	// A launcher can ignore SIGTSTP. Catching it would replace that choice.
+	catchStop := redirected && !stopIgnored()
+	if catchStop {
+		env.notify(tstp, syscall.SIGTSTP)
+		defer env.stopNotify(tstp)
+	}
 	defer relay.Stop()         // also restores the terminal; it is safe to repeat
 	l, err := env.listen(host) // l owns host from here
 	if err != nil {
@@ -140,10 +149,17 @@ forward:
 	for {
 		select {
 		case s := <-sigs:
-			if s != syscall.SIGCONT { // SIGCONT is for suspend only
+			// With a terminal on stdin, SIGCONT belongs to suspend. With
+			// redirected stdin, it resumes a program that stopped itself.
+			if s != syscall.SIGCONT || redirected {
 				sendSignal(l, s)
 			}
+		case <-tstp:
+			suspendRedirected(l, tstp, sigs, waited)
 		case <-l.Stopped():
+			if redirected {
+				continue // a program that stopped itself stays stopped
+			}
 			if relay.Suspendable() && relay.IsControlling() {
 				suspend(relay, l, sigs, waited)
 			} else {
@@ -152,6 +168,13 @@ forward:
 		case <-waited:
 			break forward
 		}
+	}
+
+	// Go does not restore the default action of SIGTSTP, so masen must still
+	// stop on Ctrl-Z until it exits. The goroutine ends before runWith returns.
+	if catchStop {
+		stopStandby := stopWhileWaiting(tstp, sigs)
+		defer stopStandby()
 	}
 
 	timer := time.NewTimer(doneWait)

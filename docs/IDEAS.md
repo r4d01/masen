@@ -18,3 +18,7 @@
 - Open: Claude Code's session directory name can exceed the file-name limit for long paths (`ENAMETOOLONG`); `${masen.ClaudeCodeEscapedWorkingDirectoryPath}` doesn't shorten it.
 - Open: `~/.claude.json`, `settings.json` and `.credentials.json` are single-file mounts, which break programs that save by renaming a temporary file over them.
 - Copy all output of a stopped program before the shell prompt shows; on a busy computer, the last part can show only after `fg`.
+- Simplify `internal/hostrun/flags.go`: replace the four flag types with local counters and one helper for the options that take a value. Error texts and their order stay the same.
+- Simplify `buildEnv` in `internal/spec/env.go`: read the host environment once into a map, then add the variables in priority order with one `seen` set.
+- Simplify `Build` in `internal/spec/build.go`: find a configured mount by destination with a map to its index, not with a second search.
+- Simplify `session.save` in `internal/hostrun/session.go`: check the saved text in one place, also after a sync error.
