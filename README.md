@@ -45,7 +45,7 @@ Stay in the demo directory. Import the template from the checkout in the install
 masen --import ~/opt/masen-src/templates/minimal.yaml.tmpl
 ```
 
-masen opens `$VISUAL`, else `$EDITOR`, else `vi`. Close the editor without changes. In `vi`, type `:q` and press Enter. Answer `y` to create the project file of this directory.
+masen opens `$VISUAL`, else `$EDITOR`, else `vi`. Close the editor without changes. In `vi`, type `:q` and press Enter. masen asks about the unchanged file. Answer `y` to create the project file of this directory.
 
 ```sh
 masen --inspect --entrypoint hello
@@ -56,13 +56,13 @@ The preview now shows `Working directory rw` (writable). The command prints `hel
 
 ## What works today
 
-- [Run a program](manual/usage.md): signals, exit codes and the summary.
-- [Terminal sessions](manual/exit-codes.md): Ctrl-Z, `fg` and stdin without a terminal.
+- [Run a program](manual/usage.md): the command line and the summary before each run.
+- [Terminal sessions](manual/exit-codes.md): Ctrl-Z, `fg`, signals and exit codes.
 - [Entrypoints](manual/entrypoints.md): named commands, run by name or from a menu.
 - [Mounts](manual/mounts.md): `hide`, `ro`, `overlay`, `rw` and `dev`.
 - [Profiles](manual/profiles.md): named sets of mounts, env names, hosts and ports.
 - [Import and edit](manual/import-edit.md): one project file for each directory, with `${masen.*}` variables.
-- [Inspect](manual/usage.md#inspect): show what a run gets, without a start.
+- [Inspect](manual/usage.md#inspect): shows what a run gets, but does not start it.
 - [Network](manual/network.md): a proxy to allowed hosts, and a list of refused requests.
 - [Ports](manual/ports.md): `--port` or `ports:` expose a port of the program.
 - [Recipes](manual/recipes.md): git, the GitHub CLI, Claude Code and VS Code.
