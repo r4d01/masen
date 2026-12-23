@@ -3,16 +3,22 @@ package summary
 import (
 	"bytes"
 	"net/netip"
+	"os"
 	"strings"
 	"testing"
 
 	"github.com/r4d01/masen/internal/spec"
 )
 
-func TestWarningText(t *testing.T) {
-	const want = "DO NOT MOUNT SENSITIVE DATA YOU DON'T WANT TO SHARE WITH THE AGENT. DO NOT MOUNT DIRECTORIES WITH LINKS TO SENSITIVE DATA."
-	if Warning != want {
-		t.Fatalf("Warning = %q, want %q", Warning, want)
+func TestWarningQuotedInDocs(t *testing.T) {
+	for _, path := range []string{"../../README.md", "../../manual/usage.md"} {
+		text, err := os.ReadFile(path)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if !strings.Contains(string(text), Warning) {
+			t.Errorf("%s does not contain the warning word for word", path)
+		}
 	}
 }
 
