@@ -138,6 +138,9 @@ func TestDataDescriptorOrder(t *testing.T) {
 func TestSignalForwarded(t *testing.T) {
 	env, _ := testEnv(t)
 	env.notify = func(c chan<- os.Signal, sigs ...os.Signal) {
+		if len(sigs) == 1 && sigs[0] == syscall.SIGTSTP {
+			return // the channel for Ctrl-Z
+		}
 		want := map[os.Signal]bool{syscall.SIGINT: true, syscall.SIGTERM: true, syscall.SIGHUP: true, syscall.SIGQUIT: true}
 		for _, s := range sigs {
 			delete(want, s)

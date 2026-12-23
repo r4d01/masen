@@ -317,6 +317,9 @@ func (r *Relay) Suspendable() bool {
 	return r.raw
 }
 
+// InputRedirected reports whether stdin is not a terminal.
+func (r *Relay) InputRedirected() bool { return r.in == nil }
+
 // IsControlling reports whether the terminal on stdin is the controlling
 // terminal of masen. If it is not, no shell can give the terminal back after a
 // stop, because the shell works on another terminal or there is no shell.

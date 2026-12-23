@@ -102,6 +102,13 @@ func runWith(cfg runConfig, env runEnv) int {
 		host.Close()
 		return fail(err)
 	}
+	// With stdin that is not a terminal, masen does the job control itself.
+	tstp := make(chan os.Signal, 1)
+	redirected := relay.InputRedirected()
+	if redirected {
+		env.notify(tstp, syscall.SIGTSTP)
+		defer env.stopNotify(tstp)
+	}
 	defer relay.Stop()         // also restores the terminal; it is safe to repeat
 	l, err := env.listen(host) // l owns host from here
 	if err != nil {
@@ -143,7 +150,12 @@ forward:
 			if s != syscall.SIGCONT { // SIGCONT is for suspend only
 				sendSignal(l, s)
 			}
+		case <-tstp:
+			suspendRedirected(l, sigs, waited)
 		case <-l.Stopped():
+			if redirected {
+				continue // a program that stopped itself stays stopped
+			}
 			if relay.Suspendable() && relay.IsControlling() {
 				suspend(relay, l, sigs, waited)
 			} else {

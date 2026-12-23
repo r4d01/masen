@@ -19,8 +19,8 @@
 // that is a terminal stays a terminal, but it is not a controlling terminal.
 // The program gets only its own process group.
 //
-// Stops: if stdin is a terminal, init waits for the program with WUNTRACED and
-// sends one stopped message to the host for each stop. The program continues
+// Stops: init waits for the program with WUNTRACED and sends one stopped
+// message to the host for each stop. The program continues
 // only after a SIGCONT that the host sends through the control channel.
 //
 // Exit codes: 125 for failures of init, 127 when the lookup does not find the
@@ -203,20 +203,16 @@ func runProgram(sb *control.Sandbox, prog []string, stdinIsTerminal bool) int {
 		}
 	}()
 
-	return waitProgram(sb, pgid, stdinIsTerminal)
+	return waitProgram(sb, pgid)
 }
 
-// waitProgram waits until the program ends and returns its exit code. If stdin
-// is a terminal, it also sees each stop of the program and reports it to the
-// host. The wait does not use os/exec, because that wait cannot see a stop.
-func waitProgram(sb *control.Sandbox, pid int, reportStops bool) int {
-	options := 0
-	if reportStops {
-		options = unix.WUNTRACED
-	}
+// waitProgram waits until the program ends and returns its exit code. It also
+// sees each stop of the program and reports it to the host. The wait does not
+// use os/exec, because that wait cannot see a stop.
+func waitProgram(sb *control.Sandbox, pid int) int {
 	for {
 		var ws unix.WaitStatus
-		_, err := unix.Wait4(pid, &ws, options, nil)
+		_, err := unix.Wait4(pid, &ws, unix.WUNTRACED, nil)
 		switch {
 		case err == unix.EINTR:
 		case err != nil:
