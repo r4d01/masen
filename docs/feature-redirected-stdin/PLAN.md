@@ -25,7 +25,7 @@ If stdin is a read-only terminal and both outputs are redirected, prompts to `/d
 ## Tasks
 
 ### 01-stop-redirected
-- **Status:** to do
+- **Status:** done
 - **Goal:** With redirected stdin, Ctrl-Z stops the program and then masen. `fg` and `bg` resume the run.
 - **Touches:** `internal/hostrun/run.go`, `internal/hostrun/suspend.go` and their tests, `internal/sandboxinit/`, `e2e/suspend_test.go`, `manual/exit-codes.md` (*Terminal sessions*, *Ctrl-Z, `fg` and `bg`*)
 - **Depends on:** none

@@ -463,3 +463,241 @@ func TestClosedTerminalDuringSuspend(t *testing.T) {
 		return true
 	})
 }
+
+// tickProgram appends a line to the file ticks every 50 ms. After Ctrl-Z, the
+// size of the file shows whether the program ran.
+const tickProgram = `sh -c 'while :; do echo x >> ticks; sleep 0.05; done'`
+
+func ticksSize(t *testing.T, e *testEnv) int64 {
+	t.Helper()
+	fi, err := os.Stat(filepath.Join(e.WorkDir, "ticks"))
+	if err != nil {
+		return 0
+	}
+	return fi.Size()
+}
+
+// waitGrowth waits until the file ticks grows.
+func (s *jobShell) waitGrowth(e *testEnv) {
+	s.t.Helper()
+	from := ticksSize(s.t, e)
+	s.until("the program to write", func() bool { return ticksSize(s.t, e) > from })
+}
+
+// requireFrozen fails if the file ticks changes during d.
+func requireFrozen(t *testing.T, e *testEnv, d time.Duration) {
+	t.Helper()
+	size := ticksSize(t, e)
+	end := time.Now().Add(d)
+	for time.Now().Before(end) {
+		if got := ticksSize(t, e); got != size {
+			t.Fatalf("the program changed a file while the job was stopped: %d bytes, then %d", size, got)
+		}
+		time.Sleep(10 * time.Millisecond)
+	}
+}
+
+func procState(t *testing.T, pid int) byte {
+	t.Helper()
+	for _, p := range readProcs(t) {
+		if p.pid == pid {
+			return p.state
+		}
+	}
+	return 0
+}
+
+// With redirected stdin, Ctrl-Z stops the program too, and fg resumes it.
+func TestRedirectedCtrlZStopsProgram(t *testing.T) {
+	for _, tc := range []struct{ name, prefix, redirect string }{
+		{"dev-null", "", " </dev/null"},
+		{"pipe", "sleep 600 | ", ""},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			e := newEnv(t)
+			s := startJobShell(t, e)
+			s.send(tc.prefix + masenBin + " " + tickProgram + tc.redirect + "\n")
+			s.masenPID()
+			s.waitGrowth(e)
+			for round := 0; round < 2; round++ {
+				s.send(ctrlZ)
+				s.nextPrompt()
+				requireFrozen(t, e, 700*time.Millisecond)
+				s.send("fg\n")
+				s.waitGrowth(e)
+			}
+			s.send(ctrlC)
+			s.nextPrompt()
+		})
+	}
+}
+
+// After bg the program runs in the background, and kill ends every process.
+func TestRedirectedBackgroundAndKill(t *testing.T) {
+	e := newEnv(t)
+	s := startJobShell(t, e)
+	s.send(masenBin + " " + tickProgram + " </dev/null\n")
+	masen := s.masenPID()
+	s.waitGrowth(e)
+	s.send(ctrlZ)
+	s.nextPrompt()
+	requireFrozen(t, e, 300*time.Millisecond)
+	s.send("bg\n")
+	s.nextPrompt()
+	s.waitGrowth(e)
+	run := append([]procInfo{{pid: masen}}, below(readProcs(t), masen)...)
+	s.send("kill %1\n")
+	s.nextPrompt()
+	s.waitEnded(run)
+}
+
+// kill on a stopped job leaves no process of the run.
+func TestRedirectedKillStoppedJob(t *testing.T) {
+	e := newEnv(t)
+	s := startJobShell(t, e)
+	s.send(masenBin + " " + tickProgram + " </dev/null\n")
+	masen := s.masenPID()
+	s.waitGrowth(e)
+	run := append([]procInfo{{pid: masen}}, below(readProcs(t), masen)...)
+	s.send(ctrlZ)
+	s.nextPrompt()
+	s.send("kill %1\n")
+	s.nextPrompt()
+	s.waitEnded(run)
+}
+
+const selfStopProgram = `sh -c 'kill -STOP $$; echo AFTER > after'`
+
+// A program that stopped itself sends no report. masen stops after the time
+// limit.
+func TestRedirectedCtrlZAfterSelfStop(t *testing.T) {
+	e := newEnv(t)
+	s := startJobShell(t, e)
+	s.send(masenBin + " " + selfStopProgram + " </dev/null\n")
+	masen := s.masenPID()
+	s.waitStopped("sh", true)
+	s.send(ctrlZ)
+	s.nextPrompt()
+	if st := procState(t, masen); st != 'T' {
+		t.Errorf("masen state %q, want T", st)
+	}
+	s.send("kill -9 %1; kill -CONT %1\n")
+	s.nextPrompt()
+}
+
+// A program that stops itself stays stopped.
+func TestRedirectedSelfStopStays(t *testing.T) {
+	e := newEnv(t)
+	s := startJobShell(t, e)
+	s.send(masenBin + " " + selfStopProgram + " </dev/null\n")
+	masen := s.masenPID()
+	s.waitStopped("sh", true)
+	time.Sleep(time.Second)
+	if _, err := os.Stat(filepath.Join(e.WorkDir, "after")); err == nil {
+		t.Error("the program continued after its own stop")
+	}
+	s.waitStopped("sh", true)
+	syscall.Kill(masen, syscall.SIGKILL)
+	s.nextPrompt()
+}
+
+// SIGTERM while masen waits for the report: masen does not stop, and the signal
+// ends the run. The program stopped itself, so no report arrives.
+func TestRedirectedSignalDuringWait(t *testing.T) {
+	e := newEnv(t)
+	s := startJobShell(t, e)
+	s.send(masenBin + " " + selfStopProgram + " </dev/null\n")
+	masen := s.masenPID()
+	s.waitStopped("sh", true)
+	s.send(ctrlZ)
+	time.Sleep(100 * time.Millisecond) // masen waits 500 ms for the report
+	syscall.Kill(masen, syscall.SIGTERM)
+	s.until("the end of masen", func() bool { return procState(t, masen) == 0 })
+	s.nextPrompt()
+}
+
+// A producer that ignores SIGTSTP does not stop. masen stops, and the producer
+// continues.
+func TestRedirectedPipelineIgnoresStop(t *testing.T) {
+	e := newEnv(t)
+	s := startJobShell(t, e)
+	s.send(`(trap "" TSTP; exec sleep 600) | ` + masenBin + " " + tickProgram + "\n")
+	masen := s.masenPID()
+	s.waitGrowth(e)
+	s.send(ctrlZ)
+	s.until("the stop of masen", func() bool { return procState(t, masen) == 'T' })
+	for _, p := range below(readProcs(t), s.pid) {
+		if p.comm == "sleep" && p.ppid == s.pid && p.state == 'T' {
+			t.Errorf("the producer stopped: %+v", p)
+		}
+	}
+	requireFrozen(t, e, 500*time.Millisecond)
+	syscall.Kill(-masen, syscall.SIGKILL)
+}
+
+// Without a shell, nobody can resume masen, so the program continues.
+func TestRedirectedCtrlZWithoutShell(t *testing.T) {
+	e := newEnv(t)
+	null, err := os.Open("/dev/null")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer null.Close()
+	cmd := masenOnTerminalCmd(e, "sh", "-c", "while :; do echo x >> ticks; sleep 0.05; done")
+	cmd.Stdin = null
+	master, _, done := startOnTerminal(t, cmd)
+	deadline := time.Now().Add(waitLimit)
+	for ticksSize(t, e) == 0 && time.Now().Before(deadline) {
+		time.Sleep(10 * time.Millisecond)
+	}
+	master.WriteString(ctrlZ)
+	time.Sleep(time.Second) // more than the time limits of masen
+	size := ticksSize(t, e)
+	for ticksSize(t, e) == size {
+		if time.Now().After(deadline) {
+			t.Fatal("the program did not continue")
+		}
+		time.Sleep(10 * time.Millisecond)
+	}
+	syscall.Kill(cmd.Process.Pid, syscall.SIGTERM)
+	select {
+	case <-done:
+	case <-time.After(waitLimit):
+		t.Fatal("masen did not end")
+	}
+}
+
+// If masen starts with SIGTSTP ignored, Ctrl-Z changes nothing: masen and the
+// program continue.
+func TestRedirectedCtrlZIgnored(t *testing.T) {
+	e := newEnv(t)
+	s := startJobShell(t, e)
+	s.send(`(trap "" TSTP; exec ` + masenBin + " " + tickProgram + ") </dev/null\n")
+	masen := s.masenPID()
+	s.waitGrowth(e)
+	s.send(ctrlZ)
+	time.Sleep(time.Second) // more than the time limit of masen
+	if st := procState(t, masen); st == 'T' {
+		t.Error("masen stopped although SIGTSTP was ignored")
+	}
+	s.waitGrowth(e)
+	syscall.Kill(masen, syscall.SIGTERM)
+	s.nextPrompt()
+}
+
+// waitEnded waits until no process of run exists.
+func (s *jobShell) waitEnded(run []procInfo) {
+	s.t.Helper()
+	s.until("the end of every process of the run", func() bool {
+		alive := map[int]bool{}
+		for _, p := range readProcs(s.t) {
+			alive[p.pid] = true
+		}
+		for _, p := range run {
+			if alive[p.pid] {
+				return false
+			}
+		}
+		return true
+	})
+}

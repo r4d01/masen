@@ -1,7 +1,10 @@
 package hostrun
 
 import (
+	"bufio"
 	"os"
+	"strconv"
+	"strings"
 	"syscall"
 	"time"
 
@@ -28,6 +31,9 @@ const (
 	// while it waits there. A shell sends no SIGCONT for fg if it believes that
 	// the job runs.
 	foregroundPoll = 50 * time.Millisecond
+	// reportWait is how long masen waits for the stop report of the program if
+	// stdin is not a terminal. A program that already stopped sends no report.
+	reportWait = 500 * time.Millisecond
 )
 
 // suspend stops masen after the program stopped, for example after Ctrl-Z. It
@@ -50,7 +56,7 @@ func suspend(relay *term.Relay, l *control.Listener, sigs <-chan os.Signal, wait
 	relay.Suspend()
 	stop := unix.SIGTSTP
 	for {
-		sig, continued := stopSelf(stop, sigs, waited)
+		sig, continued := stopSelf(0, stop, sigs, waited)
 		if sig == nil && continued && !relay.Foreground() {
 			// A shell sends SIGTERM and SIGCONT for kill, and Go can pass them
 			// on in the other order. Wait for a signal, or masen would stop
@@ -166,15 +172,15 @@ func queuedSignal(sigs <-chan os.Signal) os.Signal {
 	}
 }
 
-// stopSelf sends stop to the process group of masen and waits until masen runs
-// again. It returns a signal other than SIGCONT that arrived, or continued
-// true if SIGCONT arrived. It returns both zero if the stop had no effect or if
-// the program ended.
-func stopSelf(stop unix.Signal, sigs <-chan os.Signal, waited <-chan struct{}) (sig os.Signal, continued bool) {
+// stopSelf sends stop to the process pid (0 is the process group of masen)
+// and waits until masen runs again. It returns a signal other than SIGCONT
+// that arrived, or continued true if SIGCONT arrived. It returns both zero if
+// the stop had no effect or if the program ended.
+func stopSelf(pid int, stop unix.Signal, sigs <-chan os.Signal, waited <-chan struct{}) (sig os.Signal, continued bool) {
 	if s := queuedSignal(sigs); s != nil {
 		return s, false
 	}
-	_ = unix.Kill(0, stop)
+	_ = unix.Kill(pid, stop)
 	timer := time.NewTimer(stopWait)
 	defer timer.Stop()
 	select {
@@ -194,4 +200,64 @@ func stopSelf(stop unix.Signal, sigs <-chan os.Signal, waited <-chan struct{}) (
 			return nil, false
 		}
 	}
+}
+
+// suspendRedirected handles Ctrl-Z if stdin is not a terminal. It stops the
+// program first and then masen, so that the program cannot change files while
+// the job is stopped. The program cannot ignore SIGSTOP, so masen stops after
+// reportWait even if no report comes. A signal during the wait does not stop
+// masen: masen forwards it and resumes the program, so that the signal can end
+// the run.
+//
+// masen stops only itself, because the other programs of the pipeline got the
+// Ctrl-Z too. It sends SIGTTOU and not SIGTSTP, because masen catches SIGTSTP
+// and Go then never gives the signal its default action again. The kernel
+// ignores SIGTTOU if no shell can resume masen. After SIGCONT, from fg or bg,
+// masen resumes the program. The program never needs the terminal, so it also
+// runs after bg.
+func suspendRedirected(l *control.Listener, sigs <-chan os.Signal, waited <-chan struct{}) {
+	_ = l.SendSignal(unix.SIGSTOP)
+	timer := time.NewTimer(reportWait)
+	defer timer.Stop()
+wait:
+	for {
+		select {
+		case <-l.Stopped():
+			break wait
+		case <-timer.C:
+			break wait
+		case <-waited:
+			return
+		case s := <-sigs:
+			if s != syscall.SIGCONT {
+				sendSignal(l, s)
+				resumeProgram(l)
+				return
+			}
+		}
+	}
+	sig, _ := stopSelf(unix.Getpid(), unix.SIGTTOU, sigs, waited)
+	if sig != nil {
+		sendSignal(l, sig)
+	}
+	resumeProgram(l)
+}
+
+// stopIgnored reports whether the launcher of masen ignores SIGTSTP. It reads
+// the mask of ignored signals, because signal.Ignored does not report SIGTSTP.
+// Call it before masen subscribes to the signal.
+func stopIgnored() bool {
+	f, err := os.Open("/proc/self/status")
+	if err != nil {
+		return false
+	}
+	defer f.Close()
+	sc := bufio.NewScanner(f)
+	for sc.Scan() {
+		if mask, ok := strings.CutPrefix(sc.Text(), "SigIgn:"); ok {
+			v, err := strconv.ParseUint(strings.TrimSpace(mask), 16, 64)
+			return err == nil && v&(1<<(unix.SIGTSTP-1)) != 0
+		}
+	}
+	return false
 }

@@ -583,21 +583,10 @@ func TestStoppedProgramKilledBySignal(t *testing.T) {
 	}
 }
 
-func TestNoStopReportWithoutTerminal(t *testing.T) {
+func TestStopReportWithoutTerminal(t *testing.T) {
 	p := startInit(t, freeAddr(t), "sh", "-c", `me=$$; (sleep 0.3; kill -CONT $me) & kill -STOP $$; exit 4`)
+	p.waitStop()
 	if c := p.wait(); c != 4 {
 		t.Fatalf("exit = %d, want 4", c)
-	}
-	// The channel ends after init exits. The host reads every earlier report
-	// before that.
-	select {
-	case <-p.l.Done():
-	case <-time.After(5 * time.Second):
-		t.Fatal("channel did not close")
-	}
-	select {
-	case <-p.l.Stopped():
-		t.Fatal("init sent a stop report without a terminal")
-	default:
 	}
 }
