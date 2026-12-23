@@ -57,12 +57,14 @@ With piped stdin, prompts and other text through `/dev/tty` do not work. There i
 
 ## Ctrl-Z, `fg` and `bg`
 
+Ctrl-Z stops the process group of the program, as without masen. A process in a different process group can continue to change files while the shell shows the job as stopped. For example, `timeout` uses a different process group, but `timeout --foreground` does not.
+
 If stdin is a terminal, Ctrl-Z works as without masen.
 
-- **Ctrl-Z:** the program stops. masen restores the terminal modes, discards the pending input and stops itself. The shell shows the prompt.
-- **`fg`:** masen sets raw mode again, copies the window size and resumes the program and its child processes. The program keeps its own terminal modes.
-- **`bg`:** masen needs the terminal, so it stops again. The program stays stopped until `fg`.
-- **`kill %1`:** the signal ends the stopped run. masen forwards the signal and resumes the program at once, so no process of the run stays. If the program survives the signal, masen waits for the foreground and then sets raw mode again.
+- **Ctrl-Z:** the process group of the program stops. masen restores the terminal modes, discards the pending input and stops itself. The shell shows the prompt.
+- **`fg`:** masen sets raw mode again, copies the window size and resumes the process group of the program. The program keeps its own terminal modes.
+- **`bg`:** masen needs the terminal, so it stops again. The process group of the program stays stopped until `fg`.
+- **`kill %1`:** the signal ends the stopped run. masen forwards the signal and resumes the process group of the program at once. If the program survives the signal, masen waits for the foreground and then sets raw mode again.
 - **Stdin is not the controlling terminal of masen:** no shell can give the terminal back. This is the case if a launcher starts masen with `setsid` and no controlling terminal, or if the shell works on another terminal. masen does not stop. It resumes the program at once and keeps raw mode.
 - **No shell can resume masen:** this is the case if masen leads an orphaned process group. masen waits briefly and then resumes the program.
 
@@ -70,10 +72,10 @@ The proxy and the exposed ports do not answer while masen is stopped.
 
 ### If stdin is a pipe, a file or `/dev/null`
 
-masen stops the program first and then itself, so that the program cannot change files while the job is stopped.
+masen stops the process group of the program first and then itself.
 
 - **Ctrl-Z:** masen stops the program and waits a maximum of 500 ms for it to stop. Then masen stops itself. A program that stopped itself before is already stopped, so masen stops after the 500 ms.
-- **`fg` and `bg`:** masen resumes the program. After `bg`, the program continues in the background, because masen does not need the terminal.
+- **`fg` and `bg`:** masen resumes the process group of the program. After `bg`, the program continues in the background, because masen does not need the terminal.
 - **Signal while masen waits:** masen does not stop. It forwards the signal and resumes the program, so that `SIGTERM` can end the run.
 - **Pipeline:** only masen stops. The other programs of the pipeline get Ctrl-Z from the terminal. A program that ignores it continues.
 - **A program that stops itself:** it stays stopped, as without masen.
