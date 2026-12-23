@@ -27,7 +27,7 @@ The README has 1,355 words and repeats the manual, so a new user needs too much 
 ## Tasks
 
 ### 01-ctrl-z-scope
-- **Status:** to do
+- **Status:** done
 - **Goal:** The manual and the comment say exactly which processes Ctrl-Z stops and `fg` resumes.
 - **Touches:** `manual/exit-codes.md` (*Ctrl-Z, `fg` and `bg`*), `internal/hostrun/suspend.go` (only the comment of `suspendRedirected`)
 - **Depends on:** none
