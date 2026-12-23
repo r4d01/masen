@@ -49,77 +49,6 @@ options:
   -h, --help           show this help
 `
 
-// entrypointFlag is --entrypoint NAME. It counts its uses and keeps its own
-// error, because the flag package wraps the error that Set returns.
-type entrypointFlag struct {
-	name string
-	n    int
-	err  error
-}
-
-func (e *entrypointFlag) String() string { return e.name }
-
-func (e *entrypointFlag) Set(v string) error {
-	if v == "" {
-		e.err = errors.New("--entrypoint needs a name")
-		return e.err
-	}
-	e.name = v
-	e.n++
-	return nil
-}
-
-// commandFlags records which of --edit and --import is first on the command
-// line. The message about other options then names that flag.
-type commandFlags struct{ first string }
-
-// editFlag is the boolean flag --edit.
-type editFlag struct {
-	on  bool
-	cmd *commandFlags
-}
-
-func (e *editFlag) String() string   { return strconv.FormatBool(e.on) }
-func (e *editFlag) IsBoolFlag() bool { return true }
-
-func (e *editFlag) Set(v string) error {
-	b, err := strconv.ParseBool(v)
-	if err != nil {
-		return err
-	}
-	e.on = b
-	if b && e.cmd.first == "" {
-		e.cmd.first = "edit"
-	}
-	return nil
-}
-
-// importFlag is --import SOURCE. It counts its uses and keeps its own error,
-// because the flag package wraps the error that Set returns.
-type importFlag struct {
-	src string
-	n   int
-	err error
-	cmd *commandFlags
-}
-
-const errImportNeedsSource = "--import needs a template file, a URL or a directory"
-
-func (i *importFlag) String() string { return i.src }
-
-func (i *importFlag) Set(v string) error {
-	if v == "" {
-		i.err = errors.New(errImportNeedsSource)
-		return i.err
-	}
-	i.src = v
-	i.n++
-	if i.cmd.first == "" {
-		i.cmd.first = "import"
-	}
-	return nil
-}
-
 type options struct {
 	mounts    []spec.MountEntry
 	ports     []string
@@ -150,81 +79,95 @@ var (
 // defaultHint is the correction of a usage error that has no own correction.
 const defaultHint = "Try masen --help"
 
+var (
+	errEntrypointNeedsName = errors.New("--entrypoint needs a name")
+	errImportNeedsSource   = errors.New("--import needs a template file, a URL or a directory")
+)
+
 // parseFlags parses args (without the program name). Parsing stops at the
 // first argument that is not an option.
 func parseFlags(args []string) (options, error) {
 	var o options
 	var mounts, ports []string
-	// valueErr is the error of an empty value, because the flag package
-	// wraps the error that a flag function returns.
-	var valueErr error
+	var entrypointCount, importCount int
+	// firstCommand is "edit" or "import", whichever is first on the command
+	// line. The message about other options then names that option.
+	var firstCommand string
 	fs := flag.NewFlagSet("masen", flag.ContinueOnError)
 	fs.SetOutput(io.Discard)
-	fs.Func("mount", "", func(v string) error {
-		if v == "" {
-			valueErr = errMountNeedsPath
-			return valueErr
+
+	// An omitted value and an empty value give the same error. The flag
+	// package wraps the error of a flag function, so valueFlag keeps the
+	// original error. missing finds it by option name.
+	var emptyValue error
+	missing := map[string]error{}
+	valueFlag := func(name string, needsValue error, use func(string)) {
+		missing[name] = needsValue
+		fs.Func(name, "", func(v string) error {
+			if v == "" {
+				emptyValue = needsValue
+				return needsValue
+			}
+			use(v)
+			return nil
+		})
+	}
+	valueFlag("mount", errMountNeedsPath, func(v string) { mounts = append(mounts, v) })
+	valueFlag("port", errPortNeedsMapping, func(v string) { ports = append(ports, v) })
+	valueFlag("entrypoint", errEntrypointNeedsName, func(v string) {
+		o.entrypoint = v
+		entrypointCount++
+	})
+	valueFlag("import", errImportNeedsSource, func(v string) {
+		o.importSrc = v
+		importCount++
+		if firstCommand == "" {
+			firstCommand = "import"
 		}
-		mounts = append(mounts, v)
+	})
+	fs.BoolVar(&o.inspect, "inspect", false, "")
+	fs.BoolFunc("edit", "", func(v string) error {
+		b, err := strconv.ParseBool(v)
+		if err != nil {
+			return err
+		}
+		o.edit = b
+		if b && firstCommand == "" {
+			firstCommand = "edit"
+		}
 		return nil
 	})
-	fs.Func("port", "", func(v string) error {
-		if v == "" {
-			valueErr = errPortNeedsMapping
-			return valueErr
-		}
-		ports = append(ports, v)
-		return nil
-	})
-	var inspect bool
-	fs.BoolVar(&inspect, "inspect", false, "")
-	var cmd commandFlags
-	edit := &editFlag{cmd: &cmd}
-	imp := &importFlag{cmd: &cmd}
-	ep := &entrypointFlag{}
-	fs.Var(ep, "entrypoint", "")
-	fs.Var(edit, "edit", "")
-	fs.Var(imp, "import", "")
+
 	if err := fs.Parse(args); err != nil {
-		switch {
-		case valueErr != nil:
-			return o, valueErr
-		case imp.err != nil:
-			return o, imp.err
-		case ep.err != nil:
-			return o, ep.err
-		case missingValue(args, err, "mount"):
-			return o, errMountNeedsPath
-		case missingValue(args, err, "port"):
-			return o, errPortNeedsMapping
-		case missingValue(args, err, "entrypoint"):
-			return o, errors.New("--entrypoint needs a name")
-		case missingValue(args, err, "import"):
-			return o, errors.New(errImportNeedsSource)
+		if emptyValue != nil {
+			return o, emptyValue
+		}
+		if len(args) > 0 && strings.HasPrefix(err.Error(), "flag needs an argument") {
+			// The flag package reports a missing value only for the last
+			// argument.
+			last := strings.TrimPrefix(strings.TrimPrefix(args[len(args)-1], "-"), "-")
+			if needsValue, ok := missing[last]; ok {
+				return o, needsValue
+			}
 		}
 		if name, ok := strings.CutPrefix(err.Error(), "flag provided but not defined: -"); ok {
 			return o, fmt.Errorf("unknown option %s", typedOption(args, name))
 		}
 		return o, err
 	}
-	o.edit, o.importSrc = edit.on, imp.src
-	if o.edit || imp.n > 0 {
-		if fs.NFlag() > 1 || imp.n > 1 || fs.NArg() > 0 {
-			return o, fmt.Errorf("--%s takes no other option", cmd.first)
+	if o.edit || importCount > 0 {
+		if fs.NFlag() > 1 || importCount > 1 || fs.NArg() > 0 {
+			return o, fmt.Errorf("--%s takes no other option", firstCommand)
 		}
 		return o, nil
 	}
 	o.program = fs.Args()
-	o.entrypoint = ep.name
 	switch {
-	case ep.n > 1:
+	case entrypointCount > 1:
 		return o, errors.New("--entrypoint can be given only once")
-	case ep.n == 1 && len(o.program) > 0:
+	case entrypointCount == 1 && len(o.program) > 0:
 		return o, errors.New("--entrypoint takes no program")
-	}
-	o.inspect = inspect
-	switch {
-	case inspect && len(o.program) > 0:
+	case o.inspect && len(o.program) > 0:
 		return o, errors.New("--inspect takes no program")
 	}
 	o.ports = ports
@@ -236,16 +179,6 @@ func parseFlags(args []string) (options, error) {
 		o.mounts = append(o.mounts, entry)
 	}
 	return o, nil
-}
-
-// missingValue reports that parsing failed because the flag was the last
-// argument. Only then does the flag package report a missing value.
-func missingValue(args []string, err error, name string) bool {
-	if len(args) == 0 || !strings.HasPrefix(err.Error(), "flag needs an argument") {
-		return false
-	}
-	last := args[len(args)-1]
-	return last == "--"+name || last == "-"+name
 }
 
 // parseMount splits PATH[:MODE] at the last ':', so a path can contain

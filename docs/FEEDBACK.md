@@ -9,12 +9,12 @@ The last review was on 2026-12-23, for `main` at `ba638b4`. It confirmed that th
 | Clarify which processes Ctrl-Z stops | Done. The manual says that Ctrl-Z stops the process group of the program, and that a process in a different process group can continue. This also applies to a terminal on stdin, so the text is not only about redirected input |
 | Replace the README with a shorter text | Done, with changes to the proposed text. The README has 448 words. It says that you decide what to mount. The check of `PATH` is now in [install.md](../manual/install.md) |
 
-The review before it suggested five optional simplifications. None is implemented.
+The review before it suggested five optional simplifications. Three are done in the feature `simplify-internals`, and two are rejected.
 
 | Simplification | Result |
 | --- | --- |
-| A. Keep option handling in one place | Recorded in [IDEAS.md](IDEAS.md) |
+| A. Keep option handling in one place | Done |
 | B. Reuse grants for entrypoints without profiles | Rejected. It adds a special case to save approximately 1.4 ms with 20 entrypoints |
-| C. Build the environment in priority order | Recorded in [IDEAS.md](IDEAS.md) |
-| D. Index mounts by destination | Recorded in [IDEAS.md](IDEAS.md) |
-| E. Validate saved text in one place | Recorded in [IDEAS.md](IDEAS.md) |
+| C. Build the environment in priority order | Done |
+| D. Index mounts by destination | Done |
+| E. Validate saved text in one place | Rejected. It saves two lines but adds a state variable |

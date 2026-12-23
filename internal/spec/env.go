@@ -41,15 +41,16 @@ func isSafe(name string) bool {
 	return false
 }
 
-// lookupEnv returns the value of the last assignment of name in env.
-func lookupEnv(env []string, name string) (string, bool) {
-	v, ok := "", false
+// hostEnv returns the host variables by name. An entry without "=" is
+// ignored. If a name has several assignments, the last one wins.
+func hostEnv(env []string) map[string]string {
+	host := make(map[string]string, len(env))
 	for _, kv := range env {
-		if k, val, found := strings.Cut(kv, "="); found && k == name {
-			v, ok = val, true
+		if k, v, found := strings.Cut(kv, "="); found {
+			host[k] = v
 		}
 	}
-	return v, ok
+	return host
 }
 
 // CheckEnvName refuses a name that is not a valid variable name.
@@ -74,44 +75,32 @@ func checkReservedEnv(keys []EnvName, home, cwd string) error {
 	return nil
 }
 
+// buildEnv returns the variables of the sandbox, sorted by name, and the listed
+// names that the host does not set. A name comes from the first source that has
+// it: masen, then the listed names with their origins, then the safe host names.
 func buildEnv(env []string, keys []EnvName, home, cwd string) (vars []EnvVar, unset []EnvName) {
-	masen := masenEnv(home, cwd)
+	host := hostEnv(env)
+	vars = masenEnv(home, cwd)
 	seen := map[string]bool{}
-	for _, v := range masen {
+	for _, v := range vars {
 		seen[v.Name] = true
 	}
-	// Safe variables, in the order of their first appearance on the host, without duplicates.
-	vars = append(vars, masen...)
-	done := map[string]bool{}
-	for _, kv := range env {
-		k, _, found := strings.Cut(kv, "=")
-		if !found || done[k] || seen[k] || !isSafe(k) {
-			continue
-		}
-		done[k] = true
-		val, _ := lookupEnv(env, k)
-		vars = append(vars, EnvVar{Name: k, Value: val})
-	}
 	for _, k := range keys {
-		if done[k.Name] || seen[k.Name] {
+		if seen[k.Name] {
 			continue
 		}
 		seen[k.Name] = true
-		if val, ok := lookupEnv(env, k.Name); ok {
-			vars = append(vars, EnvVar{Name: k.Name, Value: val})
+		if val, ok := host[k.Name]; ok {
+			vars = append(vars, EnvVar{Name: k.Name, Value: val, Origin: k.Origin})
 		} else {
 			unset = append(unset, k)
 		}
 	}
-	listed := map[string]Origin{}
-	for _, k := range keys {
-		listed[k.Name] = k.Origin
-	}
-	for i := range vars {
-		if o, ok := listed[vars[i].Name]; ok {
-			vars[i].Origin = o
+	for name, val := range host {
+		if !seen[name] && isSafe(name) {
+			vars = append(vars, EnvVar{Name: name, Value: val})
 		}
 	}
-	sort.SliceStable(vars, func(i, j int) bool { return vars[i].Name < vars[j].Name })
+	sort.Slice(vars, func(i, j int) bool { return vars[i].Name < vars[j].Name })
 	return vars, unset
 }
