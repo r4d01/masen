@@ -41,7 +41,7 @@ If stdin is a read-only terminal and both outputs are redirected, prompts to `/d
 - **Changelog:** Ctrl-Z now also stops the program if stdin is a pipe, a file or `/dev/null`. Before, the program continued and could change files.
 
 ### 02-forward-cont
-- **Status:** to do
+- **Status:** done
 - **Goal:** With redirected stdin, masen forwards `SIGCONT` to the program group.
 - **Touches:** `internal/hostrun/run.go`, `e2e/process_test.go`, `manual/exit-codes.md` (the paragraph about forwarded signals)
 - **Depends on:** 01-stop-redirected
