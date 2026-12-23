@@ -117,6 +117,9 @@
 - If the editor leaves the draft of `--edit` or `--import` unreadable, your
   text is no longer lost. masen keeps the draft and prints the cause and the
   path of the draft.
+- The warning before each run is now in normal letters and applies to each
+  program. Before, it was in capital letters and named an agent. Its meaning did
+  not change.
 - If the project file has entrypoints, `masen --inspect` now starts with
   `Preview for masen PROGRAM (top level only).` After the list of the
   entrypoints, it shows the command that previews an entrypoint. If you gave
