@@ -40,7 +40,7 @@ The README has 1,355 words and repeats the manual, so a new user needs too much 
   - Lint and the unit tests pass. The diff changes no code.
 
 ### 02-short-readme
-- **Status:** to do
+- **Status:** done
 - **Goal:** The README is a short quick start, and no necessary fact is lost.
 - **Touches:** `README.md`, `manual/install.md`, `manual/threat-model.md`
 - **Depends on:** none
