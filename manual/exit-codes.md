@@ -64,7 +64,7 @@ If stdin is a terminal, Ctrl-Z works as without masen.
 - **Ctrl-Z:** the process group of the program stops. masen restores the terminal modes, discards the pending input and stops itself. The shell shows the prompt.
 - **`fg`:** masen sets raw mode again, copies the window size and resumes the process group of the program. The program keeps its own terminal modes.
 - **`bg`:** masen needs the terminal, so it stops again. The process group of the program stays stopped until `fg`.
-- **`kill %1`:** the signal ends the stopped run. masen forwards the signal and resumes the process group of the program at once. If the program survives the signal, masen waits for the foreground and then sets raw mode again.
+- **`kill %1`:** the signal ends the stopped run. masen forwards the signal and resumes the process group of the program at once. When the program ends, all other processes of the run end too, also those in a different process group. If the program survives the signal, masen waits for the foreground and then sets raw mode again.
 - **Stdin is not the controlling terminal of masen:** no shell can give the terminal back. This is the case if a launcher starts masen with `setsid` and no controlling terminal, or if the shell works on another terminal. masen does not stop. It resumes the program at once and keeps raw mode.
 - **No shell can resume masen:** this is the case if masen leads an orphaned process group. masen waits briefly and then resumes the program.
 
