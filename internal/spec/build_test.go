@@ -499,6 +499,31 @@ func TestOrderAndDefaults(t *testing.T) {
 	}
 }
 
+func TestReplacedDefaultsAmongMounts(t *testing.T) {
+	f := newFixture(t)
+	f.dirs("/home/u/a", "/home/u/b")
+	f.files("/etc/machine-id")
+	s, err := f.build([]MountEntry{
+		me("/home/u/a", ModeRO),
+		me("/usr", ModeRW),
+		me("/home/u/b", ModeRO),
+		me("/etc/machine-id", ModeRO),
+	}, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := map[string]bool{"/usr": false, "/etc/machine-id": true}
+	for _, m := range s.Mounts {
+		hidden, replaced := want[m.Dest]
+		if m.Replaced != replaced || m.Hidden != (replaced && hidden) {
+			t.Errorf("%s: Replaced=%v Hidden=%v", m.Dest, m.Replaced, m.Hidden)
+		}
+	}
+	if m := mustFind(t, s, "/etc/machine-id"); m.Mode != ModeRO || m.Origin == OriginDefault {
+		t.Errorf("machine-id: %+v", m)
+	}
+}
+
 func TestReplacedDefaults(t *testing.T) {
 	f := newFixture(t)
 	f.files("/etc/machine-id")
