@@ -1,10 +1,8 @@
 # masen
 
-Run scripts, build tools and AI agents in a Linux sandbox with [bubblewrap](https://github.com/containers/bubblewrap). The network proxy allows no hosts by default.
+masen runs untrusted programs, for example scripts and build tools, in a [bubblewrap](https://github.com/containers/bubblewrap) sandbox on Linux. The network proxy allows no hosts by default.
 
-> **DO NOT MOUNT SENSITIVE DATA YOU DON'T WANT TO SHARE WITH THE AGENT. DO NOT MOUNT DIRECTORIES WITH LINKS TO SENSITIVE DATA.**
-
-You decide what to mount: masen does not refuse a mount because of its content.
+Do not mount sensitive data that the program must not read. Do not mount directories with links to such data. You decide what to mount: masen does not refuse a mount because of its content.
 
 **The working directory is writable by default, including `.git`.** Back up your work first. Review changes before you run anything on the host. Programs can send data from read-only mounts to any host you allow. See the [threat model](manual/threat-model.md).
 

@@ -19,7 +19,7 @@ The README repeats this warning and mentions agents in its first sentence. A cal
 ## Tasks
 
 ### 01-warning-text
-- **Status:** to do
+- **Status:** done
 - **Goal:** The warning and the README have the calm texts from *Design*.
 - **Touches:** `internal/summary/warning.go`, `internal/summary/summary_test.go`, `README.md`, `manual/usage.md` (*The summary*)
 - **Depends on:** none

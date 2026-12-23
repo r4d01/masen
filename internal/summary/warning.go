@@ -4,6 +4,7 @@
 // The package imports only the standard library and internal/spec.
 package summary
 
-// Warning is the text that masen prints before each run. The README quotes it,
-// so change both together.
-const Warning = "DO NOT MOUNT SENSITIVE DATA YOU DON'T WANT TO SHARE WITH THE AGENT. DO NOT MOUNT DIRECTORIES WITH LINKS TO SENSITIVE DATA."
+// Warning is the text that masen prints before each run. The README and the
+// example in manual/usage.md quote it, and a test compares them with it, so
+// change all three together.
+const Warning = "Do not mount sensitive data that the program must not read. Do not mount directories with links to such data."

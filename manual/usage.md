@@ -42,7 +42,7 @@ Output of masen itself (warning, summary, refusals, errors) goes to stderr, so t
 Every run prints the warning and a summary of what the program can reach. It does not pause for approval. This one is shortened:
 
 ```
-DO NOT MOUNT SENSITIVE DATA YOU DON'T WANT TO SHARE WITH THE AGENT. DO NOT MOUNT DIRECTORIES WITH LINKS TO SENSITIVE DATA.
+Do not mount sensitive data that the program must not read. Do not mount directories with links to such data.
 
 Project file: /home/you/.config/masen/project-0123456789abcdef0123456789abcdef.yaml
 Entrypoint: build
