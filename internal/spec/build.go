@@ -33,7 +33,8 @@ func Build(in Input) (Spec, error) {
 	if f == nil {
 		f = hostFS{}
 	}
-	home, ok := lookupEnv(in.Env, "HOME")
+	host := hostEnv(in.Env)
+	home, ok := host["HOME"]
 	if !ok || !path.IsAbs(home) {
 		return Spec{}, fmt.Errorf("HOME must be set to an absolute path")
 	}
@@ -56,10 +57,6 @@ func Build(in Input) (Spec, error) {
 	entries, err := resolveMounts(in.Prepared.Mounts, in.CLI, OriginCLI, home, cwd)
 	if err != nil {
 		return Spec{}, err
-	}
-	byDest := map[string]bool{}
-	for _, e := range entries {
-		byDest[e.Dest] = true
 	}
 
 	// 2. Check that each path exists. Find the symlinks and the sources.
@@ -102,6 +99,9 @@ func Build(in Input) (Spec, error) {
 		}
 	}
 
+	// byDest holds the index in mounts of each configured mount. The indexes
+	// are valid only until the sort at the end.
+	byDest := map[string]int{}
 	var mounts []Mount
 	for _, r := range resolved {
 		dev, block, err := checkType(r.entry, r.info)
@@ -109,6 +109,7 @@ func Build(in Input) (Spec, error) {
 			return Spec{}, NameProfile(r.entry.Origin, err)
 		}
 		r.mount.Device, r.mount.Block = dev, block
+		byDest[r.mount.Dest] = len(mounts)
 		mounts = append(mounts, r.mount)
 	}
 
@@ -118,13 +119,9 @@ func Build(in Input) (Spec, error) {
 		return Spec{}, err
 	}
 	for _, d := range defaults {
-		if byDest[d.Dest] {
-			for i := range mounts {
-				if mounts[i].Dest == d.Dest {
-					mounts[i].Replaced = true
-					mounts[i].Hidden = d.Hidden
-				}
-			}
+		if i, ok := byDest[d.Dest]; ok {
+			mounts[i].Replaced = true
+			mounts[i].Hidden = d.Hidden
 			continue
 		}
 		mounts = append(mounts, d)
