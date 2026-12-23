@@ -21,7 +21,7 @@ Simpler code is easier to audit. The behavior of masen does not change.
 ## Tasks
 
 ### 01-parse-flags
-- **Status:** to do
+- **Status:** done
 - **Goal:** `parseFlags` handles all options in one place, without its own flag types.
 - **Touches:** `internal/hostrun/flags.go`, `internal/hostrun/flags_test.go`
 - **Depends on:** none
