@@ -55,7 +55,14 @@ func (s *jobShell) send(text string) {
 // until waits for cond with a deadline.
 func (s *jobShell) until(what string, cond func() bool) {
 	s.t.Helper()
-	deadline := time.Now().Add(waitLimit)
+	s.untilWithin(waitLimit, what, cond)
+}
+
+// untilWithin waits for cond with a deadline of limit. A test uses a short
+// limit for a step that fails without its fix, so that the failure is quick.
+func (s *jobShell) untilWithin(limit time.Duration, what string, cond func() bool) {
+	s.t.Helper()
+	deadline := time.Now().Add(limit)
 	for !cond() {
 		if time.Now().After(deadline) {
 			s.t.Fatalf("timeout while waiting for %s\nterminal output:\n%q", what, s.out.String())
@@ -67,8 +74,13 @@ func (s *jobShell) until(what string, cond func() bool) {
 // nextPrompt waits for one more prompt than before.
 func (s *jobShell) nextPrompt() {
 	s.t.Helper()
+	s.nextPromptWithin(waitLimit)
+}
+
+func (s *jobShell) nextPromptWithin(limit time.Duration) {
+	s.t.Helper()
 	s.prompts++
-	s.until("the shell prompt", func() bool { return strings.Count(s.out.String(), shellPrompt) >= s.prompts })
+	s.untilWithin(limit, "the shell prompt", func() bool { return strings.Count(s.out.String(), shellPrompt) >= s.prompts })
 }
 
 // waitCount waits until the output has at least n copies of text.
@@ -612,7 +624,13 @@ func TestRedirectedSignalDuringWait(t *testing.T) {
 	s.send(ctrlZ)
 	time.Sleep(100 * time.Millisecond) // masen waits 500 ms for the report
 	syscall.Kill(masen, syscall.SIGTERM)
-	s.until("the end of masen", func() bool { return procState(t, masen) == 0 })
+	s.until("the end of masen", func() bool {
+		st := procState(t, masen)
+		if st == 'T' {
+			t.Fatal("masen stopped after SIGTERM")
+		}
+		return st == 0
+	})
 	s.nextPrompt()
 }
 
@@ -683,6 +701,94 @@ func TestRedirectedCtrlZIgnored(t *testing.T) {
 	s.waitGrowth(e)
 	syscall.Kill(masen, syscall.SIGTERM)
 	s.nextPrompt()
+}
+
+// fillProgram causes one refused request, fills the stderr pipe and ends with
+// exit code 7. masen then has messages for a pipe that nobody reads.
+const fillProgram = `exec 3<>/dev/tcp/127.0.0.1/3128
+printf 'CONNECT example.com:443 HTTP/1.1\r\nHost: example.com:443\r\n\r\n' >&3
+head -n1 <&3 >/dev/null
+timeout 1 head -c 9000000 /dev/zero >&2
+exit 7
+`
+
+// After the program ended, masen waits for the reader of a full stderr pipe.
+// Ctrl-Z stops masen. After fg, masen writes its messages when the reader
+// continues, and the exit code stays.
+func TestRedirectedCtrlZAfterRun(t *testing.T) {
+	e := newEnv(t)
+	if err := os.WriteFile(filepath.Join(e.WorkDir, "fill.sh"), []byte(fillProgram), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	fifo := filepath.Join(e.WorkDir, "go")
+	if err := syscall.Mkfifo(fifo, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	s := startJobShell(t, e)
+	s.send("set -o pipefail\n") // then fg returns the status of masen
+	s.nextPrompt()
+	s.send(masenBin + " bash fill.sh </dev/null 2>&1 | (read x < go; cat > reader.out)\n")
+	masen := s.masenPID()
+	s.until("the end of the program", func() bool {
+		for _, p := range below(readProcs(t), masen) {
+			if p.comm == "bwrap" {
+				return false
+			}
+		}
+		return true
+	})
+	// No state shows that masen waits to write. The wait after the end of the
+	// program is only a few steps, so a short time is enough.
+	time.Sleep(300 * time.Millisecond)
+	s.send(ctrlZ)
+	s.nextPromptWithin(3 * time.Second)
+	if st := procState(t, masen); st != 'T' {
+		t.Fatalf("masen state %q, want T", st)
+	}
+	s.send("fg; echo rc=$?\n")
+	s.until("the continuation of masen", func() bool { return procState(t, masen) != 'T' })
+	w, err := os.OpenFile(fifo, os.O_WRONLY, 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	w.WriteString("\n")
+	w.Close()
+	s.nextPrompt()
+	if !strings.Contains(s.out.String(), "rc=7") {
+		t.Errorf("the exit code changed\n%q", s.out.String())
+	}
+	msgs, err := os.ReadFile(filepath.Join(e.WorkDir, "reader.out"))
+	if err != nil || !strings.Contains(string(msgs), "example.com") {
+		t.Errorf("masen did not write its messages: %v %.200q", err, msgs)
+	}
+}
+
+// A second Ctrl-Z during the wait for the report does not stop the run again
+// after fg. A new Ctrl-Z after fg still works.
+func TestRedirectedSecondCtrlZDuringWait(t *testing.T) {
+	e := newEnv(t)
+	s := startJobShell(t, e)
+	s.send(masenBin + " sh -c 'kill -STOP $$; sleep 600' </dev/null\n")
+	masen := s.masenPID()
+	s.waitStopped("sh", true)
+	s.send(ctrlZ)
+	time.Sleep(100 * time.Millisecond) // the report wait of masen lasts 500 ms
+	s.send(ctrlZ)
+	s.nextPrompt()
+	s.until("the stop of masen", func() bool { return procState(t, masen) == 'T' })
+	s.send("fg\n")
+	s.untilWithin(3*time.Second, "the continuation of masen", func() bool { return procState(t, masen) != 'T' })
+	deadline := time.Now().Add(1500 * time.Millisecond) // longer than the report wait
+	for time.Now().Before(deadline) {
+		if procState(t, masen) == 'T' {
+			t.Fatal("the second Ctrl-Z stopped the run again")
+		}
+		time.Sleep(10 * time.Millisecond)
+	}
+	s.send(ctrlZ)
+	s.nextPrompt()
+	s.until("the stop of masen", func() bool { return procState(t, masen) == 'T' })
+	syscall.Kill(-masen, syscall.SIGKILL)
 }
 
 // waitEnded waits until no process of run exists.
