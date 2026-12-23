@@ -63,7 +63,7 @@ If stdin is a read-only terminal and both outputs are redirected, prompts to `/d
 - **Changelog:** Prompts to `/dev/tty` now show if stdin is a read-only terminal and both outputs are redirected. Before, they were lost, and a large write blocked the program.
 
 ### 04-stop-after-run
-- **Status:** to do
+- **Status:** done
 - **Goal:** With redirected stdin, Ctrl-Z also stops masen after the program ended. One `fg` is always sufficient.
 - **Touches:** `internal/hostrun/run.go`, `internal/hostrun/suspend.go`, `e2e/suspend_test.go`, `internal/term/term_integration_test.go`
 - **Depends on:** 03-read-only-stdin
