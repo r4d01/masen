@@ -215,7 +215,7 @@ func stopSelf(pid int, stop unix.Signal, sigs <-chan os.Signal, waited <-chan st
 // ignores SIGTTOU if no shell can resume masen. After SIGCONT, from fg or bg,
 // masen resumes the program. The program never needs the terminal, so it also
 // runs after bg.
-func suspendRedirected(l *control.Listener, sigs <-chan os.Signal, waited <-chan struct{}) {
+func suspendRedirected(l *control.Listener, tstp <-chan os.Signal, sigs <-chan os.Signal, waited <-chan struct{}) {
 	_ = l.SendSignal(unix.SIGSTOP)
 	timer := time.NewTimer(reportWait)
 	defer timer.Stop()
@@ -235,6 +235,11 @@ wait:
 				return
 			}
 		}
+	}
+	// Discard a Ctrl-Z from the wait, or masen would stop again after fg.
+	select {
+	case <-tstp:
+	default:
 	}
 	sig, _ := stopSelf(unix.Getpid(), unix.SIGTTOU, sigs, waited)
 	if sig != nil {
@@ -260,4 +265,31 @@ func stopIgnored() bool {
 		}
 	}
 	return false
+}
+
+// stopWhileWaiting stops masen on each Ctrl-Z after the program ended. No
+// program group is left, so it does not wait for a report. It returns a
+// function that ends the goroutine and waits for it. Signals other than
+// SIGCONT are not forwarded, because the program ended.
+func stopWhileWaiting(tstp <-chan os.Signal, sigs <-chan os.Signal) (end func()) {
+	quit := make(chan struct{})
+	finished := make(chan struct{})
+	go func() {
+		defer close(finished)
+		for {
+			select {
+			case <-tstp:
+				// A signal that waits in sigs must not cancel the stop.
+				for queuedSignal(sigs) != nil {
+				}
+				stopSelf(unix.Getpid(), unix.SIGTTOU, sigs, nil)
+			case <-quit:
+				return
+			}
+		}
+	}()
+	return func() {
+		close(quit)
+		<-finished
+	}
 }

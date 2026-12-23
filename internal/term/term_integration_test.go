@@ -734,3 +734,45 @@ func TestRelayReadOnlyStdinWithTerminalOutputOpensNoWriter(t *testing.T) {
 		t.Fatal("the relay opened a writer although stdout is a terminal")
 	}
 }
+
+// With a read-only stdin terminal, stdout and stderr keep their destinations.
+func TestRelayReadOnlyStdinKeepsOutputDestinations(t *testing.T) {
+	_, ro := readOnlyHost(t)
+	out, errOut := pipePair(t), pipePair(t)
+	r, err := Start(ro, out, errOut)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer r.Stop()
+	if r.Stdout() != out || r.Stderr() != errOut {
+		t.Fatal("stdout or stderr was replaced")
+	}
+	if r.Stdin() == ro || !isTerminal(r.Stdin()) {
+		t.Fatal("stdin must be the pseudo-terminal")
+	}
+}
+
+// A write error other than EIO ends the copier, but the program keeps its
+// terminal. The host terminal is open for reading only, so the write fails
+// with EBADF.
+func TestRelayWriteErrorOtherThanEIOKeepsTerminal(t *testing.T) {
+	_, ro := readOnlyHost(t)
+	r, err := Start(pipePair(t), ro, ro)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer r.Stop()
+	if _, err := r.Stdout().WriteString("x"); err != nil {
+		t.Fatal(err)
+	}
+	for _, p := range r.ptys {
+		select {
+		case <-p.done: // the copier met the write error
+		case <-time.After(5 * time.Second):
+			t.Fatal("the copier did not end after the write error")
+		}
+	}
+	if !notHungUp(r.Stdout()) {
+		t.Fatal("a write error other than EIO closed the terminal of the program")
+	}
+}

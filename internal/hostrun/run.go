@@ -106,7 +106,8 @@ func runWith(cfg runConfig, env runEnv) int {
 	tstp := make(chan os.Signal, 1)
 	redirected := relay.InputRedirected()
 	// A launcher can ignore SIGTSTP. Catching it would replace that choice.
-	if redirected && !stopIgnored() {
+	catchStop := redirected && !stopIgnored()
+	if catchStop {
 		env.notify(tstp, syscall.SIGTSTP)
 		defer env.stopNotify(tstp)
 	}
@@ -154,7 +155,7 @@ forward:
 				sendSignal(l, s)
 			}
 		case <-tstp:
-			suspendRedirected(l, sigs, waited)
+			suspendRedirected(l, tstp, sigs, waited)
 		case <-l.Stopped():
 			if redirected {
 				continue // a program that stopped itself stays stopped
@@ -167,6 +168,13 @@ forward:
 		case <-waited:
 			break forward
 		}
+	}
+
+	// Go does not restore the default action of SIGTSTP, so masen must still
+	// stop on Ctrl-Z until it exits. The goroutine ends before runWith returns.
+	if catchStop {
+		stopStandby := stopWhileWaiting(tstp, sigs)
+		defer stopStandby()
 	}
 
 	timer := time.NewTimer(doneWait)
