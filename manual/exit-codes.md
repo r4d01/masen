@@ -76,6 +76,7 @@ masen stops the program first and then itself, so that the program cannot change
 - **Pipeline:** only masen stops. The other programs of the pipeline get Ctrl-Z from the terminal. A program that ignores it continues.
 - **A program that stops itself:** it stays stopped, as without masen.
 - **No shell can resume masen:** the stop has no effect, and the program continues.
+- **`SIGTSTP` ignored at the start of masen:** masen keeps ignoring it, so Ctrl-Z does not stop masen or the program.
 - **Stopped job:** the shell can show it as `Stopped (tty output)`.
 
 ## Reserved names

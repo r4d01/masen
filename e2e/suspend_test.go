@@ -545,22 +545,10 @@ func TestRedirectedBackgroundAndKill(t *testing.T) {
 	s.send("bg\n")
 	s.nextPrompt()
 	s.waitGrowth(e)
-	s.send(ctrlZ) // only the foreground job gets it, so this does nothing
 	run := append([]procInfo{{pid: masen}}, below(readProcs(t), masen)...)
 	s.send("kill %1\n")
 	s.nextPrompt()
-	s.until("the end of every process of the run", func() bool {
-		alive := map[int]bool{}
-		for _, p := range readProcs(t) {
-			alive[p.pid] = true
-		}
-		for _, p := range run {
-			if alive[p.pid] {
-				return false
-			}
-		}
-		return true
-	})
+	s.waitEnded(run)
 }
 
 // kill on a stopped job leaves no process of the run.
@@ -575,18 +563,7 @@ func TestRedirectedKillStoppedJob(t *testing.T) {
 	s.nextPrompt()
 	s.send("kill %1\n")
 	s.nextPrompt()
-	s.until("the end of every process of the run", func() bool {
-		alive := map[int]bool{}
-		for _, p := range readProcs(t) {
-			alive[p.pid] = true
-		}
-		for _, p := range run {
-			if alive[p.pid] {
-				return false
-			}
-		}
-		return true
-	})
+	s.waitEnded(run)
 }
 
 const selfStopProgram = `sh -c 'kill -STOP $$; echo AFTER > after'`
@@ -688,4 +665,39 @@ func TestRedirectedCtrlZWithoutShell(t *testing.T) {
 	case <-time.After(waitLimit):
 		t.Fatal("masen did not end")
 	}
+}
+
+// If masen starts with SIGTSTP ignored, Ctrl-Z changes nothing: masen and the
+// program continue.
+func TestRedirectedCtrlZIgnored(t *testing.T) {
+	e := newEnv(t)
+	s := startJobShell(t, e)
+	s.send(`(trap "" TSTP; exec ` + masenBin + " " + tickProgram + ") </dev/null\n")
+	masen := s.masenPID()
+	s.waitGrowth(e)
+	s.send(ctrlZ)
+	time.Sleep(time.Second) // more than the time limit of masen
+	if st := procState(t, masen); st == 'T' {
+		t.Error("masen stopped although SIGTSTP was ignored")
+	}
+	s.waitGrowth(e)
+	syscall.Kill(masen, syscall.SIGTERM)
+	s.nextPrompt()
+}
+
+// waitEnded waits until no process of run exists.
+func (s *jobShell) waitEnded(run []procInfo) {
+	s.t.Helper()
+	s.until("the end of every process of the run", func() bool {
+		alive := map[int]bool{}
+		for _, p := range readProcs(s.t) {
+			alive[p.pid] = true
+		}
+		for _, p := range run {
+			if alive[p.pid] {
+				return false
+			}
+		}
+		return true
+	})
 }

@@ -20,8 +20,8 @@
 // The program gets only its own process group.
 //
 // Stops: init waits for the program with WUNTRACED and sends one stopped
-// message to the host for each stop. The program continues
-// only after a SIGCONT that the host sends through the control channel.
+// message to the host for each stop. The program continues only after a
+// SIGCONT that the host sends through the control channel.
 //
 // Exit codes: 125 for failures of init, 127 when the lookup does not find the
 // program, 126 when the program is found but cannot be started (for example, a

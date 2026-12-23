@@ -105,7 +105,8 @@ func runWith(cfg runConfig, env runEnv) int {
 	// With stdin that is not a terminal, masen does the job control itself.
 	tstp := make(chan os.Signal, 1)
 	redirected := relay.InputRedirected()
-	if redirected {
+	// A launcher can ignore SIGTSTP. Catching it would replace that choice.
+	if redirected && !stopIgnored() {
 		env.notify(tstp, syscall.SIGTSTP)
 		defer env.stopNotify(tstp)
 	}

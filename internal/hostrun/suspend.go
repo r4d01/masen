@@ -1,7 +1,10 @@
 package hostrun
 
 import (
+	"bufio"
 	"os"
+	"strconv"
+	"strings"
 	"syscall"
 	"time"
 
@@ -169,10 +172,10 @@ func queuedSignal(sigs <-chan os.Signal) os.Signal {
 	}
 }
 
-// stopSelf sends stop to the process pid (0 is the process group of masen) and
-// waits until masen runs again. It returns a signal other than SIGCONT that arrived, or continued
-// true if SIGCONT arrived. It returns both zero if the stop had no effect or if
-// the program ended.
+// stopSelf sends stop to the process pid (0 is the process group of masen)
+// and waits until masen runs again. It returns a signal other than SIGCONT
+// that arrived, or continued true if SIGCONT arrived. It returns both zero if
+// the stop had no effect or if the program ended.
 func stopSelf(pid int, stop unix.Signal, sigs <-chan os.Signal, waited <-chan struct{}) (sig os.Signal, continued bool) {
 	if s := queuedSignal(sigs); s != nil {
 		return s, false
@@ -238,4 +241,23 @@ wait:
 		sendSignal(l, sig)
 	}
 	resumeProgram(l)
+}
+
+// stopIgnored reports whether the launcher of masen ignores SIGTSTP. It reads
+// the mask of ignored signals, because signal.Ignored does not report SIGTSTP.
+// Call it before masen subscribes to the signal.
+func stopIgnored() bool {
+	f, err := os.Open("/proc/self/status")
+	if err != nil {
+		return false
+	}
+	defer f.Close()
+	sc := bufio.NewScanner(f)
+	for sc.Scan() {
+		if mask, ok := strings.CutPrefix(sc.Text(), "SigIgn:"); ok {
+			v, err := strconv.ParseUint(strings.TrimSpace(mask), 16, 64)
+			return err == nil && v&(1<<(unix.SIGTSTP-1)) != 0
+		}
+	}
+	return false
 }
