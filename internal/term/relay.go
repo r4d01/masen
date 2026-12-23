@@ -36,10 +36,11 @@ const drainTime = 1500 * time.Millisecond
 type hostPTY struct {
 	id         uint32   // device number of the host terminal
 	size       *os.File // host terminal that gives the window size
-	out        *os.File // host terminal that receives the output
+	out        *os.File // host terminal that receives the output; nil drops the output
 	outIsStdin bool     // out is the host stdin, until a stdout or stderr descriptor replaces it
 	master     *os.File // never use master.Fd(): hangup can close the file at any time
 	slave      *os.File
+	writer     *os.File      // extra descriptor of the host terminal for the output; the output copier closes it
 	done       chan struct{} // closed when the output copier ends
 }
 
@@ -100,6 +101,11 @@ func Start(stdin, stdout, stderr *os.File) (*Relay, error) {
 	}
 	if len(r.ptys) == 0 {
 		return r, nil
+	}
+	for _, p := range r.ptys {
+		if p.outIsStdin {
+			r.reopenForWrite(p)
+		}
 	}
 	if isTerminal(stdin) {
 		r.in = stdin
@@ -172,6 +178,34 @@ func (r *Relay) ptyFor(host *os.File, isStdin bool) (*hostPTY, error) {
 	return p, nil
 }
 
+// openWriter opens the terminal of host again for writing. Tests replace it.
+var openWriter = func(host *os.File) (*os.File, error) {
+	name := fmt.Sprintf("/proc/self/fd/%d", host.Fd())
+	return os.OpenFile(name, os.O_WRONLY|unix.O_NOCTTY, 0)
+}
+
+// reopenForWrite gives the output of p a writable descriptor if the host
+// stdin is its only descriptor and is read-only. A write to a read-only
+// descriptor fails. It uses the new descriptor only if it is the same terminal.
+// If this fails, p drops its output, so that the program does not block on a
+// full pseudo-terminal.
+func (r *Relay) reopenForWrite(p *hostPTY) {
+	flags, err := unix.FcntlInt(p.out.Fd(), unix.F_GETFL, 0)
+	if err != nil || flags&unix.O_ACCMODE != unix.O_RDONLY {
+		return
+	}
+	p.out = nil
+	w, err := openWriter(p.size)
+	if err != nil {
+		return
+	}
+	if id, err := unix.IoctlGetUint32(int(w.Fd()), unix.TIOCGDEV); err != nil || id != p.id {
+		_ = w.Close()
+		return
+	}
+	p.out, p.writer = w, w
+}
+
 // Stdin returns the descriptor to use as the standard input of the sandbox.
 func (r *Relay) Stdin() *os.File { return r.stdin }
 
@@ -224,13 +258,17 @@ func copyWinsize(from, to *os.File) error {
 // stops when the master is closed, when it reports an error (EIO when all
 // slaves are closed) or when its read deadline passes. If the host terminal
 // reports EIO, it is closed, and the copier hangs up the master. Another write
-// error does not count, because the host stdin can be a read-only terminal.
+// error does not count, because the host stdin can be a read-only terminal. If
+// out is nil, the copier reads and drops the output.
 func (r *Relay) copyOut(p *hostPTY) {
 	defer close(p.done)
+	if p.writer != nil {
+		defer p.writer.Close()
+	}
 	buf := make([]byte, 32*1024)
 	for {
 		n, err := p.master.Read(buf)
-		if n > 0 {
+		if n > 0 && p.out != nil {
 			if _, werr := p.out.Write(buf[:n]); werr != nil {
 				if errors.Is(werr, unix.EIO) {
 					p.hangup()
@@ -481,5 +519,8 @@ func (r *Relay) closePTYs() {
 	for _, p := range r.ptys {
 		_ = p.master.Close()
 		_ = p.slave.Close()
+		if p.writer != nil {
+			_ = p.writer.Close()
+		}
 	}
 }

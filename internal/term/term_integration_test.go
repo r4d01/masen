@@ -592,3 +592,146 @@ func TestRelayInputClosedDuringSuspend(t *testing.T) {
 		t.Fatal("the program terminal stayed open")
 	}
 }
+
+// readOnlyHost returns a read-only descriptor of a fake host terminal and the
+// master of that terminal.
+func readOnlyHost(t *testing.T) (master, ro *os.File) {
+	t.Helper()
+	m, s := fakeHost(t)
+	ro, err := os.OpenFile(s.Name(), os.O_RDONLY|syscall.O_NOCTTY, 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { ro.Close() })
+	return m, ro
+}
+
+// writeInBackground writes size bytes to f and returns a channel that gets the
+// result of the write.
+func writeInBackground(f *os.File, size int) <-chan error {
+	done := make(chan error, 1)
+	go func() {
+		_, err := f.Write(bytes.Repeat([]byte("z"), size))
+		done <- err
+	}()
+	return done
+}
+
+func waitWrite(t *testing.T, done <-chan error) {
+	t.Helper()
+	select {
+	case err := <-done:
+		if err != nil {
+			t.Fatal(err)
+		}
+	case <-time.After(3 * time.Second):
+		t.Fatal("the write of the program blocked")
+	}
+}
+
+// With a read-only stdin terminal and two redirected outputs, the output of
+// the program for its terminal reaches the host terminal, and a large write
+// completes.
+func TestRelayReadOnlyStdinOnlyShowsOutputAndPrompt(t *testing.T) {
+	const size = 64 * 1024
+	inM, ro := readOnlyHost(t)
+	r, err := Start(ro, pipePair(t), pipePair(t))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer r.Stop()
+	if _, err := r.Stdin().WriteString("PROMPTED\n"); err != nil {
+		t.Fatal(err)
+	}
+	readUntil(t, inM, "PROMPTED")
+	if _, err := inM.WriteString("answer\n"); err != nil {
+		t.Fatal(err)
+	}
+	readUntil(t, r.Stdin(), "answer")
+
+	got := make(chan int, 1)
+	go func() {
+		n := 0
+		buf := make([]byte, 8192)
+		for n < size {
+			_ = inM.SetReadDeadline(time.Now().Add(3 * time.Second))
+			m, err := inM.Read(buf)
+			n += bytes.Count(buf[:m], []byte("z"))
+			if err != nil {
+				break
+			}
+		}
+		got <- n
+	}()
+	waitWrite(t, writeInBackground(r.Stdin(), size))
+	select {
+	case n := <-got:
+		if n != size {
+			t.Fatalf("host terminal got %d bytes, want %d", n, size)
+		}
+	case <-time.After(5 * time.Second):
+		t.Fatal("the output did not arrive in full")
+	}
+}
+
+// If masen cannot open a writer, or the writer is another terminal, the run
+// goes on, and masen drops the output.
+func TestRelayReadOnlyStdinWithoutWriterDropsOutput(t *testing.T) {
+	_, otherS := fakeHost(t)
+	cases := map[string]func(*os.File) (*os.File, error){
+		"open fails": func(*os.File) (*os.File, error) { return nil, os.ErrPermission },
+		"other terminal": func(*os.File) (*os.File, error) {
+			return os.OpenFile(otherS.Name(), os.O_WRONLY|syscall.O_NOCTTY, 0)
+		},
+	}
+	for name, open := range cases {
+		t.Run(name, func(t *testing.T) {
+			old := openWriter
+			openWriter = open
+			t.Cleanup(func() { openWriter = old })
+			inM, ro := readOnlyHost(t)
+			out, errOut := pipePair(t), pipePair(t)
+			before := openFDs(t)
+			r, err := Start(ro, out, errOut)
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer r.Stop()
+			waitWrite(t, writeInBackground(r.Stdin(), 64*1024))
+			if _, err := inM.WriteString("answer\n"); err != nil {
+				t.Fatal(err)
+			}
+			readUntil(t, r.Stdin(), "answer")
+			if s := readAll(inM, 200*time.Millisecond); s != "" {
+				t.Fatalf("the host terminal got dropped output: %.20q", s)
+			}
+			r.Stop()
+			if after := openFDs(t); after > before {
+				t.Fatalf("open descriptors: %d before, %d after", before, after)
+			}
+		})
+	}
+}
+
+// If stdout is the same terminal, the relay opens no extra writer.
+func TestRelayReadOnlyStdinWithTerminalOutputOpensNoWriter(t *testing.T) {
+	opened := false
+	old := openWriter
+	openWriter = func(*os.File) (*os.File, error) { opened = true; return nil, os.ErrPermission }
+	t.Cleanup(func() { openWriter = old })
+	m, ro := readOnlyHost(t)
+	rw, err := os.OpenFile(ro.Name(), os.O_RDWR|syscall.O_NOCTTY, 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { rw.Close() })
+	_ = m
+	r, err := Start(ro, rw, rw)
+	if err != nil {
+		t.Fatal(err)
+	}
+	r.Stop()
+	if opened {
+		t.Fatal("the relay opened a writer although stdout is a terminal")
+	}
+}
