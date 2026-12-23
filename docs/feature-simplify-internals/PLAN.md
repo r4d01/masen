@@ -34,7 +34,7 @@ Simpler code is easier to audit. The behavior of masen does not change.
   - Lint, unit, integration and end-to-end tests pass.
 
 ### 02-spec-lookups
-- **Status:** to do
+- **Status:** done
 - **Goal:** `buildEnv` and `Build` find variables and mounts with one map each.
 - **Touches:** `internal/spec/env.go`, `internal/spec/build.go`, `internal/spec/build_test.go`
 - **Depends on:** none
