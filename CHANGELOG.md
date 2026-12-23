@@ -43,7 +43,8 @@
 - Ctrl-Z now also stops the program if stdin is a pipe, a file or `/dev/null`.
   Before, only masen stopped. The program continued and could change files after
   the shell showed the prompt. `fg` resumes the run. After `bg`, such a run
-  continues in the background.
+  continues in the background. As without masen, a process in a different
+  process group can continue.
 - If stdin is not a terminal, `SIGCONT` to masen now resumes a program that
   stopped itself. Before, the program stayed stopped.
 - If stdin is a read-only terminal and you redirect stdout and stderr, for
