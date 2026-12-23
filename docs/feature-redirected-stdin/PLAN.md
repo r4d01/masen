@@ -61,3 +61,17 @@ If stdin is a read-only terminal and both outputs are redirected, prompts to `/d
   - If masen cannot open a writer, or its device number is different, the run starts. A write of 64 KiB completes, its output is dropped, and input still works.
   - Stdout and stderr keep their destinations. The manual describes the dropped output.
 - **Changelog:** Prompts to `/dev/tty` now show if stdin is a read-only terminal and both outputs are redirected. Before, they were lost, and a large write blocked the program.
+
+### 04-stop-after-run
+- **Status:** to do
+- **Goal:** With redirected stdin, Ctrl-Z also stops masen after the program ended. One `fg` is always sufficient.
+- **Touches:** `internal/hostrun/run.go`, `internal/hostrun/suspend.go`, `e2e/suspend_test.go`, `internal/term/term_integration_test.go`
+- **Depends on:** 03-read-only-stdin
+- **Architecture:** Overview (host side), Rules, Test commands, Decisions (stop of the program, time limit for terminal output)
+- **Done when:** Tests pass for these cases:
+  - The program ended, and masen waits for the reader of a full stderr pipe. Ctrl-Z stops masen, and the shell shows the prompt. After `fg`, masen writes its messages when the reader continues, and the exit code does not change.
+  - A second Ctrl-Z during the wait for the stop report does not stop the run again after `fg`.
+  - `SIGTERM` during the wait: the test also checks that masen did not stop.
+  - With a read-only stdin terminal, stdout and stderr keep their destinations.
+  - After a write error other than `EIO`, the program keeps its terminal. The test causes a real write error.
+- **Changelog:** none, because these errors were never in `main`.
