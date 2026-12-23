@@ -699,3 +699,51 @@ func TestProcBackgroundJobFinishes(t *testing.T) {
 		t.Errorf("program output missing: %q", out.String())
 	}
 }
+
+// stoppedBelow reports whether a process of the run is stopped.
+func stoppedBelow(t *testing.T, pid int) bool {
+	t.Helper()
+	for _, p := range below(readProcs(t), pid) {
+		if p.state == 'T' {
+			return true
+		}
+	}
+	return false
+}
+
+// With redirected stdin, SIGCONT to masen resumes a program that stopped
+// itself. SIGTERM and then SIGCONT end the run, and the script does not go on.
+func TestProcForwardsSIGCONT(t *testing.T) {
+	const script = `echo ready; kill -STOP $$; echo continued; exit 42`
+	cases := []struct {
+		name string
+		sigs []syscall.Signal
+		code int
+		cont bool
+	}{
+		{"SIGCONT", []syscall.Signal{syscall.SIGCONT}, 42, true},
+		{"SIGTERM then SIGCONT", []syscall.Signal{syscall.SIGTERM, syscall.SIGCONT}, 143, false},
+	}
+	for _, c := range cases {
+		t.Run(c.name, func(t *testing.T) {
+			e := newEnv(t)
+			p := procStart(t, e, nil, "sh", "-c", script)
+			pid := p.cmd.Process.Pid
+			procAwait(t, "the program to stop", 30*time.Second, func() bool {
+				return strings.Contains(p.stdout.String(), "ready") && stoppedBelow(t, pid)
+			})
+			for _, s := range c.sigs {
+				if err := p.cmd.Process.Signal(s); err != nil {
+					t.Fatal(err)
+				}
+			}
+			r := p.wait(t)
+			if r.Code != c.code {
+				t.Errorf("exit code %d, want %d\nstderr: %s", r.Code, c.code, r.Stderr)
+			}
+			if got := strings.Contains(r.Stdout, "continued"); got != c.cont {
+				t.Errorf("program continued: %v, want %v", got, c.cont)
+			}
+		})
+	}
+}

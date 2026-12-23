@@ -22,7 +22,7 @@ All of masen's own output (warning, summary, refusals, errors) goes to stderr, s
 
 ## Signals
 
-In a run, `SIGINT`, `SIGTERM`, `SIGHUP` and `SIGQUIT` sent to masen are forwarded to the program. In the entrypoint menu they end masen by that signal. If a launcher ignored the signal, masen cannot end by it and the exit code is 128 plus the signal number. `SIGQUIT` always gives exit code 131. `--edit` and `--import` handle them as described in [import-edit.md](import-edit.md).
+In a run, `SIGINT`, `SIGTERM`, `SIGHUP` and `SIGQUIT` sent to masen are forwarded to the program. In the entrypoint menu they end masen by that signal. If a launcher ignored the signal, masen cannot end by it and the exit code is 128 plus the signal number. `SIGQUIT` always gives exit code 131. If stdin is not a terminal, masen also forwards `SIGCONT`, so that it resumes a program that stopped itself. `--edit` and `--import` handle them as described in [import-edit.md](import-edit.md).
 
 ## Terminal sessions
 
