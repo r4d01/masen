@@ -148,7 +148,9 @@ forward:
 	for {
 		select {
 		case s := <-sigs:
-			if s != syscall.SIGCONT { // SIGCONT is for suspend only
+			// With a terminal on stdin, SIGCONT belongs to suspend. With
+			// redirected stdin, it resumes a program that stopped itself.
+			if s != syscall.SIGCONT || redirected {
 				sendSignal(l, s)
 			}
 		case <-tstp:
