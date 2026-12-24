@@ -87,9 +87,9 @@ masen stops the process group of the program first and then itself.
 
 `__init` and `__connect` are masen's internal roles inside the sandbox, so a program literally named `__init` or `__connect` cannot be started directly.
 
-## Dirs masen refuses to start in
+## Directories that masen refuses as the working directory
 
-The home directory and every directory above it, `/`, `/usr`, `/etc`, `/proc`, `/dev`, `/sys`, `/run` and `/tmp` itself. Work in a working directory below your home. The check uses the physical path, symlinks resolved. The exit code is 125.
+The home directory and every directory above it, `/`, `/usr`, `/etc`, `/proc`, `/dev`, `/sys`, `/run` and `/tmp` itself. Work in a working directory below your home. The check uses the physical path, symlinks resolved. The exit code is 125. With `--workdir`, you can start masen in one of these directories if `PATH` is a different directory.
 
 ## Where to find an error
 

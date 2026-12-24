@@ -31,7 +31,7 @@ Other paths are visible only when mounted, at the same absolute path, from the p
 | `rw` | read-write; changes reach the host |
 | `dev` | a device node, usable; for device nodes only (see below) |
 
-The mode of `--mount` defaults to `ro`. The mode of `--workdir PATH:MODE` has no default: without it, the project file or `rw` applies. See "The mode of the working directory" in `usage.md`.
+Without a mode, `--mount` uses `ro`. Without a mode, `--workdir` uses the mode in the project file, or `rw`. See [The mode of the working directory](usage.md#the-mode-of-the-working-directory).
 
 Risk: `ro` still lets the program read everything it shows, and sends it wherever the network allows. `rw` lets it change or delete the real files.
 

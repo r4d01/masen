@@ -4,8 +4,8 @@
 masen [--workdir PATH[:MODE]] [--mount PATH[:MODE]]... [--port ENTRY]... PROGRAM [ARGS...]
 masen [--workdir PATH[:MODE]] [--mount PATH[:MODE]]... [--port ENTRY]... [--entrypoint NAME]
 masen --inspect [--workdir PATH[:MODE]] [--mount PATH[:MODE]]... [--port ENTRY]... [--entrypoint NAME]
-masen --edit
-masen --import FILE.yaml.tmpl|https://URL.yaml.tmpl|DIRECTORY
+masen --edit [--workdir PATH]
+masen --import FILE.yaml.tmpl|https://URL.yaml.tmpl|DIRECTORY [--workdir PATH]
 ```
 
 | Option | Meaning |
@@ -15,11 +15,11 @@ masen --import FILE.yaml.tmpl|https://URL.yaml.tmpl|DIRECTORY
 | `--port ENTRY` | Expose a TCP port that the program listens on in the sandbox, for this run only; repeatable. See [ports.md](ports.md). |
 | `--entrypoint NAME` | Run the entrypoint `NAME` of the project file. See [entrypoints.md](entrypoints.md). |
 | `--inspect` | Show what a run gets, without a run. Takes no program. See "Inspect" below. |
-| `--edit` | Edit the working directory's project file. Takes no other option. See [import-edit.md](import-edit.md). |
-| `--import SOURCE` | Create the working directory's project file. `SOURCE` is a template file, an HTTPS URL or a directory with a project file. Takes no other option. See [import-edit.md](import-edit.md). |
+| `--edit` | Edit the working directory's project file. Takes no other option except `--workdir PATH`. See [import-edit.md](import-edit.md). |
+| `--import SOURCE` | Create the working directory's project file. `SOURCE` is a template file, an HTTPS URL or a directory with a project file. Takes no other option except `--workdir PATH`. See [import-edit.md](import-edit.md). |
 | `-h`, `--help` | Show the examples and all options on stdout, exit 0. |
 
-Parsing stops at the first argument that is not an option, so everything after `PROGRAM` goes to it unchanged: `masen ls --import x` runs `ls`. Only mounts and ports have a command-line form. The allowlist and environment variables are set only in the project file, so network and environment access is always written down. 
+Parsing stops at the first argument that is not an option, so everything after `PROGRAM` goes to it unchanged: `masen ls --import x` runs `ls`. Only mounts, ports and the mode of the working directory have a command-line form. The allowlist and environment variables are set only in the project file, so network and environment access is always written down.
 
 ## Usage errors
 
@@ -63,7 +63,7 @@ In this example, the program starts in `/tmp/playground` and reads `~/mydata`. I
 
 - A relative `--workdir` path and a relative `--mount` path start at the start directory.
 - masen resolves the `--workdir` path as the system does: it resolves a link before the `..` that follows it. The checks use the physical path, also for a link or `link/..`.
-- masen does not expand `~` itself. The shell does.
+- masen does not expand `~` in the `--workdir` path. The shell expands it in `--workdir ~/x`. bash does not expand it in `--workdir=~/x`.
 - masen does not change its own directory, and it does not create `PATH`.
 - If a message tells you to run `masen --edit` or `masen --import`, add the same `--workdir PATH` to that command.
 
