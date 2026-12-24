@@ -103,11 +103,11 @@ masen refuses an entry at `/` itself, `/proc` and everything below it, `/dev` it
 
 With `--workdir`, the start directory (where you type the command) and the working directory can be different. Then `.` could mean each of the two. So masen refuses a relative `--mount` path that is the start directory or contains it. This applies to `.`, `./`, `..` and `sub/..`, in each mode, and also to a symlink that leads there. Paths such as `mydata`, `../other`, `~` and absolute paths work. Without `--workdir`, or with `--workdir .`, nothing changes. The rule is only for `--mount`: relative paths in the project file start at the working directory.
 
-To set the mode of the working directory, use `--workdir PATH:MODE`. See [The mode of the working directory](usage.md#the-mode-of-the-working-directory). To mount the start directory, use its absolute path. From `/home/u`, with the working directory `/home/u/proj`:
+To set the mode of the working directory, use `--workdir PATH:MODE`. See [The mode of the working directory](usage.md#the-mode-of-the-working-directory). To mount the start directory, use its absolute path. From `/home/you`, with the working directory `/home/you/proj`:
 
 ```
 $ masen --workdir proj --mount .:ro
-masen: mount "." is the start directory /home/u or contains it, and the working directory is /home/u/proj. To set the mode of the working directory, use --workdir PATH:MODE. To mount this directory, use its absolute path /home/u
+masen: mount "." is the start directory /home/you or contains it, and the working directory is /home/you/proj. To set the mode of the working directory, use --workdir PATH:MODE. To mount this directory, use its absolute path /home/you
 ```
 
 ## Paths with `..`

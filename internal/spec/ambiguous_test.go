@@ -1,6 +1,11 @@
 package spec
 
-import "testing"
+import (
+	"os"
+	"regexp"
+	"strings"
+	"testing"
+)
 
 // buildFrom builds with the working directory /home/u/proj and the given start directory.
 func buildFrom(f *fixture, start string, cli ...MountEntry) error {
@@ -70,5 +75,21 @@ func TestAmbiguousMountSkipsWorkdirEntryAndProjectFile(t *testing.T) {
 	in.Prepared, in.Start = p, "/home/u/proj/sub"
 	if _, err := Build(in); err != nil {
 		t.Errorf("project file mount refused: %v", err)
+	}
+}
+
+func TestAmbiguousMountMessageIsQuoted(t *testing.T) {
+	f := newFixture(t)
+	err := buildFrom(f, "/home/u", me(".", ModeRO))
+	if err == nil {
+		t.Fatal("accepted")
+	}
+	page, rerr := os.ReadFile("../../manual/mounts.md")
+	if rerr != nil {
+		t.Fatal(rerr)
+	}
+	want := regexp.MustCompile(`/home/u\b`).ReplaceAllString("masen: "+err.Error(), "/home/you")
+	if !strings.Contains(string(page), want) {
+		t.Errorf("manual/mounts.md does not quote %q", want)
 	}
 }

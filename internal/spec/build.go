@@ -157,7 +157,7 @@ func checkAmbiguous(sp Spelling, src, start, cwd, cwdSrc string) error {
 	if path.IsAbs(sp.Path) || strings.HasPrefix(sp.Path, "~") {
 		return nil
 	}
-	if src != start && !strings.HasPrefix(start, strings.TrimSuffix(src, "/")+"/") {
+	if src != start && !inside(start, src) {
 		return nil
 	}
 	return fmt.Errorf("mount %q is the start directory %s or contains it, and the working directory is %s. "+
