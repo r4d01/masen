@@ -21,7 +21,7 @@ A run only reads the project file. `masen --import` creates it and `masen --edit
 
 ## Modes
 
-Other paths are visible only when mounted, at the same absolute path, from the project file (`mounts:`) or `--mount PATH:MODE`. `~` expands to your home directory and relative paths are relative to the working directory. The literal text `$HOME` is not expanded: write `~`. Modes, from least to most access:
+Other paths are visible only when mounted, at the same absolute path, from the project file (`mounts:`) or `--mount PATH:MODE`. `~` expands to your home directory and relative paths in the project file are relative to the working directory. A relative `--mount` path is relative to the directory where you type the command, which is the working directory unless you use `--workdir`. The literal text `$HOME` is not expanded: write `~`. Modes, from least to most access:
 
 | Mode | Effect |
 |---|---|
@@ -30,6 +30,8 @@ Other paths are visible only when mounted, at the same absolute path, from the p
 | `overlay` | writable, but changes stay in memory and are discarded at exit |
 | `rw` | read-write; changes reach the host |
 | `dev` | a device node, usable; for device nodes only (see below) |
+
+Without a mode, `--mount` uses `ro`. Without a mode, `--workdir` uses the mode in the project file, or `rw`. See [The mode of the working directory](usage.md#the-mode-of-the-working-directory).
 
 Risk: `ro` still lets the program read everything it shows, and sends it wherever the network allows. `rw` lets it change or delete the real files.
 
@@ -96,6 +98,17 @@ An entry at a default path replaces the default, and the summary marks it "repla
 ## Refused paths
 
 masen refuses an entry at `/` itself, `/proc` and everything below it, `/dev` itself, `/tmp` and `/run` themselves, `/run/masen` and everything below it, and `/etc/ssh/ssh_config`, because it builds the sandbox on them. Paths below `/dev`, `/run` and `/tmp` are fine (for example `/dev/kvm`, or an agent socket under `/run/user/1000/`).
+
+## The start directory with `--workdir`
+
+With `--workdir`, the start directory (where you type the command) and the working directory can be different. Then `.` could mean each of the two. So masen refuses a relative `--mount` path that is the start directory or contains it. This applies to `.`, `./`, `..` and `sub/..`, in each mode, and also to a symlink that leads there. Paths such as `mydata`, `../other`, `~` and absolute paths work. Without `--workdir`, or with `--workdir .`, nothing changes. The rule is only for `--mount`: relative paths in the project file start at the working directory.
+
+To set the mode of the working directory, use `--workdir PATH:MODE`. See [The mode of the working directory](usage.md#the-mode-of-the-working-directory). To mount the start directory, use its absolute path. From `/home/you`, with the working directory `/home/you/proj`:
+
+```
+$ masen --workdir proj --mount .:ro
+masen: mount "." is the start directory /home/you or contains it, and the working directory is /home/you/proj. To set the mode of the working directory, use --workdir PATH:MODE. To mount this directory, use its absolute path /home/you
+```
 
 ## Paths with `..`
 

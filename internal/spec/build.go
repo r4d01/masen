@@ -54,7 +54,11 @@ func Build(in Input) (Spec, error) {
 
 	// 1. Add the --mount entries to the prepared mounts. Parse them, expand them,
 	// refuse the bad ones and remove the duplicates.
-	entries, err := resolveMounts(in.Prepared.Mounts, in.CLI, OriginCLI, home, cwd)
+	start := in.Start
+	if start == "" {
+		start = cwd
+	}
+	entries, err := resolveMounts(in.Prepared.Mounts, in.CLI, OriginCLI, home, start)
 	if err != nil {
 		return Spec{}, err
 	}
@@ -74,6 +78,9 @@ func Build(in Input) (Spec, error) {
 			s, info, links, err := resolveSpelling(f, e, sp)
 			if err != nil {
 				return Spec{}, NameProfile(sp.Origin, err)
+			}
+			if err := checkAmbiguous(sp, s, start, cwd, cwdSrc); err != nil {
+				return Spec{}, err
 			}
 			if j == 0 {
 				src, fi = s, info
@@ -137,6 +144,25 @@ func Build(in Input) (Spec, error) {
 
 	vars, unset := buildEnv(in.Env, in.Prepared.EnvKeys, home, cwd)
 	return Spec{Home: home, Mounts: mounts, Ports: ports, Env: vars, Unset: unset, Allow: in.Prepared.Allow}, nil
+}
+
+// checkAmbiguous refuses a relative --mount path when the start directory and
+// the working directory are different and the path is the start directory or
+// contains it. Then "." could mean each of the two directories. src is the
+// host file that the path resolved to.
+func checkAmbiguous(sp Spelling, src, start, cwd, cwdSrc string) error {
+	if sp.Origin != OriginCLI || start == cwd || start == cwdSrc {
+		return nil
+	}
+	if path.IsAbs(sp.Path) || strings.HasPrefix(sp.Path, "~") {
+		return nil
+	}
+	if src != start && !inside(start, src) {
+		return nil
+	}
+	return fmt.Errorf("mount %q is the start directory %s or contains it, and the working directory is %s. "+
+		"To set the mode of the working directory, use --workdir PATH:MODE. "+
+		"To mount this directory, use its absolute path %s", sp.Path, start, cwd, src)
 }
 
 // hostMount is one mount entry with the host file that it resolved to and the

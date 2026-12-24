@@ -140,8 +140,8 @@ Every refusal names the path and the fix. masen refuses a project file that:
 
 Mode 0644 or stricter is accepted. `~/.config/masen`, `~/.config` and `$HOME` itself (those that exist) must be owned by you and not writable by group or others (`chmod go-w ~/.config/masen`, and so on). Dirs above `$HOME` are not checked. With a umask of 002 you need a one-time `chmod`.
 
-masen also refuses to start when `~/.config/masen/` (existing or not) overlaps the working directory or an `rw` mount, in either direction: for example `--mount ~/.config:rw`, or running from `~/.config`. Otherwise the program could write the configuration for its next run, or for other projects. Mount it `ro` or `overlay` instead if you must expose it. Risk: `ro` shows every project file's allowlist and mounts to the program.
+masen also refuses to start when `~/.config/masen/` (existing or not) overlaps the working directory or an `rw` mount, in either direction: for example `--mount ~/.config:rw`, or `~/.config` as the working directory. Otherwise the program could write the configuration for its next run, or for other projects. Mount it `ro` or `overlay` instead if you must expose it. Risk: `ro` shows every project file's allowlist and mounts to the program.
 
-## Dirs masen refuses to start in
+## Directories that masen refuses as the working directory
 
-The home directory and every directory above it, `/`, `/usr`, `/etc`, `/proc`, `/dev`, `/sys`, `/run` and `/tmp` itself. Work in a working directory below your home. The check uses the physical path, with symlinks resolved.
+The home directory and every directory above it, `/`, `/usr`, `/etc`, `/proc`, `/dev`, `/sys`, `/run` and `/tmp` itself. Work in a working directory below your home. The check uses the physical path, with symlinks resolved. With `--workdir`, you can start masen in one of these directories if `PATH` is a different directory.

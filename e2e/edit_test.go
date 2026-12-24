@@ -169,7 +169,7 @@ func TestEditUsageErrors(t *testing.T) {
 			sd, tmp := t.TempDir(), t.TempDir()
 			ed := editScript(t, sd, "exit 0")
 			r := editRun(t, e, e.WorkDir, []string{"EDITOR=" + ed, "TMPDIR=" + tmp}, args...)
-			if r.Code != 125 || !strings.Contains(r.Stderr, "masen: --edit takes no other option") {
+			if r.Code != 125 || !strings.Contains(r.Stderr, "masen: --edit takes no other option except --workdir") {
 				t.Errorf("exit %d, stderr %q", r.Code, r.Stderr)
 			}
 			if _, err := os.Stat(filepath.Join(sd, "record")); err == nil {

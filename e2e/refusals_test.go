@@ -233,7 +233,7 @@ func TestRefProjectDirOverlap(t *testing.T) {
 				cfg := filepath.Dir(e.ConfigDir)
 				before := listing(t, e.Home)
 				r := refRun(t, e, cfg, "true")
-				refWantRefused(t, r, "the working directory", "overlaps the config directory", "run masen from a directory")
+				refWantRefused(t, r, "the working directory", "overlaps the config directory", "work in a directory")
 				sameListing(t, e.Home, before)
 			})
 		}
@@ -247,7 +247,7 @@ func TestRefUnsafeCurrentDirs(t *testing.T) {
 		t.Run(d, func(t *testing.T) {
 			before := listing(t, e.Home)
 			r := refRun(t, e, d, "true")
-			refWantRefused(t, r, "masen: ", "the working directory", "run masen from a directory below your home")
+			refWantRefused(t, r, "masen: ", "the working directory", "work in a directory below your home")
 			if d != "/" && !strings.Contains(r.Stderr, d) {
 				t.Errorf("stderr does not name %s:\n%s", d, r.Stderr)
 			}

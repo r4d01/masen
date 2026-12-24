@@ -87,7 +87,7 @@ func TestParseFlagsExclusive(t *testing.T) {
 		{"--edit", "ls"},
 	} {
 		_, err := parseFlags(args)
-		if err == nil || err.Error() != "--edit takes no other option" {
+		if err == nil || err.Error() != "--edit takes no other option except --workdir" {
 			t.Errorf("parseFlags(%q) error = %v", args, err)
 		}
 	}
@@ -123,7 +123,7 @@ func TestParseFlagsImport(t *testing.T) {
 
 func TestParseFlagsImportErrors(t *testing.T) {
 	const need = "--import needs a template file, a URL or a directory"
-	const only = "--import takes no other option"
+	const only = "--import takes no other option except --workdir"
 	for _, tt := range []struct {
 		args []string
 		want string
@@ -138,7 +138,7 @@ func TestParseFlagsImportErrors(t *testing.T) {
 		{[]string{"--import", "a", "--mount=x"}, only},
 		{[]string{"--import", "a", "ls"}, only},
 		{[]string{"--import", "a", "--edit"}, only},
-		{[]string{"--edit", "--import", "a"}, "--edit takes no other option"},
+		{[]string{"--edit", "--import", "a"}, "--edit takes no other option except --workdir"},
 		{[]string{"--edit=false", "--import", "a", "--edit"}, only},
 	} {
 		if _, err := parseFlags(tt.args); err == nil || err.Error() != tt.want {
@@ -178,11 +178,11 @@ func TestParseFlagsPort(t *testing.T) {
 		t.Errorf("empty value: %v", err)
 	}
 	for _, args := range [][]string{{"--edit", "--port", "3000"}, {"--port", "3000", "--edit"}} {
-		if _, err := parseFlags(args); err == nil || err.Error() != "--edit takes no other option" {
+		if _, err := parseFlags(args); err == nil || err.Error() != "--edit takes no other option except --workdir" {
 			t.Errorf("parseFlags(%q) error = %v", args, err)
 		}
 	}
-	if _, err := parseFlags([]string{"--import", "a", "--port", "3000"}); err == nil || err.Error() != "--import takes no other option" {
+	if _, err := parseFlags([]string{"--import", "a", "--port", "3000"}); err == nil || err.Error() != "--import takes no other option except --workdir" {
 		t.Errorf("import with port: %v", err)
 	}
 }
@@ -204,8 +204,8 @@ func TestParseFlagsEntrypoint(t *testing.T) {
 		{[]string{"--entrypoint", "a", "--entrypoint", "b"}, "--entrypoint can be given only once"},
 		{[]string{"--entrypoint", ""}, "--entrypoint needs a name"},
 		{[]string{"--entrypoint"}, "--entrypoint needs a name"},
-		{[]string{"--entrypoint", "a", "--edit"}, "--edit takes no other option"},
-		{[]string{"--import", "a", "--entrypoint", "a"}, "--import takes no other option"},
+		{[]string{"--entrypoint", "a", "--edit"}, "--edit takes no other option except --workdir"},
+		{[]string{"--import", "a", "--entrypoint", "a"}, "--import takes no other option except --workdir"},
 	} {
 		if _, err := parseFlags(tt.args); err == nil || err.Error() != tt.want {
 			t.Errorf("parseFlags(%q) error = %v, want %q", tt.args, err, tt.want)
@@ -237,5 +237,35 @@ func TestParseFlagsEditBadValue(t *testing.T) {
 	const want = `invalid boolean value "x" for -edit: strconv.ParseBool: parsing "x": invalid syntax`
 	if err == nil || err.Error() != want {
 		t.Errorf("parseFlags(--edit=x) error = %v, want %q", err, want)
+	}
+}
+
+func TestParseFlagsEditImportWorkdir(t *testing.T) {
+	for _, args := range [][]string{
+		{"--edit", "--workdir", "d"},
+		{"--workdir", "d", "--edit"},
+		{"--workdir=d", "--import", "s"},
+		{"--import", "s", "--workdir", "d"},
+	} {
+		o, err := parseFlags(args)
+		if err != nil || o.workdir != "d" || o.workdirMode != "" || (!o.edit && o.importSrc != "s") {
+			t.Errorf("parseFlags(%q) = %+v, %v", args, o, err)
+		}
+	}
+	for _, c := range []struct {
+		args []string
+		want string
+	}{
+		{[]string{"--edit", "--workdir", "d:ro"}, "--edit takes no mode for --workdir"},
+		{[]string{"--import", "s", "--workdir", "d:rw"}, "--import takes no mode for --workdir"},
+		{[]string{"--edit", "--workdir", "a", "--workdir", "b"}, "--workdir can be given only once"},
+		{[]string{"--edit", "--workdir", ""}, "--workdir needs a directory"},
+		{[]string{"--edit", "--workdir", "d", "--mount", "x"}, "--edit takes no other option except --workdir"},
+		{[]string{"--workdir", "d", "--import", "s", "--edit"}, "--import takes no other option except --workdir"},
+		{[]string{"--workdir", "d", "--edit", "ls"}, "--edit takes no other option except --workdir"},
+	} {
+		if _, err := parseFlags(c.args); err == nil || err.Error() != c.want {
+			t.Errorf("parseFlags(%q) error = %v, want %q", c.args, err, c.want)
+		}
 	}
 }

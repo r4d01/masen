@@ -1,24 +1,25 @@
 # Command line and summary
 
 ```
-masen [--mount PATH[:MODE]]... [--port ENTRY]... PROGRAM [ARGS...]
-masen [--mount PATH[:MODE]]... [--port ENTRY]... [--entrypoint NAME]
-masen --inspect [--mount PATH[:MODE]]... [--port ENTRY]... [--entrypoint NAME]
-masen --edit
-masen --import FILE.yaml.tmpl|https://URL.yaml.tmpl|DIRECTORY
+masen [--workdir PATH[:MODE]] [--mount PATH[:MODE]]... [--port ENTRY]... PROGRAM [ARGS...]
+masen [--workdir PATH[:MODE]] [--mount PATH[:MODE]]... [--port ENTRY]... [--entrypoint NAME]
+masen --inspect [--workdir PATH[:MODE]] [--mount PATH[:MODE]]... [--port ENTRY]... [--entrypoint NAME]
+masen --edit [--workdir PATH]
+masen --import FILE.yaml.tmpl|https://URL.yaml.tmpl|DIRECTORY [--workdir PATH]
 ```
 
 | Option | Meaning |
 |---|---|
+| `--workdir PATH[:MODE]` | Use the directory `PATH` as the working directory, not the current directory. `MODE` is `ro`, `overlay` or `rw`. See "The working directory" below. |
 | `--mount PATH[:MODE]` | Add a mount for this run only; repeatable. `MODE` is `hide`, `ro` (the default), `overlay`, `rw` or `dev`. The value is split at its last colon, so `/data/a:b:ro` mounts `/data/a:b` read-only. See [mounts.md](mounts.md). |
 | `--port ENTRY` | Expose a TCP port that the program listens on in the sandbox, for this run only; repeatable. See [ports.md](ports.md). |
 | `--entrypoint NAME` | Run the entrypoint `NAME` of the project file. See [entrypoints.md](entrypoints.md). |
 | `--inspect` | Show what a run gets, without a run. Takes no program. See "Inspect" below. |
-| `--edit` | Edit the working directory's project file. Takes no other option. See [import-edit.md](import-edit.md). |
-| `--import SOURCE` | Create the working directory's project file. `SOURCE` is a template file, an HTTPS URL or a directory with a project file. Takes no other option. See [import-edit.md](import-edit.md). |
+| `--edit` | Edit the working directory's project file. Takes no other option except `--workdir PATH`. See [import-edit.md](import-edit.md). |
+| `--import SOURCE` | Create the working directory's project file. `SOURCE` is a template file, an HTTPS URL or a directory with a project file. Takes no other option except `--workdir PATH`. See [import-edit.md](import-edit.md). |
 | `-h`, `--help` | Show the examples and all options on stdout, exit 0. |
 
-Parsing stops at the first argument that is not an option, so everything after `PROGRAM` goes to it unchanged: `masen ls --import x` runs `ls`. Only mounts and ports have a command-line form. The allowlist and environment variables are set only in the project file, so network and environment access is always written down. 
+Parsing stops at the first argument that is not an option, so everything after `PROGRAM` goes to it unchanged: `masen ls --import x` runs `ls`. Only mounts, ports and the mode of the working directory have a command-line form. The allowlist and environment variables are set only in the project file, so network and environment access is always written down.
 
 ## Usage errors
 
@@ -31,11 +32,60 @@ A usage error prints one line with a correction on stderr and exits 125. It does
 | project file without entrypoints | `masen: no program and no entrypoint in the project file. Try masen --edit to add entrypoints, or masen --help` |
 | `--mount` without a path | `masen: --mount needs a path. Try masen --mount .:ro ls` |
 | `--port` without a mapping | `masen: --port needs a mapping such as --port 8080:3000. Try masen --help` |
-| `--edit` or `--import` with other options | `masen: --edit takes no other option. Try masen --help` |
+| `--workdir` without a directory | `masen: --workdir needs a directory. Try masen --help` |
+| `--workdir` more than once | `masen: --workdir can be given only once. Try masen --help` |
+| `--edit` or `--import` with other options | `masen: --edit takes no other option except --workdir. Try masen --help` |
+| `--edit` or `--import` with `--workdir PATH:MODE` | `masen: --edit takes no mode for --workdir. Try masen --help` |
+
+A `--workdir` directory that does not exist or is not a directory gives an error with exit code 125. masen does not create the directory:
+
+```
+masen: --workdir nope: lstat /home/you/nope: no such file or directory
+masen: --workdir notes.txt is not a directory
+```
 
 Other messages for wrong usage are in [exit-codes.md](exit-codes.md).
 
 Output of masen itself (warning, summary, refusals, errors) goes to stderr, so the program's stdout stays clean. It is coloured on a terminal and respects `NO_COLOR`. Strings that come from the sandbox or the project file are printed escaped.
+
+## The working directory
+
+The start directory is the directory where you type the command. By default, it is also the working directory: the program starts there, and masen uses the project file of this directory.
+
+`--workdir PATH` makes `PATH` the working directory. The program starts in `PATH`, and masen uses the project file of `PATH`. In the project file, `.` and relative paths mean `PATH`, and `${masen.WorkingDirectory}` is the physical path of `PATH`. The checks of masen apply to `PATH`, as to a current directory. The program does not see the start directory unless you mount it.
+
+```
+cd ~
+masen --workdir /tmp/playground --mount mydata:ro ls
+```
+
+In this example, the program starts in `/tmp/playground` and reads `~/mydata`. It cannot change `~/mydata`, and it cannot see other files of the home directory.
+
+- A relative `--workdir` path and a relative `--mount` path start at the start directory.
+- masen resolves the `--workdir` path as the system does: it resolves a link before the `..` that follows it. The checks use the physical path, also for a link or `link/..`.
+- masen does not expand `~` in the `--workdir` path. The shell expands it in `--workdir ~/x`. bash does not expand it in `--workdir=~/x`.
+- masen does not change its own directory, and it does not create `PATH`.
+- If a message tells you to run `masen --edit` or `masen --import`, add the same `--workdir PATH` to that command.
+
+### The mode of the working directory
+
+`--workdir PATH:MODE` sets the mode of the working directory for this command. `MODE` is `ro`, `overlay` or `rw`. The last summary line shows the mode.
+
+```
+masen --workdir /tmp/playground:ro ls
+```
+
+- Without `:MODE`, masen adds nothing. The `.` entry of the project file applies, or the default `rw`. This is different from `--mount`, where no mode means `ro`.
+- `--workdir PATH:MODE` is the same as `--mount PATH:MODE` for the physical path of `PATH`. The rules of mounts apply, with `command line` as the source.
+- The same mode as in the project file, a profile or `--mount` merges. A different mode is an error that names both sources. A command never changes `ro` to `rw` silently. To change the mode, edit the project file.
+- masen refuses `hide`, `dev`, an unknown mode and an empty mode:
+
+```
+masen: --workdir "/data/a:b": "b" is not a working directory mode (use ro, overlay or rw); a path containing a colon needs an explicit mode, for example PATH:rw
+```
+
+- masen splits the value at the last colon. A `PATH` that contains a colon needs an explicit mode, for example `--workdir /data/a:b:rw`.
+- `overlay` needs the same bubblewrap version as an `overlay` mount.
 
 ## The summary
 
@@ -103,7 +153,7 @@ No ports opened. No program started.
 
 The line `...` stands for the summary. If there is only one entrypoint, the line `To preview an entrypoint` has its name in place of `NAME`. Without entrypoints, there is no label and no such line.
 
-If the command has `--mount` or `--port`, the line is different, so that the options stay in the next preview:
+If the command has `--workdir`, `--mount` or `--port`, the line is different, so that the options stay in the next preview:
 
 ```
 To preview an entrypoint with the same options, add --entrypoint NAME to your command

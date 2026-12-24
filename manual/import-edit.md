@@ -1,6 +1,8 @@
 # Creating and editing a project file
 
-`masen --import` creates the working directory's project file from a template. `masen --edit` replaces it with your changes. Neither needs `bwrap`, and both take no other option.
+`masen --import` creates the working directory's project file from a template. `masen --edit` replaces it with your changes. Neither needs `bwrap`, and both take no other option except `--workdir PATH`.
+
+To work on the project file of another directory, add `--workdir PATH` in any position, for example `masen --workdir ~/src/myproject --import ./agents.yaml.tmpl`. A relative template path and a relative source directory start in the directory where you type the command. `--workdir PATH:MODE` is an error with these commands.
 
 A project file is one file per directory, `~/.config/masen/project-<hash>.yaml`. A run only reads it; only these two commands write it.
 
@@ -41,7 +43,7 @@ These messages end the command with exit code 125 and create nothing. The source
 masen: --import takes a local file or an https:// URL, not http://example.com/x.yaml.tmpl
 masen: x.yaml is not a project file template: --import takes a .yaml.tmpl file
 masen: /home/you/.config/masen/project-0123456789abcdef0123456789abcdef.yaml already exists; edit it with masen --edit, or remove it to import again
-masen: /home/you/.config/masen/work: the working directory overlaps the config directory /home/you/.config/masen. Fix: run masen from a directory that doesn't contain or lie inside /home/you/.config/masen
+masen: /home/you/.config/masen/work: the working directory overlaps the config directory /home/you/.config/masen. Fix: work in a directory that doesn't contain or lie inside /home/you/.config/masen
 masen: cannot read ./missing.yaml.tmpl: open ./missing.yaml.tmpl: no such file or directory; /home/you/.config/masen/project-0123456789abcdef0123456789abcdef.yaml not created
 ```
 

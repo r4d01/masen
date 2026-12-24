@@ -34,7 +34,7 @@ func CheckOverlap(home, cwd string, rwPaths []string) error {
 		}
 		return nil
 	}
-	if err := check(cwd, "the working directory", "run masen from a directory that doesn't contain or lie inside "+pdir); err != nil {
+	if err := check(cwd, "the working directory", "work in a directory that doesn't contain or lie inside "+pdir); err != nil {
 		return err
 	}
 	for _, p := range rwPaths {

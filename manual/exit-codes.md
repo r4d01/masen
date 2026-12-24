@@ -87,15 +87,15 @@ masen stops the process group of the program first and then itself.
 
 `__init` and `__connect` are masen's internal roles inside the sandbox, so a program literally named `__init` or `__connect` cannot be started directly.
 
-## Dirs masen refuses to start in
+## Directories that masen refuses as the working directory
 
-The home directory and every directory above it, `/`, `/usr`, `/etc`, `/proc`, `/dev`, `/sys`, `/run` and `/tmp` itself. Work in a working directory below your home. The check uses the physical path, symlinks resolved. The exit code is 125.
+The home directory and every directory above it, `/`, `/usr`, `/etc`, `/proc`, `/dev`, `/sys`, `/run` and `/tmp` itself. Work in a working directory below your home. The check uses the physical path, symlinks resolved. The exit code is 125. With `--workdir`, you can start masen in one of these directories if `PATH` is a different directory.
 
 ## Where to find an error
 
 - Entrypoint and usage errors: [entrypoints.md](entrypoints.md).
 - Errors of `--import` and `--edit`, including the project file checks on save: [import-edit.md](import-edit.md).
-- `--import` and `--edit` also take no other option: with `--mount`, `--port`, a program or each other it is a usage error (125) that names the first one, for example `masen: --import takes no other option. Try masen --help`. `--import` without a value, or with an empty one, is `masen: --import needs a template file, a URL or a directory`.
+- `--import` and `--edit` take no other option except `--workdir`: with `--mount`, `--port`, a program or each other it is a usage error (125) that names the first one, for example `masen: --import takes no other option except --workdir. Try masen --help`. A mode in `--workdir PATH:MODE` is also a usage error: `masen: --import takes no mode for --workdir. Try masen --help`. For a path with a colon, use `cd`. `--import` without a value, or with an empty one, is `masen: --import needs a template file, a URL or a directory`.
 - A `--mount` value whose last part is not a mode: `masen: --mount "/data/a:b": "b" is not a mount mode (use hide, ro, overlay, rw or dev); a path containing a colon needs an explicit mode, for example PATH:ro`.
 - A configured path that does not exist: `masen: mount "~/x": /home/you/x does not exist; create it, or fix the entry with masen --edit` for a project file entry, or `...; create it, or fix or drop this --mount` for `--mount`. A path written with a trailing `/` ends in `; create the directory, or fix ...` instead of `create it`; files and sockets never get that text. For a profile entry: `masen: profile vscode: mount "~/x": /home/you/x does not exist. Check the path or update the profile with masen --edit`. With a trailing `/` it ends with `Create the directory or update the profile with masen --edit`. Example:
 

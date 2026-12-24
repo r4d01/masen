@@ -170,3 +170,41 @@ func TestMPDotNeedsSearchPermission(t *testing.T) {
 		}
 	}
 }
+
+func TestMPStartDirectoryMountIsRefused(t *testing.T) {
+	e := newEnv(t)
+	fsWrite(t, filepath.Join(e.Home, "mydata", "f"), "DATA\n")
+	fsMkdir(t, filepath.Join(e.Home, "other"))
+	fsSymlink(t, ".", filepath.Join(e.Home, "self"))
+	want := `mount "%s" is the start directory ` + e.Home + ` or contains it, and the working directory is ` + e.WorkDir +
+		`. To set the mode of the working directory, use --workdir PATH:MODE. To mount this directory, use its absolute path ` + e.Home
+	for _, p := range []string{".", "./", "other/..", "self"} {
+		for _, mode := range []string{"ro", "rw", "overlay", "hide"} {
+			r := refRun(t, e, e.Home, "--workdir", "project", "--mount", p+":"+mode, "true")
+			refWantRefused(t, r, fmt.Sprintf(want, p))
+		}
+	}
+	r := refRun(t, e, e.Home, "--workdir", "project", "--mount", "..:ro", "true")
+	refWantRefused(t, r, `mount ".." is the start directory `+e.Home)
+	for _, p := range []string{"mydata", "other", "~/mydata", e.Home + "/mydata"} {
+		r := refRun(t, e, e.Home, "--workdir", "project", "--mount", p+":ro", "true")
+		refWantOK(t, r)
+	}
+}
+
+func TestMPStartDirectoryMountWithoutDifferentWorkdir(t *testing.T) {
+	e := newEnv(t)
+	sub := filepath.Join(e.WorkDir, "sub")
+	fsMkdir(t, sub)
+	for _, c := range []struct {
+		dir  string
+		args []string
+	}{
+		{e.WorkDir, []string{"--mount", ".:ro", "true"}},
+		{e.WorkDir, []string{"--workdir", ".", "--mount", ".:ro", "true"}},
+		// The working directory contains the start directory. The --workdir mode is not refused.
+		{sub, []string{"--workdir", "..:ro", "true"}},
+	} {
+		refWantOK(t, refRun(t, e, c.dir, c.args...))
+	}
+}

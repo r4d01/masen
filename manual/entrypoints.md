@@ -36,7 +36,7 @@ masen --entrypoint hello
 
 `masen --inspect` shows what `masen PROGRAM` gets, and lists each entrypoint with its profiles. `masen --inspect --entrypoint NAME` shows what a run of that entrypoint gets. See [usage.md](usage.md).
 
-`--entrypoint NAME` takes no program and no `--edit` or `--import`, and can be given once. `--mount` and `--port` combine with it. As with every option, it goes before anything else: after a program, `--entrypoint` belongs to that program (`masen ls --entrypoint x` runs `ls`).
+`--entrypoint NAME` takes no program and no `--edit` or `--import`, and can be given once. `--workdir`, `--mount` and `--port` combine with it. As with every option, it goes before anything else: after a program, `--entrypoint` belongs to that program (`masen ls --entrypoint x` runs `ls`).
 
 The summary has a line `Entrypoint: NAME` after the project file line. It shows the name only, never the command's arguments.
 
@@ -90,7 +90,7 @@ All of these exit with 125. Lists of names show at most 10, then `and N more`.
 | `--entrypoint NAME`, no entrypoints | `masen: --entrypoint NAME: the project file has no entrypoints; add them with masen --edit` |
 | unknown name | `masen: no entrypoint "NAME" in the project file; entrypoints: a, b, c` |
 | `--entrypoint` and a program | `masen: --entrypoint takes no program` |
-| `--entrypoint` and `--edit` or `--import` | `masen: --edit takes no other option` (or `--import`) |
+| `--entrypoint` and `--edit` or `--import` | `masen: --edit takes no other option except --workdir` (or `--import`) |
 | `--entrypoint` twice | `masen: --entrypoint can be given only once` |
 | no name | `masen: --entrypoint needs a name` |
 | plain `masen`, project file without entrypoints | `masen: no program and no entrypoint in the project file. Try masen --edit to add entrypoints, or masen --help` |

@@ -121,9 +121,17 @@ func main(args []string, d deps) int {
 	}
 
 	home := d.getenv("HOME")
-	cwd, err := d.physicalCwd()
+	// start is the directory where the user typed the command. cwd is the
+	// working directory: the --workdir directory, or start.
+	start, err := d.physicalCwd()
 	if err != nil {
 		return fail(fmt.Errorf("cannot find the working directory: %v", err))
+	}
+	cwd := start
+	if opts.workdir != "" {
+		if cwd, err = workdirPath(start, opts.workdir); err != nil {
+			return fail(err)
+		}
 	}
 	if err := checkCwd(cwd, home); err != nil {
 		if opts.edit || opts.importSrc != "" {
@@ -131,7 +139,7 @@ func main(args []string, d deps) int {
 		}
 		return fail(err)
 	}
-	cfg := editConfig{Home: home, Cwd: cwd}
+	cfg := editConfig{Home: home, Start: start, Cwd: cwd}
 	switch {
 	case opts.edit:
 		return d.edit(cfg)
@@ -170,7 +178,8 @@ func main(args []string, d deps) int {
 
 	in := spec.Input{
 		Prepared: prepared.forEntrypoint(entrypoint),
-		CLI:      opts.mounts,
+		Start:    start,
+		CLI:      cliMounts(opts, cwd),
 		CLIPorts: opts.ports,
 		Env:      d.environ(),
 		Masen:    masen,
@@ -195,7 +204,7 @@ func main(args []string, d deps) int {
 		}
 		summary.Print(d.stderr, info, color)
 		if entrypoint == "" {
-			summary.PrintPlan(d.stderr, planEntries(res.File.Entrypoints), len(opts.mounts)+len(opts.ports) > 0, color)
+			summary.PrintPlan(d.stderr, planEntries(res.File.Entrypoints), len(opts.mounts)+len(opts.ports) > 0 || opts.workdir != "", color)
 		} else {
 			summary.PrintNothingRan(d.stderr)
 		}
@@ -221,6 +230,33 @@ func main(args []string, d deps) int {
 	summary.Print(d.stderr, info, color)
 
 	return d.run(runConfig{Bwrap: bwrapPath, Argv: argv, Files: files, Forward: fwd, Spec: sp, Color: color})
+}
+
+// cliMounts returns the --mount entries. A --workdir mode adds the working
+// directory as one more entry, so the merge and conflict rules of --mount
+// apply to it.
+func cliMounts(opts options, cwd string) []spec.MountEntry {
+	if opts.workdirMode == "" {
+		return opts.mounts
+	}
+	return append([]spec.MountEntry{{Path: cwd, Mode: opts.workdirMode}}, opts.mounts...)
+}
+
+// workdirPath returns the physical directory that --workdir names. A relative
+// path starts at start.
+func workdirPath(start, dir string) (string, error) {
+	abs, err := project.ResolvePath(start, dir)
+	if err != nil {
+		return "", fmt.Errorf("--workdir %s: %v", dir, err)
+	}
+	info, err := os.Stat(abs)
+	if err != nil {
+		return "", fmt.Errorf("--workdir %s: %v", dir, err)
+	}
+	if !info.IsDir() {
+		return "", fmt.Errorf("--workdir %s is not a directory", dir)
+	}
+	return abs, nil
 }
 
 // maxListedNames is the number of entrypoint names that an error lists.
