@@ -32,6 +32,24 @@
 - Breaking: `masen --edit` now refuses to start if it cannot lock the project
   file, because it cannot protect your text. This can be the case on NFS. Change
   the project file directly with your editor. The next run checks it as before.
+- The new option `--workdir PATH` selects a different working directory, so `cd`
+  is not necessary. The program starts in `PATH`, and masen uses the project
+  file of `PATH`. A relative `--mount` path starts at the directory where you
+  type the command. An example from the home directory is
+  `masen --workdir /tmp/playground --mount mydata:ro ls`. masen does not create
+  `PATH`.
+- `--workdir PATH:MODE` sets the mode of the working directory for one command:
+  `ro`, `overlay` or `rw`. Without a mode, the project file or the default `rw`
+  applies. masen refuses a mode that is different from the mode in the project
+  file.
+- `--workdir PATH` also works with `--edit` and `--import`, but without a mode.
+  The error for other options now says `takes no other option except --workdir`.
+- With a different `--workdir`, masen refuses a relative `--mount` path that is
+  the directory where you type the command, or that contains it. Examples are
+  `.` and `..`. Such a path could mean each of the two directories. The error
+  tells you what to use for each of them.
+- The errors for a refused working directory now say `work in a directory` in
+  place of `run masen from a directory`, because `--workdir` can also select it.
 - `masen --edit` now refuses to start if another `masen --edit` has the project
   file of the directory open. Before, two sessions that saved at the same moment
   could both report success, and one text was lost.
@@ -123,8 +141,8 @@
 - If the project file has entrypoints, `masen --inspect` now starts with
   `Preview for masen PROGRAM (top level only).` After the list of the
   entrypoints, it shows the command that previews an entrypoint. If you gave
-  `--mount` or `--port`, it tells you to add `--entrypoint` to the same
-  command, so that the preview keeps these options.
+  `--workdir`, `--mount` or `--port`, it tells you to add `--entrypoint` to the
+  same command, so that the preview keeps these options.
 - An error that lists only the first ten entrypoint names now tells you to
   use `masen --inspect` or `masen --edit` to see all names.
 - If masen cannot read the path of an `--import` source, the error now gives

@@ -55,6 +55,7 @@ The preview now shows `Working directory rw` (writable). The command prints `hel
 ## What works today
 
 - [Run a program](manual/usage.md): the command line and the summary before each run.
+- [Working directory](manual/usage.md#the-working-directory): `--workdir` selects a different directory and can set its mode.
 - [Terminal sessions](manual/exit-codes.md): Ctrl-Z, `fg`, signals and exit codes.
 - [Entrypoints](manual/entrypoints.md): named commands, run by name or from a menu.
 - [Mounts](manual/mounts.md): `hide`, `ro`, `overlay`, `rw` and `dev`.
