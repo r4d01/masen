@@ -21,9 +21,10 @@ Put masen options before the program. No project file is required.
   masen --mount .:ro ls    List the working directory with a read-only mount
   masen true               Show access and run a command that does nothing
 
-usage: masen [--mount PATH[:MODE]]... [--port ENTRY]...
+usage: masen [--workdir PATH] [--mount PATH[:MODE]]... [--port ENTRY]...
              [PROGRAM [ARGS...] | --entrypoint NAME]
-       masen --inspect [--mount PATH[:MODE]]... [--port ENTRY]... [--entrypoint NAME]
+       masen --inspect [--workdir PATH] [--mount PATH[:MODE]]... [--port ENTRY]...
+             [--entrypoint NAME]
        masen --edit
        masen --import FILE.yaml.tmpl|https://URL.yaml.tmpl|DIRECTORY
 
@@ -31,6 +32,9 @@ Run PROGRAM in a sandbox. Without PROGRAM, run an entrypoint of the project file
 the only one, or the one chosen from a menu.
 
 options:
+  --workdir PATH       use the directory PATH as the working directory, not the
+                       current directory. Relative --mount paths still start in
+                       the current directory
   --mount PATH[:MODE]  add a mount; MODE is hide, ro (default), overlay, rw or dev
   --port ENTRY         expose a port the program listens on in the sandbox, as
                        PORT, HOSTPORT:PORT or ADDRESS:HOSTPORT:PORT, for example
@@ -50,6 +54,8 @@ options:
 `
 
 type options struct {
+	// workdir is the path from --workdir. It is empty when the flag is absent.
+	workdir   string
 	mounts    []spec.MountEntry
 	ports     []string
 	edit      bool
@@ -80,6 +86,7 @@ var (
 const defaultHint = "Try masen --help"
 
 var (
+	errWorkdirNeedsPath    = errors.New("--workdir needs a directory")
 	errEntrypointNeedsName = errors.New("--entrypoint needs a name")
 	errImportNeedsSource   = errors.New("--import needs a template file, a URL or a directory")
 )
@@ -89,7 +96,7 @@ var (
 func parseFlags(args []string) (options, error) {
 	var o options
 	var mounts, ports []string
-	var entrypointCount, importCount int
+	var entrypointCount, importCount, workdirCount int
 	// firstCommand is "edit" or "import", whichever is first on the command
 	// line. The message about other options then names that option.
 	var firstCommand string
@@ -114,6 +121,10 @@ func parseFlags(args []string) (options, error) {
 	}
 	valueFlag("mount", errMountNeedsPath, func(v string) { mounts = append(mounts, v) })
 	valueFlag("port", errPortNeedsMapping, func(v string) { ports = append(ports, v) })
+	valueFlag("workdir", errWorkdirNeedsPath, func(v string) {
+		o.workdir = v
+		workdirCount++
+	})
 	valueFlag("entrypoint", errEntrypointNeedsName, func(v string) {
 		o.entrypoint = v
 		entrypointCount++
@@ -163,6 +174,8 @@ func parseFlags(args []string) (options, error) {
 	}
 	o.program = fs.Args()
 	switch {
+	case workdirCount > 1:
+		return o, errors.New("--workdir can be given only once")
 	case entrypointCount > 1:
 		return o, errors.New("--entrypoint can be given only once")
 	case entrypointCount == 1 && len(o.program) > 0:

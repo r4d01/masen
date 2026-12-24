@@ -92,6 +92,7 @@ type MountEntry struct {
 // Input is everything that Build needs.
 type Input struct {
 	Prepared Prepared     // the project file values, from PrepareSources
+	Start    string       // where relative --mount paths start; empty means the working directory
 	CLI      []MountEntry // --mount entries
 	CLIPorts []string     // --port entries
 	Env      []string     // host environment, KEY=VALUE

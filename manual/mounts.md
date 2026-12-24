@@ -21,7 +21,7 @@ A run only reads the project file. `masen --import` creates it and `masen --edit
 
 ## Modes
 
-Other paths are visible only when mounted, at the same absolute path, from the project file (`mounts:`) or `--mount PATH:MODE`. `~` expands to your home directory and relative paths are relative to the working directory. The literal text `$HOME` is not expanded: write `~`. Modes, from least to most access:
+Other paths are visible only when mounted, at the same absolute path, from the project file (`mounts:`) or `--mount PATH:MODE`. `~` expands to your home directory and relative paths in the project file are relative to the working directory. A relative `--mount` path is relative to the directory where you type the command, which is the working directory unless you use `--workdir`. The literal text `$HOME` is not expanded: write `~`. Modes, from least to most access:
 
 | Mode | Effect |
 |---|---|

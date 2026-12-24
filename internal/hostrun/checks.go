@@ -12,11 +12,11 @@ import (
 
 var unsafeCwds = []string{"/", "/usr", "/etc", "/proc", "/dev", "/sys", "/run", "/tmp"}
 
-// checkCwd rejects a system directory, $HOME and its ancestors as the current
+// checkCwd rejects a system directory, $HOME and its ancestors as the working
 // directory. cwd is the physical working directory.
 func checkCwd(cwd, home string) error {
 	refuse := func(why string) error {
-		return &project.Refusal{Path: cwd, Problem: "the working directory " + why, Fix: "run masen from a directory below your home"}
+		return &project.Refusal{Path: cwd, Problem: "the working directory " + why, Fix: "work in a directory below your home"}
 	}
 	for _, u := range unsafeCwds {
 		if cwd == u {

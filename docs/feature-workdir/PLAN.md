@@ -25,7 +25,7 @@ masen works only in the current directory. The user wants to start it from a dif
 For each task, all test commands must pass, except the one that runs only in CI.
 
 ### 01-run-in-workdir
-- **Status:** to do
+- **Status:** done
 - **Goal:** `masen --workdir PATH` runs and inspects in PATH, and relative `--mount` paths start at the start directory.
 - **Touches:** `internal/hostrun/` (`flags.go`, `hostrun.go`, `checks.go`, `import.go`), `internal/project/` (`location.go`, `overlap.go`), `internal/spec/` (`types.go`, `build.go`), `e2e/`, `manual/usage.md`, `manual/mounts.md`, `manual/import-edit.md`
 - **Depends on:** none
