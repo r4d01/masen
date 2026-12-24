@@ -164,3 +164,146 @@ func TestWorkdirInspectHint(t *testing.T) {
 		t.Errorf("stderr lacks %q:\n%s", want, r.Stderr)
 	}
 }
+
+// wdWrite makes the program try to write "new" in the working directory.
+const wdWrite = `if echo x > new 2>/dev/null; then echo WROTE; else echo DENIED; fi`
+
+func TestWorkdirModeEffect(t *testing.T) {
+	needOverlay(t)
+	for _, c := range []struct {
+		mode, out string
+		kept      bool
+	}{
+		{"ro", "DENIED\n", false},
+		{"overlay", "WROTE\n", false},
+		{"rw", "WROTE\n", true},
+	} {
+		t.Run(c.mode, func(t *testing.T) {
+			e := wdEnv(t)
+			r := refRun(t, e, e.Home, "--workdir", "project:"+c.mode, "sh", "-c", wdWrite)
+			refWantOK(t, r)
+			if r.Stdout != c.out {
+				t.Errorf("stdout %q, want %q", r.Stdout, c.out)
+			}
+			if got := fsExists(filepath.Join(e.WorkDir, "new")); got != c.kept {
+				t.Errorf("file kept on the host: %v, want %v", got, c.kept)
+			}
+			if !strings.Contains(r.Stderr, "Working directory "+c.mode+"  "+e.WorkDir) {
+				t.Errorf("summary does not show the mode %s:\n%s", c.mode, r.Stderr)
+			}
+			r = refRun(t, e, e.Home, "--workdir", "project:"+c.mode, "--inspect")
+			refWantOK(t, r)
+			if !strings.Contains(r.Stderr, "Working directory "+c.mode+"  "+e.WorkDir) {
+				t.Errorf("inspect does not show the mode %s:\n%s", c.mode, r.Stderr)
+			}
+		})
+	}
+}
+
+func TestWorkdirNoModeKeepsProjectMode(t *testing.T) {
+	e := wdEnv(t)
+	e.writeProject(t, "mounts:\n  .: ro\n")
+	r := refRun(t, e, e.Home, "--workdir", "project", "sh", "-c", wdWrite)
+	refWantOK(t, r)
+	if r.Stdout != "DENIED\n" || fsExists(filepath.Join(e.WorkDir, "new")) {
+		t.Errorf("the project file mode ro did not apply: stdout %q", r.Stdout)
+	}
+	if !strings.Contains(r.Stderr, "Working directory ro  "+e.WorkDir) {
+		t.Errorf("summary does not show ro:\n%s", r.Stderr)
+	}
+	// The same mode merges.
+	r = refRun(t, e, e.Home, "--workdir", "project:ro", "sh", "-c", wdWrite)
+	refWantOK(t, r)
+	if r.Stdout != "DENIED\n" {
+		t.Errorf("stdout %q", r.Stdout)
+	}
+}
+
+func TestWorkdirModeConflicts(t *testing.T) {
+	e := wdEnv(t)
+	e.writeProject(t, "mounts:\n  .: ro\n")
+	// The top level says ro, so rw is an error and never an override.
+	r := refRun(t, e, e.Home, "--workdir", "project:rw", "true")
+	refWantRefused(t, r, "top level", "command line")
+	if fsExists(filepath.Join(e.WorkDir, "new")) {
+		t.Error("masen ran the program")
+	}
+	// A --mount entry with another mode.
+	r = refRun(t, e, e.Home, "--workdir", "project:ro", "--mount", "project:rw", "true")
+	refWantRefused(t, r, "command line")
+	e.writeProject(t, "allow: [example.com]\n")
+	r = refRun(t, e, e.Home, "--workdir", "project:ro", "--mount", "project:rw", "true")
+	refWantRefused(t, r, "command line")
+	r = refRun(t, e, e.Home, "--workdir", "project:rw", "--mount", "project:rw", "true")
+	refWantOK(t, r)
+}
+
+func TestWorkdirModeProfileConflict(t *testing.T) {
+	e := wdEnv(t)
+	e.writeProject(t, "profiles:\n  - name: p\n    mounts:\n      .: ro\nentrypoints:\n  - name: ep\n    use: [p]\n    command: ['true']\n")
+	r := refRun(t, e, e.Home, "--workdir", "project:rw", "--entrypoint", "ep")
+	refWantRefused(t, r, "profile p", "command line")
+	r = refRun(t, e, e.Home, "--workdir", "project:ro", "--entrypoint", "ep")
+	refWantOK(t, r)
+}
+
+func TestWorkdirModeErrors(t *testing.T) {
+	e := wdEnv(t)
+	fsMkdir(t, filepath.Join(e.Home, "a:b"))
+	modes := "(use ro, overlay or rw)"
+	for _, c := range []struct{ name, arg, want string }{
+		{"hide", "project:hide", `"hide" is not a working directory mode ` + modes},
+		{"dev", "project:dev", `"dev" is not a working directory mode ` + modes},
+		{"unknown", "project:xx", `"xx" is not a working directory mode ` + modes},
+		{"empty mode", "project:", `"" is not a working directory mode ` + modes},
+		{"colon path without mode", "a:b", `"b" is not a working directory mode ` + modes + "; a path containing a colon needs an explicit mode, for example PATH:rw"},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			r := refRun(t, e, e.Home, "--workdir", c.arg, "true")
+			refWantRefused(t, r, "masen: --workdir", c.want, "Try masen --help")
+		})
+	}
+	r := refRun(t, e, e.Home, "--workdir", ":rw", "true")
+	refWantRefused(t, r, "masen: --workdir needs a directory. Try masen --help")
+}
+
+func TestWorkdirColonPath(t *testing.T) {
+	e := wdEnv(t)
+	dir := filepath.Join(e.Home, "a:b")
+	fsWrite(t, filepath.Join(dir, "here"), "COLON\n")
+	r := refRun(t, e, e.Home, "--workdir", "a:b:rw", "sh", "-c", "pwd; cat here")
+	refWantOK(t, r)
+	if r.Stdout != dir+"\nCOLON\n" {
+		t.Errorf("stdout %q", r.Stdout)
+	}
+}
+
+func TestWorkdirModeLink(t *testing.T) {
+	e := wdEnv(t)
+	fsSymlink(t, "project", filepath.Join(e.Home, "lnk"))
+	r := refRun(t, e, e.Home, "--workdir", "lnk:ro", "sh", "-c", "pwd; "+wdWrite)
+	refWantOK(t, r)
+	if r.Stdout != e.WorkDir+"\nDENIED\n" {
+		t.Errorf("stdout %q", r.Stdout)
+	}
+}
+
+func TestWorkdirModeKeepsChecks(t *testing.T) {
+	e := wdEnv(t)
+	for _, mode := range []string{"ro", "overlay", "rw"} {
+		t.Run(mode, func(t *testing.T) {
+			r := refRun(t, e, e.Home, "--workdir", e.Home+":"+mode, "true")
+			refWantRefused(t, r, "your home directory or contains it")
+			r = refRun(t, e, e.Home, "--workdir", ".config/masen:"+mode, "true")
+			refWantRefused(t, r, "overlaps the config directory")
+			r = refRun(t, e, e.Home, "--workdir", "/usr:"+mode, "true")
+			refWantRefused(t, r, "is a system directory")
+		})
+	}
+}
+
+func TestWorkdirModeEditImportStillRefused(t *testing.T) {
+	e := wdEnv(t)
+	r := refRun(t, e, e.Home, "--workdir", "project:ro", "--edit")
+	refWantRefused(t, r, "--edit takes no other option")
+}

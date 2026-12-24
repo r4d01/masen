@@ -39,7 +39,7 @@ For each task, all test commands must pass, except the one that runs only in CI.
   - `--help` and `manual/usage.md` describe the option.
 
 ### 02-workdir-mode
-- **Status:** to do
+- **Status:** done
 - **Goal:** `--workdir PATH:MODE` sets the mode of the working directory for one run or `--inspect`.
 - **Touches:** `internal/hostrun/` (`flags.go`, `hostrun.go`), `e2e/`, `manual/usage.md`, `manual/mounts.md`
 - **Depends on:** 01-run-in-workdir

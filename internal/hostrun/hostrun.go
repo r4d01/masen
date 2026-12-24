@@ -179,7 +179,7 @@ func main(args []string, d deps) int {
 	in := spec.Input{
 		Prepared: prepared.forEntrypoint(entrypoint),
 		Start:    start,
-		CLI:      opts.mounts,
+		CLI:      cliMounts(opts, cwd),
 		CLIPorts: opts.ports,
 		Env:      d.environ(),
 		Masen:    masen,
@@ -230,6 +230,16 @@ func main(args []string, d deps) int {
 	summary.Print(d.stderr, info, color)
 
 	return d.run(runConfig{Bwrap: bwrapPath, Argv: argv, Files: files, Forward: fwd, Spec: sp, Color: color})
+}
+
+// cliMounts returns the --mount entries. A --workdir mode adds the working
+// directory as one more entry, so the merge and conflict rules of --mount
+// apply to it.
+func cliMounts(opts options, cwd string) []spec.MountEntry {
+	if opts.workdirMode == "" {
+		return opts.mounts
+	}
+	return append([]spec.MountEntry{{Path: cwd, Mode: opts.workdirMode}}, opts.mounts...)
 }
 
 // workdirPath returns the physical directory that --workdir names. A relative
