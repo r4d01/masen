@@ -99,6 +99,17 @@ An entry at a default path replaces the default, and the summary marks it "repla
 
 masen refuses an entry at `/` itself, `/proc` and everything below it, `/dev` itself, `/tmp` and `/run` themselves, `/run/masen` and everything below it, and `/etc/ssh/ssh_config`, because it builds the sandbox on them. Paths below `/dev`, `/run` and `/tmp` are fine (for example `/dev/kvm`, or an agent socket under `/run/user/1000/`).
 
+## The start directory with `--workdir`
+
+With `--workdir`, the start directory (where you type the command) and the working directory can be different. Then `.` could mean each of the two. So masen refuses a relative `--mount` path that is the start directory or contains it. This applies to `.`, `./`, `..` and `sub/..`, in each mode, and also to a symlink that leads there. Paths such as `mydata`, `../other`, `~` and absolute paths work. Without `--workdir`, or with `--workdir .`, nothing changes. The rule is only for `--mount`: relative paths in the project file start at the working directory.
+
+To set the mode of the working directory, use `--workdir PATH:MODE`. See [The mode of the working directory](usage.md#the-mode-of-the-working-directory). To mount the start directory, use its absolute path. From `/home/u`, with the working directory `/home/u/proj`:
+
+```
+$ masen --workdir proj --mount .:ro
+masen: mount "." is the start directory /home/u or contains it, and the working directory is /home/u/proj. To set the mode of the working directory, use --workdir PATH:MODE. To mount this directory, use its absolute path /home/u
+```
+
 ## Paths with `..`
 
 masen mounts the file that you name, or it refuses the path. The system follows a symlink before it reads `..`. So `link/..` is the parent of the target of `link`, not the directory that holds `link`. masen checks each path as the system reads it. It also checks the clean path, which is the path that the sandbox gets. If the two paths lead to different files, or the clean path does not exist, masen refuses the entry. With `left/link` pointing to `../right/sub`:
