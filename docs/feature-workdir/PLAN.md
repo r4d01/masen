@@ -54,21 +54,24 @@ For each task, all test commands must pass, except the one that runs only in CI.
 ### 03-ambiguous-mount
 - **Status:** to do
 - **Goal:** `.` could mean each of the two directories. If they are different, masen refuses a relative `--mount` path that is the start directory or contains it.
-- **Touches:** `internal/spec/` (`build.go`, `paths.go`), `e2e/mount_paths_test.go`, `manual/mounts.md`
+- **Touches:** `internal/spec/` (`build.go`, `paths.go` and tests), `e2e/mount_paths_test.go`, `manual/mounts.md`. Not `internal/hostrun/`, `manual/usage.md` or `e2e/workdir_test.go`: task 04 changes them.
 - **Depends on:** 02-workdir-mode
 - **Architecture:** Components (`internal/spec`), Rules, Test commands
 - **Done when:**
   - `.`, `./`, `..` and `sub/..` are refused in each mode. `mydata`, `../other`, `~` and absolute paths work.
   - `--mount .:ro` works without `--workdir` and with `--workdir .`.
-  - The error names the start directory. It suggests `--workdir PATH:MODE` for the working directory and the absolute path for a mount. The manual quotes it.
+  - The error names the start directory. It suggests `--workdir PATH:MODE` for the working directory and the absolute path for a mount. `manual/mounts.md` quotes it.
+  - In `manual/mounts.md`, "The mode of the working directory" is a link to `usage.md#the-mode-of-the-working-directory`.
 
 ### 04-edit-import
 - **Status:** to do
 - **Goal:** `--edit` and `--import` work on the project file of the `--workdir` directory.
-- **Touches:** `internal/hostrun/` (`flags.go`, `hostrun.go`, `edit.go`, `import.go`), `e2e/edit_test.go`, `e2e/import_test.go`, `manual/usage.md`, `manual/import-edit.md`, `manual/entrypoints.md`, `manual/exit-codes.md`
+- **Touches:** `internal/hostrun/` (`flags.go`, `hostrun.go`, `edit.go`, `import.go` and tests), `e2e/` (`edit_test.go`, `import_test.go`, `inspect_test.go`, `workdir_test.go`), `manual/usage.md`, `manual/import-edit.md`, `manual/entrypoints.md`, `manual/exit-codes.md`
 - **Depends on:** 02-workdir-mode
 - **Architecture:** Overview, Rules, Test commands
 - **Done when:**
   - From the home directory, `--workdir PATH --edit` and `--workdir PATH --import SOURCE` use the project file of PATH, in each option order.
   - A relative `--import` template and a relative `--import` directory start at the start directory.
   - A mode with `--edit` or `--import` is an error. "takes no other option" becomes "takes no other option except --workdir" in the messages, their quotes and their tests.
+  - In `manual/usage.md`, this sentence replaces "`--edit` and `--import` take no `--workdir`.": "If a message tells you to run `masen --edit` or `masen --import`, add the same `--workdir PATH` to that command."
+  - If the manual uses the form `masen --workdir PATH --import SOURCE`, `TestManualImportBlocksRunOneImport` also finds it.
