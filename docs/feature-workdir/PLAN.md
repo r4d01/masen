@@ -52,7 +52,7 @@ For each task, all test commands must pass, except the one that runs only in CI.
   - The manual states the different defaults of `--workdir` and `--mount`.
 
 ### 03-ambiguous-mount
-- **Status:** to do
+- **Status:** done
 - **Goal:** `.` could mean each of the two directories. If they are different, masen refuses a relative `--mount` path that is the start directory or contains it.
 - **Touches:** `internal/spec/` (`build.go`, `paths.go` and tests), `e2e/mount_paths_test.go`, `manual/mounts.md`. Not `internal/hostrun/`, `manual/usage.md` or `e2e/workdir_test.go`: task 04 changes them.
 - **Depends on:** 02-workdir-mode
