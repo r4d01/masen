@@ -34,7 +34,8 @@ A usage error prints one line with a correction on stderr and exits 125. It does
 | `--port` without a mapping | `masen: --port needs a mapping such as --port 8080:3000. Try masen --help` |
 | `--workdir` without a directory | `masen: --workdir needs a directory. Try masen --help` |
 | `--workdir` more than once | `masen: --workdir can be given only once. Try masen --help` |
-| `--edit` or `--import` with other options | `masen: --edit takes no other option. Try masen --help` |
+| `--edit` or `--import` with other options | `masen: --edit takes no other option except --workdir. Try masen --help` |
+| `--edit` or `--import` with `--workdir PATH:MODE` | `masen: --edit takes no mode for --workdir. Try masen --help` |
 
 A `--workdir` directory that does not exist or is not a directory gives an error with exit code 125. masen does not create the directory:
 
@@ -64,7 +65,7 @@ In this example, the program starts in `/tmp/playground` and reads `~/mydata`. I
 - masen resolves the `--workdir` path as the system does: it resolves a link before the `..` that follows it. The checks use the physical path, also for a link or `link/..`.
 - masen does not expand `~` itself. The shell does.
 - masen does not change its own directory, and it does not create `PATH`.
-- `--edit` and `--import` take no `--workdir`.
+- If a message tells you to run `masen --edit` or `masen --import`, add the same `--workdir PATH` to that command.
 
 ### The mode of the working directory
 

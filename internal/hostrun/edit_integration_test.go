@@ -48,9 +48,9 @@ type editFixture struct {
 
 func (f *editFixture) exec(env editEnv) int {
 	if f.importSrc != "" {
-		return importWith(editConfig{Home: f.home, Cwd: f.proj}, f.importSrc, env)
+		return importWith(editConfig{Home: f.home, Start: f.proj, Cwd: f.proj}, f.importSrc, env)
 	}
-	return editWith(editConfig{Home: f.home, Cwd: f.proj}, env)
+	return editWith(editConfig{Home: f.home, Start: f.proj, Cwd: f.proj}, env)
 }
 
 // envFor builds the editEnv with the stand-ins of the fixture.
@@ -948,7 +948,7 @@ func (f *editFixture) secondEdit() (int, string) {
 	defer in.Close()
 	env := f.envFor(in, nil, errf, func(chan<- os.Signal, ...os.Signal) {})
 	env.stopNotify = func(chan<- os.Signal) {}
-	code := editWith(editConfig{Home: f.home, Cwd: f.proj}, env)
+	code := editWith(editConfig{Home: f.home, Start: f.proj, Cwd: f.proj}, env)
 	b, _ := os.ReadFile(errf.Name())
 	return code, string(b)
 }

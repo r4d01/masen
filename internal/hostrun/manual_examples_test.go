@@ -149,7 +149,8 @@ func TestManualImportBlocksRunOneImport(t *testing.T) {
 		for _, block := range shBlocks(manualPage(t, name)) {
 			n := 0
 			for _, line := range strings.Split(block, "\n") {
-				if strings.HasPrefix(strings.TrimSpace(line), "masen --import ") {
+				line = strings.TrimSpace(line)
+				if strings.HasPrefix(line, "masen --import ") || (strings.HasPrefix(line, "masen --workdir ") && strings.Contains(line, " --import ")) {
 					n++
 				}
 			}

@@ -302,8 +302,110 @@ func TestWorkdirModeKeepsChecks(t *testing.T) {
 	}
 }
 
-func TestWorkdirModeEditImportStillRefused(t *testing.T) {
+// wdEditEnv is the editor environment for --edit and --import tests. The
+// editor script appends a line to the copy that it gets.
+func wdEditEnv(t *testing.T) (env []string, tmp, record string) {
+	t.Helper()
+	sd, tmp := t.TempDir(), t.TempDir()
+	ed := editScript(t, sd, `echo "# edited" >> "$last"`)
+	return []string{"EDITOR=" + ed, "TMPDIR=" + tmp}, tmp, filepath.Join(sd, "record")
+}
+
+func TestWorkdirEditFromHome(t *testing.T) {
+	for _, args := range [][]string{{"--workdir", "project", "--edit"}, {"--edit", "--workdir", "project"}, {"--edit", "--workdir=project"}} {
+		e := wdEnv(t)
+		e.writeProject(t, "mounts:\n  .: rw\n")
+		env, tmp, record := wdEditEnv(t)
+		r := importRun(t, e, e.Home, env, "y\n", args...)
+		if r.Code != 0 || !strings.Contains(r.Stderr, "saved "+e.projectPath()) {
+			t.Fatalf("%v: exit %d, stderr %q", args, r.Code, r.Stderr)
+		}
+		if got := readFile(t, e.projectPath()); got != "mounts:\n  .: rw\n# edited\n" {
+			t.Errorf("%v: saved %q", args, got)
+		}
+		if rec := readFile(t, record); !strings.HasPrefix(rec, tmp) {
+			t.Errorf("%v: the editor got %q, want a file in %s", args, rec, tmp)
+		}
+	}
+}
+
+func TestWorkdirEditWithoutProjectFile(t *testing.T) {
 	e := wdEnv(t)
-	r := refRun(t, e, e.Home, "--workdir", "project:ro", "--edit")
-	refWantRefused(t, r, "--edit takes no other option")
+	r := refRun(t, e, e.Home, "--workdir", "project", "--edit")
+	refWantRefused(t, r, "no project file for "+e.WorkDir)
+}
+
+func TestWorkdirImportTemplateFromHome(t *testing.T) {
+	for _, args := range [][]string{{"--workdir", "project", "--import", "t.yaml.tmpl"}, {"--import", "t.yaml.tmpl", "--workdir", "project"}} {
+		e := wdEnv(t)
+		fsWrite(t, filepath.Join(e.Home, "t.yaml.tmpl"), "mounts:\n  ${masen.WorkingDirectory}: ro\n")
+		env, _, _ := wdEditEnv(t)
+		r := importRun(t, e, e.Home, env, "y\n", args...)
+		if r.Code != 0 {
+			t.Fatalf("%v: exit %d, stderr %q", args, r.Code, r.Stderr)
+		}
+		want := "# masen project file for " + e.WorkDir + "\nmounts:\n  ${masen.WorkingDirectory}: ro\n# edited\n"
+		if got := readFile(t, e.projectPath()); got != want {
+			t.Errorf("%v: saved %q, want %q", args, got, want)
+		}
+	}
+}
+
+func TestWorkdirImportDirectoryFromHome(t *testing.T) {
+	e := wdEnv(t)
+	fsMkdir(t, filepath.Join(e.Home, "left", "sub"))
+	fsMkdir(t, filepath.Join(e.Home, "right", "sub"))
+	fsSymlink(t, "../right/sub", filepath.Join(e.Home, "left", "link"))
+	other := filepath.Join(e.Home, "other")
+	right := filepath.Join(e.Home, "right")
+	e.writeProjectOf(t, other, "# masen project file for "+other+"\nmounts:\n  .: ro\n")
+	e.writeProjectOf(t, right, "# masen project file for "+right+"\nmounts:\n  .: overlay\n")
+	for _, c := range []struct{ name, src, want string }{
+		{"relative", "other", "ro"},
+		{"link and dotdot", "left/link/..", "overlay"},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			_ = os.Remove(e.projectPath())
+			env, _, _ := wdEditEnv(t)
+			r := importRun(t, e, e.Home, env, "y\n", "--workdir", "project", "--import", c.src)
+			if r.Code != 0 {
+				t.Fatalf("exit %d, stderr %q", r.Code, r.Stderr)
+			}
+			want := "# masen project file for " + e.WorkDir + "\nmounts:\n  .: " + c.want + "\n# edited\n"
+			if got := readFile(t, e.projectPath()); got != want {
+				t.Errorf("saved %q, want %q", got, want)
+			}
+		})
+	}
+}
+
+func TestWorkdirEditImportRefusals(t *testing.T) {
+	for _, cmd := range [][]string{{"--edit"}, {"--import", "t.yaml.tmpl"}} {
+		for _, c := range []struct {
+			name string
+			args []string
+			want string
+		}{
+			{"home", []string{"--workdir", "."}, "does not run in"},
+			{"twice", []string{"--workdir", "project", "--workdir", "project"}, "--workdir can be given only once"},
+			{"empty", []string{"--workdir", ""}, "--workdir needs a directory"},
+			{"missing", []string{"--workdir", "nodir"}, "nodir"},
+			{"file", []string{"--workdir", "here"}, "here"},
+			{"mode", []string{"--workdir", "project:ro"}, "takes no mode for --workdir"},
+			{"mount", []string{"--workdir", "project", "--mount", "mydata"}, "takes no other option except --workdir"},
+		} {
+			t.Run(cmd[0]+" "+c.name, func(t *testing.T) {
+				e := wdEnv(t)
+				fsWrite(t, filepath.Join(e.Home, "t.yaml.tmpl"), "mounts: {}\n")
+				fsWrite(t, filepath.Join(e.Home, "here"), "")
+				env, tmp, _ := wdEditEnv(t)
+				r := importRun(t, e, e.Home, env, "y\n", append(append([]string{}, c.args...), cmd...)...)
+				refWantRefused(t, r, c.want)
+				if fsExists(e.projectPath()) {
+					t.Error("masen created the project file")
+				}
+				editEmpty(t, tmp)
+			})
+		}
+	}
 }

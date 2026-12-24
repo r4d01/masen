@@ -90,7 +90,7 @@ All of these exit with 125. Lists of names show at most 10, then `and N more`.
 | `--entrypoint NAME`, no entrypoints | `masen: --entrypoint NAME: the project file has no entrypoints; add them with masen --edit` |
 | unknown name | `masen: no entrypoint "NAME" in the project file; entrypoints: a, b, c` |
 | `--entrypoint` and a program | `masen: --entrypoint takes no program` |
-| `--entrypoint` and `--edit` or `--import` | `masen: --edit takes no other option` (or `--import`) |
+| `--entrypoint` and `--edit` or `--import` | `masen: --edit takes no other option except --workdir` (or `--import`) |
 | `--entrypoint` twice | `masen: --entrypoint can be given only once` |
 | no name | `masen: --entrypoint needs a name` |
 | plain `masen`, project file without entrypoints | `masen: no program and no entrypoint in the project file. Try masen --edit to add entrypoints, or masen --help` |
