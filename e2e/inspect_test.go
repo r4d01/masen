@@ -49,7 +49,7 @@ func TestInspectNoMarkerAndRefusals(t *testing.T) {
 	if _, err := os.Stat(marker); err == nil {
 		t.Error("marker created")
 	}
-	for args, want := range map[string]string{"--inspect true": "--inspect takes no program", "--inspect --edit": "--edit takes no other option"} {
+	for args, want := range map[string]string{"--inspect true": "--inspect takes no program", "--inspect --edit": "--edit takes no other option except --workdir"} {
 		if r := run(t, e, strings.Fields(args)...); r.Code != 125 || !strings.Contains(r.Stderr, want) {
 			t.Errorf("%s: exit %d\nstderr: %s", args, r.Code, r.Stderr)
 		}

@@ -139,7 +139,7 @@ func main(args []string, d deps) int {
 		}
 		return fail(err)
 	}
-	cfg := editConfig{Home: home, Cwd: cwd}
+	cfg := editConfig{Home: home, Start: start, Cwd: cwd}
 	switch {
 	case opts.edit:
 		return d.edit(cfg)

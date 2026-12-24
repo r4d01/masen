@@ -8,7 +8,10 @@ import (
 // editConfig holds the values that the --edit entry point needs.
 type editConfig struct {
 	Home string
-	Cwd  string // physical working directory
+	// Start is the physical directory where the user typed the command. A
+	// relative source path starts here.
+	Start string
+	Cwd   string // physical working directory
 }
 
 // edit runs masen --edit and returns the exit code of masen.

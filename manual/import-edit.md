@@ -1,6 +1,8 @@
 # Creating and editing a project file
 
-`masen --import` creates the working directory's project file from a template. `masen --edit` replaces it with your changes. Neither needs `bwrap`, and both take no other option.
+`masen --import` creates the working directory's project file from a template. `masen --edit` replaces it with your changes. Neither needs `bwrap`, and both take no other option except `--workdir PATH`.
+
+To work on the project file of another directory, add `--workdir PATH` in any position, for example `masen --workdir ~/src/myproject --import ./agents.yaml.tmpl`. A relative template path and a relative source directory start in the directory where you type the command. `--workdir PATH:MODE` is an error with these commands.
 
 A project file is one file per directory, `~/.config/masen/project-<hash>.yaml`. A run only reads it; only these two commands write it.
 

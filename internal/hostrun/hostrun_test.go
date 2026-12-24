@@ -164,7 +164,7 @@ func TestUsageMessagesAreInTheManual(t *testing.T) {
 		"masen: --mount needs a path. Try masen --mount .:ro ls",
 		"masen: --port needs a mapping such as --port 8080:3000",
 		"masen: no program and no entrypoint in the project file. Try masen --edit to add entrypoints, or masen --help",
-		"masen: --edit takes no other option. Try masen --help",
+		"masen: --edit takes no other option except --workdir. Try masen --help",
 	} {
 		if !strings.Contains(string(page), want) {
 			t.Errorf("manual/usage.md does not quote %q", want)
@@ -408,7 +408,7 @@ func TestExclusiveUsageErrors(t *testing.T) {
 		{[]string{"--port=3000", "--import", "a.yaml.tmpl"}, "import"},
 	} {
 		e := newEnv(t)
-		e.wantErr(t, e.main(tt.args...), "masen: --"+tt.name+" takes no other option. Try masen --help")
+		e.wantErr(t, e.main(tt.args...), "masen: --"+tt.name+" takes no other option except --workdir. Try masen --help")
 		if len(e.edits)+len(e.imports) != 0 {
 			t.Errorf("%q reached a command", tt.args)
 		}
@@ -429,7 +429,7 @@ func TestDispatch(t *testing.T) {
 		if c := e.main("--" + name); c != 9 {
 			t.Fatalf("%s: exit = %d; stderr:\n%s", name, c, e.errb)
 		}
-		want := editConfig{Home: e.home, Cwd: e.proj}
+		want := editConfig{Home: e.home, Start: e.proj, Cwd: e.proj}
 		got := e.edits
 		if len(got) != 1 || got[0] != want || len(e.runs) != 0 {
 			t.Errorf("%s: calls %+v, runs %d", name, got, len(e.runs))
@@ -437,7 +437,7 @@ func TestDispatch(t *testing.T) {
 	}
 	e := newEnv(t)
 	if c := e.main("--import", "a.yaml.tmpl"); c != 8 || len(e.importSrcs) != 1 || e.importSrcs[0] != "a.yaml.tmpl" ||
-		e.imports[0] != (editConfig{Home: e.home, Cwd: e.proj}) || len(e.edits) != 0 || len(e.runs) != 0 {
+		e.imports[0] != (editConfig{Home: e.home, Start: e.proj, Cwd: e.proj}) || len(e.edits) != 0 || len(e.runs) != 0 {
 		t.Errorf("masen --import: exit %d, imports %+v, runs %d", c, e.imports, len(e.runs))
 	}
 	e = newEnv(t)
@@ -479,7 +479,7 @@ func TestHelpListsCommands(t *testing.T) {
 		if c := e.main(args...); c != 0 || len(e.edits)+len(e.imports) != 0 {
 			t.Errorf("%q exit = %d", args, c)
 		}
-		for _, w := range []string{"       masen --edit\n", "       masen --import FILE.yaml.tmpl|https://URL.yaml.tmpl|DIRECTORY\n", "  --import SOURCE "} {
+		for _, w := range []string{"       masen --edit [--workdir PATH]\n", "       masen --import FILE.yaml.tmpl|https://URL.yaml.tmpl|DIRECTORY\n             [--workdir PATH]\n", "  --import SOURCE "} {
 			if !strings.Contains(e.out.String(), w) || e.errb.Len() != 0 {
 				t.Errorf("stdout %q stderr %q", e.out, e.errb)
 			}
@@ -921,7 +921,7 @@ func TestInspectRefusals(t *testing.T) {
 	}{
 		{[]string{"--inspect", "true"}, "--inspect takes no program"},
 		{[]string{"--inspect", "--entrypoint", "x"}, "--entrypoint x needs a project file"},
-		{[]string{"--inspect", "--edit"}, "--edit takes no other option"},
+		{[]string{"--inspect", "--edit"}, "--edit takes no other option except --workdir"},
 	} {
 		e := newEnv(t)
 		e.wantErr(t, e.main(tc.args...), tc.want)

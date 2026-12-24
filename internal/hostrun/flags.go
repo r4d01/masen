@@ -25,8 +25,9 @@ usage: masen [--workdir PATH[:MODE]] [--mount PATH[:MODE]]... [--port ENTRY]...
              [PROGRAM [ARGS...] | --entrypoint NAME]
        masen --inspect [--workdir PATH[:MODE]] [--mount PATH[:MODE]]... [--port ENTRY]...
              [--entrypoint NAME]
-       masen --edit
+       masen --edit [--workdir PATH]
        masen --import FILE.yaml.tmpl|https://URL.yaml.tmpl|DIRECTORY
+             [--workdir PATH]
 
 Run PROGRAM in a sandbox. Without PROGRAM, run an entrypoint of the project file:
 the only one, or the one chosen from a menu.
@@ -173,16 +174,30 @@ func parseFlags(args []string) (options, error) {
 		}
 		return o, err
 	}
+	if workdirCount > 1 {
+		return o, errors.New("--workdir can be given only once")
+	}
+	if workdirCount == 1 {
+		var err error
+		if o.workdir, o.workdirMode, err = parseWorkdir(workdirValue); err != nil {
+			return o, err
+		}
+	}
 	if o.edit || importCount > 0 {
-		if fs.NFlag() > 1 || importCount > 1 || fs.NArg() > 0 {
-			return o, fmt.Errorf("--%s takes no other option", firstCommand)
+		others := fs.NFlag() - 1
+		if workdirCount == 1 {
+			others--
+		}
+		if others > 0 || importCount > 1 || fs.NArg() > 0 {
+			return o, fmt.Errorf("--%s takes no other option except --workdir", firstCommand)
+		}
+		if o.workdirMode != "" {
+			return o, fmt.Errorf("--%s takes no mode for --workdir", firstCommand)
 		}
 		return o, nil
 	}
 	o.program = fs.Args()
 	switch {
-	case workdirCount > 1:
-		return o, errors.New("--workdir can be given only once")
 	case entrypointCount > 1:
 		return o, errors.New("--entrypoint can be given only once")
 	case entrypointCount == 1 && len(o.program) > 0:
@@ -191,12 +206,6 @@ func parseFlags(args []string) (options, error) {
 		return o, errors.New("--inspect takes no program")
 	}
 	o.ports = ports
-	if workdirCount == 1 {
-		var err error
-		if o.workdir, o.workdirMode, err = parseWorkdir(workdirValue); err != nil {
-			return o, err
-		}
-	}
 	for _, m := range mounts {
 		entry, err := parseMount(m)
 		if err != nil {

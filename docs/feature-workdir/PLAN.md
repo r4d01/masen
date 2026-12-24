@@ -64,7 +64,7 @@ For each task, all test commands must pass, except the one that runs only in CI.
   - In `manual/mounts.md`, "The mode of the working directory" is a link to `usage.md#the-mode-of-the-working-directory`.
 
 ### 04-edit-import
-- **Status:** to do
+- **Status:** done
 - **Goal:** `--edit` and `--import` work on the project file of the `--workdir` directory.
 - **Touches:** `internal/hostrun/` (`flags.go`, `hostrun.go`, `edit.go`, `import.go` and tests), `e2e/` (`edit_test.go`, `import_test.go`, `inspect_test.go`, `workdir_test.go`), `manual/usage.md`, `manual/import-edit.md`, `manual/entrypoints.md`, `manual/exit-codes.md`
 - **Depends on:** 02-workdir-mode

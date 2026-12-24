@@ -369,7 +369,7 @@ func TestImportRefusals(t *testing.T) {
 		want string
 	}{
 		{"home", true, []string{"--import", "x.yaml.tmpl"}, "masen: does not run in "},
-		{"other option", false, []string{"--import", "x.yaml.tmpl", "--mount", "~/x"}, "--import takes no other option"},
+		{"other option", false, []string{"--import", "x.yaml.tmpl", "--mount", "~/x"}, "--import takes no other option except --workdir"},
 		{"http", false, []string{"--import", "http://127.0.0.1:9/x.yaml.tmpl"}, "--import takes a local file or an https:// URL"},
 	}
 	for _, c := range cases {
