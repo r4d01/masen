@@ -33,6 +33,16 @@ func Path(home, physicalCwd string) (string, error) {
 	return filepath.Join(dir, FileName(physicalCwd)), nil
 }
 
+// ResolvePath returns the physical path of p. A relative p starts at start.
+// The path is not cleaned before it is resolved, so each link is resolved
+// before the ".." that follows it, as the operating system does.
+func ResolvePath(start, p string) (string, error) {
+	if !filepath.IsAbs(p) {
+		p = start + "/" + p
+	}
+	return filepath.EvalSymlinks(p)
+}
+
 // PhysicalCwd returns the working directory with the symlinks resolved.
 func PhysicalCwd() (string, error) {
 	wd, err := os.Getwd()

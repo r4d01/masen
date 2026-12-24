@@ -54,7 +54,11 @@ func Build(in Input) (Spec, error) {
 
 	// 1. Add the --mount entries to the prepared mounts. Parse them, expand them,
 	// refuse the bad ones and remove the duplicates.
-	entries, err := resolveMounts(in.Prepared.Mounts, in.CLI, OriginCLI, home, cwd)
+	start := in.Start
+	if start == "" {
+		start = cwd
+	}
+	entries, err := resolveMounts(in.Prepared.Mounts, in.CLI, OriginCLI, home, start)
 	if err != nil {
 		return Spec{}, err
 	}

@@ -355,7 +355,7 @@ func TestImportRefusedWorkDirInConfigDir(t *testing.T) {
 	wantCode(t, code, 125, msg)
 	cfg := filepath.Join(f.home, ".config", "masen")
 	want := "masen: " + f.proj + ": the working directory overlaps the config directory " + cfg +
-		". Fix: run masen from a directory that doesn't contain or lie inside " + cfg + "\n"
+		". Fix: work in a directory that doesn't contain or lie inside " + cfg + "\n"
 	if msg != want {
 		t.Errorf("stderr = %q, want %q", msg, want)
 	}
