@@ -1,16 +1,16 @@
 # Command line and summary
 
 ```
-masen [--workdir PATH] [--mount PATH[:MODE]]... [--port ENTRY]... PROGRAM [ARGS...]
-masen [--workdir PATH] [--mount PATH[:MODE]]... [--port ENTRY]... [--entrypoint NAME]
-masen --inspect [--workdir PATH] [--mount PATH[:MODE]]... [--port ENTRY]... [--entrypoint NAME]
+masen [--workdir PATH[:MODE]] [--mount PATH[:MODE]]... [--port ENTRY]... PROGRAM [ARGS...]
+masen [--workdir PATH[:MODE]] [--mount PATH[:MODE]]... [--port ENTRY]... [--entrypoint NAME]
+masen --inspect [--workdir PATH[:MODE]] [--mount PATH[:MODE]]... [--port ENTRY]... [--entrypoint NAME]
 masen --edit
 masen --import FILE.yaml.tmpl|https://URL.yaml.tmpl|DIRECTORY
 ```
 
 | Option | Meaning |
 |---|---|
-| `--workdir PATH` | Use the directory `PATH` as the working directory, not the current directory. See "The working directory" below. |
+| `--workdir PATH[:MODE]` | Use the directory `PATH` as the working directory, not the current directory. `MODE` is `ro`, `overlay` or `rw`. See "The working directory" below. |
 | `--mount PATH[:MODE]` | Add a mount for this run only; repeatable. `MODE` is `hide`, `ro` (the default), `overlay`, `rw` or `dev`. The value is split at its last colon, so `/data/a:b:ro` mounts `/data/a:b` read-only. See [mounts.md](mounts.md). |
 | `--port ENTRY` | Expose a TCP port that the program listens on in the sandbox, for this run only; repeatable. See [ports.md](ports.md). |
 | `--entrypoint NAME` | Run the entrypoint `NAME` of the project file. See [entrypoints.md](entrypoints.md). |
@@ -65,6 +65,26 @@ In this example, the program starts in `/tmp/playground` and reads `~/mydata`. I
 - masen does not expand `~` itself. The shell does.
 - masen does not change its own directory, and it does not create `PATH`.
 - `--edit` and `--import` take no `--workdir`.
+
+### The mode of the working directory
+
+`--workdir PATH:MODE` sets the mode of the working directory for this command. `MODE` is `ro`, `overlay` or `rw`. The last summary line shows the mode.
+
+```
+masen --workdir /tmp/playground:ro ls
+```
+
+- Without `:MODE`, masen adds nothing. The `.` entry of the project file applies, or the default `rw`. This is different from `--mount`, where no mode means `ro`.
+- `--workdir PATH:MODE` is the same as `--mount PATH:MODE` for the physical path of `PATH`. The rules of mounts apply, with `command line` as the source.
+- The same mode as in the project file, a profile or `--mount` merges. A different mode is an error that names both sources. A command never changes `ro` to `rw` silently. To change the mode, edit the project file.
+- masen refuses `hide`, `dev`, an unknown mode and an empty mode:
+
+```
+masen: --workdir "/data/a:b": "b" is not a working directory mode (use ro, overlay or rw); a path containing a colon needs an explicit mode, for example PATH:rw
+```
+
+- masen splits the value at the last colon. A `PATH` that contains a colon needs an explicit mode, for example `--workdir /data/a:b:rw`.
+- `overlay` needs the same bubblewrap version as an `overlay` mount.
 
 ## The summary
 

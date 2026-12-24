@@ -31,6 +31,8 @@ Other paths are visible only when mounted, at the same absolute path, from the p
 | `rw` | read-write; changes reach the host |
 | `dev` | a device node, usable; for device nodes only (see below) |
 
+The mode of `--mount` defaults to `ro`. The mode of `--workdir PATH:MODE` has no default: without it, the project file or `rw` applies. See "The mode of the working directory" in `usage.md`.
+
 Risk: `ro` still lets the program read everything it shows, and sends it wherever the network allows. `rw` lets it change or delete the real files.
 
 A nested path's mode overrides its parent's, for example `.env: hide` or `secrets/: hide` inside the read-write working directory. masen protects such nested paths against being renamed away. A mode never limits what a socket allows: even `ro`, the SSH agent still signs and the Docker socket still controls the host.
