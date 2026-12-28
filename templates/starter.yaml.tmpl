@@ -1,4 +1,4 @@
-# masen starter template: Claude Code, VS Code and git.
+# masen starter template: Claude Code, VS Code, git and SSH.
 # VS Code needs these items on the host:
 #   - a Wayland desktop
 #   - the .deb or .rpm package (in /usr)
@@ -60,11 +60,20 @@ profiles:
       ~/.gitconfig: ro                                                    # your identity and settings; some setups use ~/.config/git/config; adapt
     allow:
       - github.com            # git over HTTPS
+  # SSH (git@github.com remotes)
+  # The program can read this private key and use it. Use a key with few rights, for example a deploy key.
+  - name: ssh
+    mounts:
+      ~/.ssh/known_hosts: overlay                                         # ssh can add a host key; masen discards it at exit
+      ~/.ssh/id_ed25519: ro                                               # one private key only; adapt
+      ~/.ssh/config: ro                                                   # selects the key; if the file does not exist, create it with `touch ~/.ssh/config`
+    allow:
+      - github.com:22         # git over SSH
 entrypoints:
   - name: claude                                                       # for masen --entrypoint claude
     command: [env, DISABLE_AUTOUPDATER=1, claude]                      # no shell; the updater cannot replace the read-only program
     description: Claude Code without its updater                       # the menu shows the first line
-    use: [claude, git]
+    use: [claude, git, ssh]
   - name: vscode                                                       # for masen --entrypoint vscode
     command: [env, VSCODE_CLI=1, DISABLE_AUTOUPDATER=1, /usr/share/code/code, --ozone-platform=wayland, --password-store=basic, .]   # the Electron binary, not the launcher that detaches
     description: VS Code on Wayland                                    # the menu shows the first line

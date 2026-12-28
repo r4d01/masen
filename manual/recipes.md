@@ -146,7 +146,7 @@ masen --entrypoint vscode
 
 ## The starter template (advanced)
 
-`templates/starter.yaml.tmpl` in the masen repository combines the Claude Code, VS Code, and Git recipes in one project file, with `claude` and `vscode` entrypoints. Import it from your checkout or from its raw URL:
+`templates/starter.yaml.tmpl` in the masen repository combines the Claude Code, VS Code, and Git recipes and an SSH profile in one project file, with `claude` and `vscode` entrypoints. Import it from your checkout or from its raw URL:
 
 ```sh
 cd ~/src/myproject
@@ -155,12 +155,16 @@ masen --import ~/opt/masen-src/templates/starter.yaml.tmpl
 # masen --import https://raw.githubusercontent.com/r4d01/masen/main/templates/starter.yaml.tmpl
 ```
 
-The template has an empty top level and three profiles: `claude`, `vscode` and `git`. Each entrypoint runs a fixed command and gets only the profiles in its `use` list. For example, `claude` always runs `env DISABLE_AUTOUPDATER=1 claude`: masen does not accept extra arguments for an entrypoint.
+The template has an empty top level and four profiles: `claude`, `vscode`, `git` and `ssh`. Each entrypoint runs a fixed command and gets only the profiles in its `use` list. For example, `claude` always runs `env DISABLE_AUTOUPDATER=1 claude`: masen does not accept extra arguments for an entrypoint.
 
 | Entrypoint | Profiles | Does not get |
 |---|---|---|
-| `claude` | `claude`, `git` | the Wayland socket |
-| `vscode` | `vscode`, `git` | the Claude Code credentials |
+| `claude` | `claude`, `git`, `ssh` | the Wayland socket |
+| `vscode` | `vscode`, `git` | the Claude Code credentials and the SSH key |
+
+The `ssh` profile is for `git@github.com` remotes. It mounts one private key, `~/.ssh/id_ed25519`, and allows `github.com:22`. If your key has a different name, change the path and select the key in `~/.ssh/config` with `IdentityFile`. If `~/.ssh/config` does not exist, create it with `touch ~/.ssh/config`. `known_hosts` is `overlay`, so a host key that ssh adds is discarded at exit. If you do not use SSH, remove `ssh` from the `use` list of `claude`: masen refuses to start if a file is missing.
+
+Risk: the program can read the private key and send it to every allowed host. Use a key with few rights, for example a deploy key for one repository.
 
 A program that you start with plain `masen PROGRAM` gets none of these grants. To use the Claude Code extension in VS Code, add `claude` to the `use` list of `vscode`. Then `vscode` can read the Claude Code credentials. Delete the profiles and entrypoints that you do not need, change the lines marked `adapt`, then run `masen --inspect --entrypoint NAME` and read the summary.
 
